@@ -74,10 +74,10 @@ changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
 
 | | |
 |---|---|
-| The commands, templates and examples in the documentation | by the tests in this repository, on Linux with the official Godot 4.8 |
+| The commands, templates and examples in the documentation | by the tests in this repository, on Linux and Windows with the official Godot 4.8 |
 | Learning | the `balance` example learned in 33 seconds on 4 processor cores, then 20 of 20 new attempts succeeded |
-| Bouldercat Engine on Linux | builds; a test scene with 5,500 instances gives the same picture, bit for bit, with the speed switches on and off (without a graphics card) |
-| Bouldercat Engine on Windows | the release template is being compiled on Linux; not run yet |
+| Bouldercat Engine on Linux | builds; a test scene with 5,500 instances gives the same picture, bit for bit, with the speed switches on and off, while 14 instead of 80 million triangles are drawn (without a graphics card) |
+| Bouldercat Engine on Windows | builds, and draws the test scene under Wine; DLSS, Frame Generation and Reflex only against a stand-in for NVIDIA's files, not on a real card |
 | Frame rate on real graphics cards | not published yet |
 | Other models than Claude, small local models | not tested yet; tell us how it goes |
 

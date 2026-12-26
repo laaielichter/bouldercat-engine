@@ -24,7 +24,7 @@ Git, Python, `pip install scons`, about 10 GB of disk, and:
 | Build | State |
 |---|---|
 | Linux x86-64, editor, GCC 13 | builds, and passes the tests of this repository |
-| Windows x86-64, release template, made on Linux with Clang 20 | the release template is being compiled on Linux; not run yet |
+| Windows x86-64, release template, made on Linux with Clang 20 | builds, and draws the test scene under Wine 9 |
 | Windows with Visual Studio | not tried |
 | macOS, ARM, Android, web | not tried |
 

@@ -458,7 +458,7 @@ index f9425f4e095b8bb3585a084289051be3910f987f..37954adfeb6051e9a4c2aa639078bb2e
  
  	err = _initialize_vulkan_version();
 diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/rendering_device_driver_vulkan.cpp
-index 138adf0e91ed6f06146dfd540b48f5784be5a72b..afaac547505bd0334d701f7869fab0b6a3bdc0b8 100644
+index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f9874290b3ee3c 100644
 --- a/drivers/vulkan/rendering_device_driver_vulkan.cpp
 +++ b/drivers/vulkan/rendering_device_driver_vulkan.cpp
 @@ -30,11 +30,16 @@
@@ -499,7 +499,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..afaac547505bd0334d701f7869fab0b6
 +#endif
 +		BcStartup::mark("GPU: creating the device");
  		VkResult err = vkCreateDevice(physical_device, &create_info, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DEVICE), &vk_device);
-+		BcStartup::mark("GPU: device created, with NVIDIA parts");
++		BcStartup::mark("GPU: device created");
  		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE, vformat("Couldn't create Vulkan device (VkResult error %d).", err));
  	}
  
@@ -1440,7 +1440,7 @@ index 6a7522b8beb46caf290bf97d4787f10ea03c9f8b..466e5d00fb63278610ea11666f1d41f8
  	Vector2i p1 = _logical_to_physical(screen_get_position(p_screen));
  	Vector2i p2 = _logical_to_physical(screen_get_position(p_screen) + screen_get_size(p_screen));
 diff --git a/platform/windows/os_windows.cpp b/platform/windows/os_windows.cpp
-index 1604460e97e6205216efca7ae1b6744bd327f128..0f835c0710c7828bfca4130533811c6cec20ed42 100644
+index 1604460e97e6205216efca7ae1b6744bd327f128..2b92537712a313e58be7e8f3766f49c662ac4fb1 100644
 --- a/platform/windows/os_windows.cpp
 +++ b/platform/windows/os_windows.cpp
 @@ -37,11 +37,15 @@
@@ -1528,6 +1528,16 @@ index 1604460e97e6205216efca7ae1b6744bd327f128..0f835c0710c7828bfca4130533811c6c
  		DisplayServer::get_singleton()->process_events(); // get rid of pending events
  		if (Main::iteration()) {
  			break;
+@@ -2922,7 +2967,8 @@ LPVOID install_iat_hook(const String &p_target, const String &p_module, const St
+ 						LPVOID old_func = (LPVOID)first_thunk->u1.Function;
+ 						first_thunk->u1.Function = (DWORD_PTR)p_hook_func;
+ 
+-						VirtualProtect((LPVOID)(&first_thunk->u1.Function), 8, old_protect, nullptr);
++						DWORD previous_protect = 0; // Windows refuses to restore the protection without a place for the old value.
++						VirtualProtect((LPVOID)(&first_thunk->u1.Function), 8, old_protect, &previous_protect);
+ 						return old_func;
+ 					}
+ 					original_first_thunk++;
 diff --git a/scene/main/node.cpp b/scene/main/node.cpp
 index e52a1a111234330e65ad2cc046c813049be10e82..4e8c6dc8afdd72251bb831026cfae69e3723be53 100644
 --- a/scene/main/node.cpp
