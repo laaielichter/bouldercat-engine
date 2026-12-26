@@ -178,7 +178,9 @@ func agent_reset(_seed: int) -> void:
         first, _, last = answer["data"]["observations"]
         self.assertEqual(first["size"], [640, 360])
         self.assertEqual(first["state"]["pressed"], 0)  # The start of the game, not of a reset.
-        self.assertEqual(last["state"], {"pressed": 1, "mouse": [place["x"], place["y"]], "moved": [place["x"], place["y"]]})
+        self.assertEqual((last["state"]["pressed"], last["state"]["moved"]), (1, [place["x"], place["y"]]))
+        if "--window" not in options or not has_screen():  # On a real screen the engine asks the real mouse, see docs/playing.md.
+            self.assertEqual(last["state"]["mouse"], [place["x"], place["y"]])
         return answer
 
     def test_click_on_a_button(self) -> None:
