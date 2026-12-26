@@ -30,5 +30,6 @@ The singleton doesn't exist in the official Godot, so always ask `Engine.has_sin
 
 ## Shipping what is known
 
-The list of shaders is in `user://`. Copy `bouldercat_shaders.bin` next to the executable of your game, and new players get
+The list of shaders is in `user://`, and after `run --window`, `shot`, `bench` or `play --window` in `.bouldercat/shaders`
+of the project. Copy `bouldercat_shaders.bin` next to the executable of your game, and new players get
 everything built behind the first loading screen. It holds shader code of your game, no built shaders.

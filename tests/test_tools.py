@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -19,7 +20,7 @@ from bouldercat import engine  # noqa: E402
 from bouldercat.cli import call, parser  # noqa: E402
 from bouldercat.env import Env  # noqa: E402
 from bouldercat.mcp import Server  # noqa: E402
-from bouldercat.project import has_screen  # noqa: E402
+from bouldercat.project import has_screen, wrong_step  # noqa: E402
 from bouldercat.result import Stop  # noqa: E402
 from bouldercat.train import compute  # noqa: E402
 
@@ -51,6 +52,12 @@ class WithoutEngine(unittest.TestCase):
     def test_network(self) -> None:
         network = [{"weights": [[1.0, 2.0]], "bias": [0.5]}, {"weights": [[2.0]], "bias": [-1.0]}]
         self.assertAlmostEqual(compute(network, [0.1, -0.2])[0], 2 * 0.197375 - 1, places=5)
+
+    def test_misspelled_steps_are_refused(self) -> None:
+        for good in ({}, {"frames": 3, "actions": ["jump"], "keys": ["A"], "mouse": {"x": 1, "click": "left"}, "image": True}, {"cmd": "reset", "seed": 3}, {"cmd": "state", "nodes": False}):
+            self.assertEqual(wrong_step(good), "", good)
+        for wrong in ({"action": ["jump"]}, {"actions": "jump"}, {"frames": 0}, {"mouse": {"click": "lefft"}}, {"cmd": "restart"}, {"cmd": "reset", "frames": 3}):
+            self.assertNotEqual(wrong_step(wrong), "", wrong)
 
     def test_mcp_versions(self) -> None:
         server = Server(REPO, None)
@@ -121,6 +128,106 @@ class WithEngine(unittest.TestCase):
         (path / "main.gd").write_text("extends Node2D\n\n\nfunc _ready() -> void:\n\twhile true:\n\t\tpass\n", encoding="utf-8")
         answer = run("run", str(path), "--timeout", "8")
         self.assertIn("timeout", codes(answer))
+
+    def write(self, files: dict[str, str]) -> str:
+        """A project from nothing. Without a renderer in project.godot, as somebody writes it by hand."""
+        path = self.folder / "written"
+        settings = 'config_version=5\n\n[application]\n\nconfig/name="Written by hand"\nrun/main_scene="res://main.tscn"\n\n[display]\n\nwindow/size/viewport_width=640\nwindow/size/viewport_height=360\nwindow/stretch/mode="canvas_items"\n'
+        scene = '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n'
+        for name, text in {"project.godot": settings, "main.tscn": scene, **files}.items():
+            (path / name).parent.mkdir(parents=True, exist_ok=True)
+            (path / name).write_text(text, encoding="utf-8")
+        return str(path)
+
+    BUTTON = {
+        "main.gd": """extends Node2D
+
+var pressed := 0
+var moved := Vector2.ZERO
+
+
+func _ready() -> void:
+	add_to_group("agent")
+	var camera := Camera2D.new() # The button is in the world, so it isn't where its own position says.
+	camera.position = Vector2(500, 300)
+	add_child(camera)
+	var button := Button.new()
+	button.text = "Start"
+	button.position = Vector2(600, 350)
+	button.pressed.connect(func() -> void: pressed += 1)
+	add_child(button)
+
+
+func agent_state() -> Dictionary:
+	return {"pressed": pressed, "mouse": get_viewport().get_mouse_position().round(), "moved": moved}
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		moved += event.relative
+
+
+func agent_reset(_seed: int) -> void:
+	pressed = -10
+"""
+    }
+
+    def click(self, path: str, *options: str) -> dict:
+        place = run("play", path, *options)["data"]["observations"][0]["texts"][0]["click"]
+        answer = run("play", path, *options, "--steps", json.dumps([{"frames": 2, "mouse": {**place, "click": "left"}}, {"frames": 20}]))
+        first, _, last = answer["data"]["observations"]
+        self.assertEqual(first["size"], [640, 360])
+        self.assertEqual(first["state"]["pressed"], 0)  # The start of the game, not of a reset.
+        self.assertEqual(last["state"], {"pressed": 1, "mouse": [place["x"], place["y"]], "moved": [place["x"], place["y"]]})
+        return answer
+
+    def test_click_on_a_button(self) -> None:
+        path = self.write(self.BUTTON)
+        self.click(path)
+        self.click(path, "--size", "1280x720")
+
+    @unittest.skipUnless(has_screen() or shutil.which("xvfb-run"), "no screen")
+    def test_click_in_a_window_without_graphics_card(self) -> None:
+        path = self.write(self.BUTTON)
+        with unittest.mock.patch.dict("os.environ", {"VK_DRIVER_FILES": "/nothing", "VK_ICD_FILENAMES": "/nothing"} if sys.platform == "linux" else {}):
+            answer = self.click(path, "--size", "1280x720", "--window")
+        self.assertTrue(answer["ok"], answer["problems"])
+        if sys.platform == "linux":
+            self.assertEqual(codes(answer), ["no_graphics_card"])
+
+    def test_every_run_has_its_own_saves(self) -> None:
+        path = self.write({"main.gd": """extends Node2D
+
+
+func _ready() -> void:
+	if FileAccess.file_exists("user://best.txt"):
+		push_error("There is a saved game: %s" % OS.get_user_data_dir())
+	FileAccess.open("user://best.txt", FileAccess.WRITE).store_string("25")
+	if not FileAccess.file_exists("user://best.txt"):
+		push_error("Saving doesn't work")
+"""})
+        for _ in range(2):
+            self.assertEqual(run("run", path)["problems"], [])
+
+    def test_shader_errors_have_a_place(self) -> None:
+        path = self.write({
+            "main.gd": "extends Node2D\n",
+            "z.gdshader": "shader_type canvas_item;\n\nvoid fragment() {\n\tCOLOR.r = mix(1.0);\n}\n",
+            "a.tscn": '[gd_scene format=3]\n\n[ext_resource type="Shader" path="res://z.gdshader" id="1"]\n\n[sub_resource type="ShaderMaterial" id="m"]\nshader = ExtResource("1")\n\n[node name="A" type="ColorRect"]\nmaterial = SubResource("m")\n',
+        })
+        problems = run("check", path)["problems"]
+        self.assertEqual([(p["code"], p.get("file"), p.get("line")) for p in problems], [("shader_error", "res://z.gdshader", 4)], problems)
+
+    def test_missing_files_have_a_place(self) -> None:
+        problems = run("check", self.write({}))["problems"]
+        self.assertEqual((problems[0].get("file"), problems[0].get("line")), ("res://main.tscn", 6), problems)
+        self.assertEqual(len(problems), 1, problems)
+
+    def test_endless_test_is_named(self) -> None:
+        path = self.write({"main.gd": "extends Node2D\n", "test_a.gd": "extends RefCounted\n\n\nfunc test_good(t) -> void:\n\tt.ok(true)\n\n\nfunc test_stuck(_t) -> void:\n\twhile true:\n\t\tpass\n"})
+        answer = run("test", path, "--timeout", "8")
+        self.assertIn("test_stuck", answer["problems"][0]["message"])
+        self.assertEqual((answer["problems"][0]["file"], answer["data"]["passed"]), ("res://test_a.gd", 1))
 
     def test_play(self) -> None:
         path = self.new("2d")

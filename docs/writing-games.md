@@ -11,6 +11,33 @@ Everything in a Godot project is text, so no editor is needed. `./bouldercat che
 
 Paths begin with `res://`, the folder of the project. Files the player writes go to `user://`.
 
+## A complete project.godot
+
+```
+config_version=5
+
+[application]
+
+config/name="My game"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+window/stretch/mode="canvas_items"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+```
+
+- The two sizes are what the game counts in. With `canvas_items` a larger window shows the same, only larger. Without that
+  line a larger window shows more of the world.
+- `gl_compatibility` runs on nearly everything and is enough for 2D. For good 3D leave that line out: then it is
+  `forward_plus`, which needs Vulkan or Direct3D 12.
+- Put `.godot/` and `.bouldercat/` in `.gitignore`. `new` does that for you.
+
 ## A scene
 
 ```

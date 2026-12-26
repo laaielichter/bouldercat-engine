@@ -36,8 +36,11 @@ STEP = {
         "frames": {"type": "integer", "minimum": 1, "maximum": 36000, "description": "How many frames of 1/60 s pass. Default 1."},
         "actions": {"type": "array", "items": {"type": "string"}, "description": "Input actions held during this step. Everything else is let go."},
         "keys": {"type": "array", "items": {"type": "string"}, "description": "Keys held during this step, such as A, Space, Left."},
-        "mouse": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "click": {"enum": ["left", "right", "middle"]}}},
+        "mouse": {"type": "object", "description": "In the coordinates of the game: those of click in texts.", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "click": {"enum": ["left", "right", "middle"]}}},
         "image": {"type": "boolean", "description": "Also return a picture. Only when play_start had window: true."},
+        "nodes": {"type": "boolean", "description": "false: leave out nodes and texts."},
+        "limit": {"type": "integer", "minimum": 0, "description": "The most nodes and texts to list. Default 40."},
+        "reset": {"type": "integer", "description": "Start the game again with this seed, instead of a step."},
     },
 }
 
@@ -95,7 +98,7 @@ class Server:
         schema = known["inputSchema"]
         wrong = [k for k in a if k not in schema["properties"]] + [k for k in schema["required"] if k not in a]
         if wrong:
-            raise Stop("usage", f"Unknown or missing: {', '.join(wrong)}. Known: {', '.join(schema['properties'])}.", exit_code=2)
+            raise Stop("usage", f"Unknown or missing: {', '.join(wrong)}. Known: {', '.join(schema['properties'])}.", "play_start gives the session." if "session" in wrong else "", exit_code=2)
         if name.startswith("play_"):
             return self.play(name, dict(a))
         return call(self.command(name, a))[0].as_dict()
@@ -117,10 +120,13 @@ class Server:
                 session.close()
                 observation = {"event": "ended"}
             else:
-                observation = session.ask({**a, "cmd": "step"})
+                seed = a.pop("reset", None)
+                observation = session.ask({**a, "cmd": "step"} if seed is None else {**a, "cmd": "reset", "seed": seed})
         if observation["event"] == "ended":
             self.sessions.pop(handle, None)
         problems = observation.pop("problems", [])
+        if observation["event"] == "error":
+            problems.append({"severity": "error", "code": "bad_step", "message": observation["message"]})
         return {"ok": not any(p["severity"] == "error" for p in problems), "command": name, "data": {"session": handle, **observation}, "problems": problems, "next": []}
 
     def close(self) -> None:

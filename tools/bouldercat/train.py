@@ -17,7 +17,7 @@ from typing import Any, Sequence
 
 from .engine import log
 from .env import Env
-from .result import Result, Stop
+from .result import REPO, Result, Stop
 
 
 def layers(weights: Sequence[float], sizes: Sequence[int]) -> list[dict[str, Any]]:
@@ -93,7 +93,9 @@ def train(result: Result, engine_path: str | None, project: str, *, axes: list[s
             env.close()
     path = Path(output).expanduser().resolve() if output else Path(project).expanduser().resolve() / "policy.json"
     network = [{"weights": [[round(w, 6) for w in row] for row in layer["weights"]], "bias": [round(b, 6) for b in layer["bias"]]} for layer in layers(middle, sizes)]
-    path.write_text(json.dumps({"activation": "tanh", "inputs": observe, "outputs": axes, "layers": network}), encoding="utf-8")
+    path.write_text(json.dumps({"activation": "tanh", "inputs": observe, "outputs": axes, "frames": frames, "layers": network}), encoding="utf-8")
     result.data.update({"policy": str(path), "sizes": sizes, "weights": count, "generations": len(history), "history": history, "trial_scores": {"attempts": trials, "mean": round(sum(final) / trials, 3), "worst": round(min(final), 3)}, "seconds": round(time.monotonic() - began, 1)})
+    if not (Path(project) / "addons" / "bouldercat" / "mlp.gd").is_file():
+        result.next.append(f'Copy "{REPO / "addons" / "bouldercat"}" to addons/ in the game, and use the network as in docs/neural-networks.md.')
     if goal and sum(final) / trials < goal:
-        result.problem("goal_not_reached", f"The mean of {trials} new attempts is {sum(final) / trials:.1f}, the goal was {goal:g}.", severity="warning", hint="Try more --generations or --population, or a reward that comes earlier.")
+        result.problem("goal_not_reached", f"The mean of {trials} new attempts is {sum(final) / trials:.1f}, the goal was {goal:g}.", severity="warning", hint="Try more --generations or --population, or a reward that comes earlier. With few numbers to see, --hidden \"\" often learns faster.")

@@ -32,7 +32,14 @@ func test_scene_opens(t) -> void:
 
 A script error during a test counts as a problem too, even if all checks pass. A test without checks gives a warning.
 
+## Saved games
+
+Every run begins with an empty `user://` that is thrown away afterwards. So tests, `play` and `train` never touch the saved
+games of the player, and one run doesn't change the next. A test that loads a saved game writes it first. This holds for
+`run`, `shot` and `bench` too.
+
 ## Running some of them
 
 `--filter jump` runs only tests with "jump" in `file:function`. `--seed 5` changes the random numbers; without it they are
-the same each time. Time runs as fast as the computer can: a test of ten seconds of play takes far less than that.
+the same each time. A test that never ends is stopped after `--timeout` seconds (default 120), and the answer names it. Time
+runs as fast as the computer can: a test of ten seconds of play takes far less than that.

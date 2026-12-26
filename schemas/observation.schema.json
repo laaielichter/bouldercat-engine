@@ -40,7 +40,7 @@
   },
   "image": {"type": "object", "properties": {"path": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "darkest": {"type": "number"}, "lightest": {"type": "number"}}},
   "actions": {"type": "array", "items": {"type": "string"}, "description": "Only in the first observation."},
-  "size": {"type": "array", "items": {"type": "integer"}, "description": "Only in the first observation: of the window."},
+  "size": {"type": "array", "items": {"type": "integer"}, "description": "Only in the first observation: width and height of the screen of the game. click and mouse count in these."},
   "problems": {"type": "array", "items": {"$ref": "result.schema.json#/$defs/problem"}},
   "message": {"type": "string", "description": "Only for error."}
  },

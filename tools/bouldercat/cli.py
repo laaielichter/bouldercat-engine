@@ -72,6 +72,7 @@ def parser() -> Parser:
     p.add_argument("--stdio", action="store_true", help="one JSON step per line on stdin, one observation per line on stdout")
     p.add_argument("--window", action="store_true", help="needed for pictures; on by itself when a step asks for one")
     p.add_argument("--image-width", type=int, default=0, help="make pictures smaller")
+    p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
     p = add("train", "Let a small neural network learn to play the game. Writes a policy that runs inside the game.", True)
     p.add_argument("--axes", default="", help="what the network controls, for example move_left:move_right,jump")
     p.add_argument("--observe", default="", help="names from agent_state(), separated by commas (default: all)")
@@ -88,8 +89,8 @@ def parser() -> Parser:
         commands.choices[name].add_argument("--scene", default="", help="res:// path (default: the main scene)")
     for name in ("run", "test", "shot", "bench", "play", "train"):
         commands.choices[name].add_argument("--seed", type=int, default=1, help="seed of the random numbers (default 1)")
-    for name, size in (("shot", "1280x720"), ("bench", "1920x1080"), ("play", "640x360")):
-        commands.choices[name].add_argument("--size", default=size, help=f"of the window (default {size})")
+    for name, size in (("shot", "1280x720"), ("bench", "1920x1080"), ("play", "")):
+        commands.choices[name].add_argument("--size", default=size, help=f"of the window (default {size or 'the size in project.godot'})")
     p = add("features", "The switches of the engine: what each does, its default, and whether it changes the image.")
     p.add_argument("name", nargs="?", default="")
     p = add("docs", "Search the documentation. Without words: the list of sections.")
@@ -161,7 +162,7 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         elif a.command == "bench":
             project.bench(result, path, folder, rounds=max(1, a.rounds), compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":
-            project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, image_width=a.image_width, timeout=a.timeout)
+            project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, timeout=a.timeout)
         elif a.command == "train":
             from .train import train
 
@@ -191,7 +192,7 @@ def steps(text: str) -> list[dict[str, Any]]:
 
 
 def stdio(a: argparse.Namespace) -> int:
-    session = project.Session(engine.find(a.engine)["path"], project.locate(a.project), window=a.window, size=a.size, scene=a.scene, seed=a.seed, image_width=a.image_width, timeout=a.timeout)
+    session = project.Session(engine.find(a.engine)["path"], project.locate(a.project), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, timeout=a.timeout)
     try:
         print(json.dumps(session.first), flush=True)
         for line in sys.stdin:

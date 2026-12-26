@@ -9,7 +9,8 @@ a minute costs the game no time, so a slow model can play a fast game.
 ./bouldercat play my_game --steps '[{"frames": 30, "actions": ["move_right"]}, {"frames": 1, "image": true}]'
 ```
 
-The answer has one observation more than there are steps: the first is from before the first step.
+The answer has one observation more than there are steps: the first is from before the first step. The game begins as it
+does for a person, with its start screen if it has one.
 
 ## A conversation
 
@@ -23,13 +24,17 @@ each line. This works from any language. With MCP: `play_start`, `play_step`, `p
 | `frames` | how many frames of 1/60 s pass (default 1) |
 | `actions` | input actions held during this step: `["jump"]`, or with a strength: `{"steer_left": 0.4}` |
 | `keys` | keys held during this step: `["A", "Space"]` |
-| `mouse` | `{"x": 100, "y": 40, "click": "left"}`; click is optional |
+| `mouse` | `{"x": 100, "y": 40, "click": "left"}`; click is `left`, `right` or `middle`, and optional |
 | `image` | `true`: also make a picture. The answer has its path. |
 | `nodes` | `false`: leave out nodes and texts, for speed |
 | `limit` | the most nodes and texts to list (default 40) |
 
-Whatever isn't named in a step is let go. Other commands: `{"cmd": "reset", "seed": 3}`, `{"cmd": "state"}` and
-`{"cmd": "quit"}`.
+Whatever isn't named in a step is let go. A field that doesn't exist is an error, and then nothing happens. Other commands:
+`{"cmd": "reset", "seed": 3}`, `{"cmd": "state"}` and `{"cmd": "quit"}`. With MCP: `play_step` with `"reset": 3`.
+
+To press a button, pass on what `texts` says: `"click": {"x": 320, "y": 214}` becomes
+`"mouse": {"x": 320, "y": 214, "click": "left"}`. These are the coordinates of the game, as in `size`, whatever the size of
+the window.
 
 ## An observation
 
@@ -41,7 +46,7 @@ Whatever isn't named in a step is let go. Other commands: `{"cmd": "reset", "see
 | `texts` | visible labels and buttons; a button has the place to click |
 | `image` | path and size of the picture |
 | `problems` | errors during this step |
-| `actions` | only the first time: the input actions of the game |
+| `actions`, `size` | only the first time: the input actions of the game, and how large its screen is |
 
 ## Letting a game talk to agents
 
@@ -77,7 +82,23 @@ func agent_reset(_seed: int) -> void: # Start again. The random numbers are seed
 	score = 0
 ```
 
-Without `agent_reset` a reset loads the whole scene again, which is slower. `agent_bench(progress)` is called each frame by
-`bench`, from 0.0 to 1.0: move the camera along a fixed route there.
+`agent_reset` is called by the command `reset` and before each attempt while learning, not when the game starts. Let it
+skip the start screen and begin a round. Without it a reset loads the whole scene again, which is slower.
+
+`agent_bench(progress)` is called each frame by `bench`, from 0.0 to 1.0: begin a round there and move the camera along a
+fixed route. Without it `bench` measures whatever the game shows by itself, such as its start screen.
 
 Positions relative to the player are easier for a small model than positions in the world.
+
+## Without a graphics card
+
+Everything works in a container or on a server. `check`, `run`, `test`, `train` and `play` without pictures draw nothing.
+Pictures need a screen, or on Linux `xvfb`, which is used by itself: `apt-get install xvfb mesa-vulkan-drivers`.
+
+- With `mesa-vulkan-drivers` the processor imitates a graphics card with Vulkan. It is slow, but uses the
+  real `forward_plus` renderer.
+- Without Vulkan the engine goes on with OpenGL and you get the warning `no_graphics_card`. The picture is right, but 3D
+  misses effects that only `forward_plus` has. `--renderer gl_compatibility` or that setting in `project.godot` chooses this
+  on purpose, and then there is no warning.
+- In a real window a game that asks where the mouse is (`get_global_mouse_position()`) gets the place of the real mouse, not
+  that of the step. Without a window and with `xvfb` it gets that of the step.

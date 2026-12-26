@@ -51,7 +51,7 @@ class Env:
             raise Stop("game_ended", answer.get("message", "The game stopped."), "./bouldercat run shows why.", 1)
         state = answer["state"]
         if not state:
-            raise Stop("no_agent", "The game has nothing to learn from.", "Give a node agent_state(), agent_reward(), agent_done() and agent_reset(seed), and add it to the group 'agent'. See docs/agents.md.", 2)
+            raise Stop("no_agent", "The game has nothing to learn from.", "Give a node agent_state(), agent_reward(), agent_done() and agent_reset(seed), and add it to the group 'agent'. See docs/playing.md.", 2)
         missing = [n for n in self.observe if n not in state]
         if missing:
             raise Stop("state_unknown", f"agent_state() has no {', '.join(missing)}.", f"It has: {', '.join(state)}.", 2)

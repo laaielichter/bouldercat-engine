@@ -8,6 +8,8 @@ import queue
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -29,6 +31,13 @@ def locate(folder: str | Path) -> Path:
     return path
 
 
+def own_size(project: Path) -> str:
+    """The size the game was made for, from project.godot. The other numbers are what the engine takes when it says nothing."""
+    text = (project / "project.godot").read_text(encoding="utf-8", errors="replace")
+    found = [re.search(rf"^window/size/viewport_{side}=(\d+)", text, re.M) for side in ("width", "height")]
+    return "x".join(m[1] if m else default for m, default in zip(found, ("1152", "648")))
+
+
 def output_folder(project: Path) -> Path:
     """Pictures and measurements go here. The .gdignore keeps the engine from importing them."""
     folder = project / ".bouldercat"
@@ -41,7 +50,8 @@ def output_folder(project: Path) -> Path:
 # Reading the log
 
 _HEAD = re.compile(r"^(USER |SCRIPT |SHADER )?(ERROR|WARNING): ?(.*)$")
-_PLACE = re.compile(r"\((?P<file>(?:res|user)://[^()]*?):(?P<line>\d+)\)")
+_PLACE = re.compile(r"\((?P<file>(?:res|user)://[^()]*?)?:(?P<line>\d+)\)")
+_PLACE_IN_TEXT = re.compile(r"^(?P<file>res://.+?):(?P<line>\d+) - (?P<message>.+)$")
 _CODE = {"SCRIPT ERROR": "script_error", "SHADER ERROR": "shader_error", "USER ERROR": "push_error", "USER WARNING": "push_warning"}
 _HINTS = [
     ("on a base object of type 'Nil'", "The object is null. Is the node path right, and is the node there already? Use @onready or get_node_or_null()."),
@@ -51,11 +61,11 @@ _HINTS = [
     ("Could not find type", "Is class_name set in that script? Run check again after adding it: the class list is made during the import."),
 ]
 # Remarks of the engine that say nothing about the project.
-_IGNORE = ("ObjectDB instances leaked at exit", "resources still in use at exit", "RID allocations of type", "Pages in use exist at exit", "were leaked at exit", "changing V-Sync mode is not supported")
+_IGNORE = ("ObjectDB instances leaked at exit", "resources still in use at exit", "RID allocations of type", "Pages in use exist at exit", "were leaked at exit", "changing V-Sync mode is not supported", "Plugin is not attached to debugger")
 
 # Godot 4.8 sometimes crashes while quitting after an import, when all work is done: the thread that reads the class
 # reference still asks for the editor.
-_IGNORE_FROM = ("is_cmdline_mode",)
+_IGNORE_FROM = ("at: is_cmdline_mode (", "drivers/alsa/", "drivers/pulseaudio/", "audio_driver.cpp")  # And a computer without sound.
 
 
 class Log:
@@ -93,9 +103,9 @@ class Log:
             self.open = {"severity": "error" if head[2] == "ERROR" else "warning", "code": _CODE.get(kind, "engine_error" if head[2] == "ERROR" else "engine_warning"), "message": head[3], "file": "", "line": 0}
         elif self.open is not None:
             place = _PLACE.search(line)
-            if place and not self.open["file"]:
-                self.open["file"], self.open["line"] = place["file"], int(place["line"])
-            elif any(f"at: {name} (" in line for name in _IGNORE_FROM):
+            if place and not self.open["line"]:
+                self.open["file"], self.open["line"] = place["file"] or "", int(place["line"])
+            elif any(text in line for text in _IGNORE_FROM):
                 self.open = None
             elif not line.startswith((" ", "\t")):
                 self.close()
@@ -104,13 +114,31 @@ class Log:
     def close(self) -> None:
         if self.open is not None:
             p, self.open = self.open, None
-            if not any(text in p["message"] for text in _IGNORE):
+            if "seem not to support" in p["message"] and "switching to" in p["message"]:
+                self._other_driver(p["message"])
+            elif p["message"] == "Shader compilation failed." and any(key[0] == "shader_error" for key in self.seen):
+                pass  # The error itself has been reported.
+            elif not any(text in p["message"] for text in _IGNORE):
                 self.add(p["severity"], p["code"], p["message"], p["file"] or "", p["line"], "")
 
+    def _other_driver(self, message: str) -> None:
+        """The engine found no Vulkan and goes on in another way. The errors before it are not of the project."""
+        for key in [k for k in self.seen if k[0] == "engine_error" and not k[2]]:
+            self.result.problems.remove(self.seen.pop(key))
+        if "switching to OpenGL 3" in message:
+            self.add("warning", "no_graphics_card", message, "", 0, "It worked, but with a simpler renderer than the one of the project, so 3D can look different. See 'Without a graphics card' in docs/playing.md.")
+        else:
+            self.add("warning", "engine_warning", message, "", 0, "")
+
     def add(self, severity: str, code: str, message: str, file: str, line: int, hint: str) -> None:
-        if not file:
+        inside = _PLACE_IN_TEXT.match(message)
+        if inside:
+            file, line, message = inside["file"], int(inside["line"]), inside["message"]
+        if not file and code != "no_graphics_card":
             inside = re.search(r"res://[^\s'\",:]+", message)
-            file = inside[0] if inside else (self.current_file if code != "test_failed" else "")
+            file = inside[0].rstrip(".") if inside else (self.current_file if code != "test_failed" else "")
+        if code == "shader_error" and not file:
+            hint = hint or "'./bouldercat check' tells which file it is."
         hint = hint or next((h for text, h in _HINTS if text in message), "")
         key = (code, message, file, line)
         if key in self.seen:
@@ -129,16 +157,54 @@ def has_screen() -> bool:
     return os.name == "nt" or os.uname().sysname == "Darwin" or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
+class Saves:
+    """A user:// folder for one run, so that tests and training never touch the saved games of the player, and every run
+    begins the same. Only the shaders the engine has built are kept, in .bouldercat/shaders."""
+
+    VARIABLE = {"win32": "APPDATA", "darwin": "HOME"}.get(sys.platform, "XDG_DATA_HOME")
+
+    def __init__(self, project: Path, drawing: bool):
+        self.folder = tempfile.TemporaryDirectory(prefix="bouldercat_", ignore_cleanup_errors=True)
+        self.shaders = output_folder(project) / "shaders" if drawing else None
+        if self.shaders and self.shaders.is_dir():
+            shutil.copytree(self.shaders, self.folder.name, dirs_exist_ok=True)
+
+    def close(self) -> None:
+        top = Path(self.folder.name)
+        if self.shaders and top.is_dir():
+            for path in top.rglob("*"):
+                place = path.relative_to(top)
+                if not path.is_file() or not {"shader_cache", "vulkan", "bouldercat_shaders.bin"} & set(place.parts):
+                    continue
+                target = self.shaders / place
+                if target.is_file() and target.stat().st_size == path.stat().st_size and "shader_cache" in place.parts:
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                # In two steps: another run may be reading.
+                half = target.with_name(f"{target.name}.{os.getpid()}.{id(self)}")
+                try:
+                    shutil.copyfile(path, half)
+                    os.replace(half, target)
+                except OSError:
+                    half.unlink(missing_ok=True)
+        self.folder.cleanup()
+
+
 class Game:
     """One run of the engine with the harness."""
 
-    def __init__(self, engine: str, project: Path, job: dict[str, Any], result: Result, *, window: bool = False, size: str = "1280x720", fixed: bool = True, renderer: str = "", arguments: list[str] | None = None, environment: dict[str, str] | None = None):
+    def __init__(self, engine: str, project: Path, job: dict[str, Any], result: Result, *, window: bool = False, size: str = "", fixed: bool = True, renderer: str = "", arguments: list[str] | None = None, environment: dict[str, str] | None = None):
+        size = size or own_size(project)
+        if not re.fullmatch(r"[1-9]\d{0,4}x[1-9]\d{0,4}", size):
+            raise Stop("usage", f"Expected a size such as 1280x720, found '{size}'.", exit_code=2)
+        job["size"] = [int(n) for n in size.split("x")]
         command = [engine, "--path", str(project), "--script", str(HARNESS)]
         if window:
             command += ["--resolution", size, "--windowed", "--disable-vsync"]
             if not has_screen():
                 if not shutil.which("xvfb-run"):
                     raise Stop("no_screen", "This computer has no screen, and xvfb is not installed.", "Debian and Ubuntu: apt-get install xvfb mesa-vulkan-drivers")
+                job["virtual_screen"] = True
                 command = ["xvfb-run", "-a", "-s", f"-screen 0 {size}x24", *command]
         else:
             command += ["--headless"]
@@ -148,7 +214,8 @@ class Game:
             command += ["--rendering-method", renderer]
         command += arguments or []
         self.result, self.log = result, Log(result, project)
-        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, **(environment or {}), "BOULDERCAT_JOB": json.dumps(job)}, start_new_session=os.name != "nt")
+        self.saves = Saves(project, window)
+        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, **(environment or {}), Saves.VARIABLE: self.saves.folder.name, "BOULDERCAT_JOB": json.dumps(job)}, start_new_session=os.name != "nt")
         self.lines: queue.Queue[str | None] = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
 
@@ -204,22 +271,35 @@ class Game:
                     pass
         self.process.wait()
         self._close_input()
+        self.saves.close()
 
     def finish(self, timeout: float) -> dict[str, Any]:
         """Waits for the result."""
         answer: dict[str, Any] = {}
+        tests: list[dict[str, Any]] = []
+        running: dict[str, Any] = {}
         for message in self.messages(timeout):
             if message.get("event") == "result":
                 answer = message
+            elif message.get("event") == "test":
+                running = message
+            elif message.get("event") == "tested":
+                tests.append(message["test"])
+                running = {}
             elif message.get("event") == "fatal":
                 raise Stop("harness_failed", message["message"])
         self._ended(bool(answer))
+        if running and not answer:  # The one that never ended.
+            self.result.problems[-1].update({"message": f"{running['name']}: {self.result.problems[-1]['message']}", "file": running["file"]})
+        if tests and not answer:
+            answer = {"tests": tests, "passed": sum(t["ok"] for t in tests), "failed": sum(not t["ok"] for t in tests)}
         answer.pop("event", None)
         return answer
 
     def _ended(self, answered: bool) -> None:
         code = self.process.wait()
         self._close_input()
+        self.saves.close()
         if not answered and not any(p["code"] == "timeout" for p in self.result.problems):
             self.result.problem("engine_stopped", f"The engine stopped early (exit code {code}).", hint="The last lines of the log are in data.log_tail.")
             self.result.data["log_tail"] = self.log.tail[-20:]
@@ -263,6 +343,9 @@ def new(result: Result, folder: str, template: str) -> None:
     config = target / "project.godot"
     name = re.sub(r'["\\\n]', "", target.name)
     config.write_text(re.sub(r'config/name=".*"', lambda _: f'config/name="{name}"', config.read_text(encoding="utf-8")), encoding="utf-8")
+    ignore = target / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text(".godot/\n.bouldercat/\n", encoding="utf-8")
     result.data["project"] = str(target)
     result.data["files"] = sorted(p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file() and "addons" not in p.parts)
     result.next += [f"./bouldercat check {folder}", f"./bouldercat test {folder}", f"./bouldercat play {folder} --steps '[{{\"frames\":30,\"actions\":[\"move_right\"]}}]'"]
@@ -273,9 +356,20 @@ def check(result: Result, engine: str, project: Path, timeout: float) -> None:
     before = {(p["code"], p["message"], p.get("file"), p.get("line")) for p in result.problems}
     second = Result("check")
     answer = Game(engine, project, {"mode": "check"}, second).finish(timeout)
+    # The import doesn't tell which file a shader is in; loading it does.
+    placed = {(p["code"], p["message"]) for p in second.problems if p.get("file")}
+    result.problems = [p for p in result.problems if p.get("file") or (p["code"], p["message"]) not in placed]
     result.problems += [p for p in second.problems if (p["code"], p["message"], p.get("file"), p.get("line")) not in before]
+    # For a missing file, the place that asks for it is the one to repair.
+    missing = {p["message"].rpartition(" at: ")[2].rstrip(".") for p in result.problems if "referenced non-existent resource at: " in p["message"]}
+    result.problems = [p for p in result.problems if p.get("file") not in missing]
+    # A scene that uses a wrong shader gives the same error again.
+    shaders = {(p["message"], p.get("line")) for p in result.problems if p["code"] == "shader_error" and ".gdshader" in p.get("file", "")}
+    result.problems = [p for p in result.problems if p["code"] != "shader_error" or ".gdshader" in p.get("file", "") or (p["message"], p.get("line")) not in shaders]
     result.data.update(second.data)
     result.data.update(answer)
+    if result.ok:
+        result.next.append(f'./bouldercat test "{project}"')
 
 
 def run(result: Result, engine: str, project: Path, *, seconds: float, scene: str, seed: int, window: bool, timeout: float) -> None:
@@ -352,7 +446,7 @@ def bench(result: Result, engine: str, project: Path, *, rounds: int, compare: s
     result.data.update(best)
     if rounds > 1:
         result.data["runs"] = [r["measured"] for r in runs]
-    path = Path(output).expanduser().resolve() if output else output_folder(project) / "bench.json"
+    path = Path(output).expanduser().resolve() if output else output_folder(project) / ("bench.json" if options["window"] else "bench_headless.json")
     if baseline:
         compare_with(result, json.loads(Path(baseline).read_text(encoding="utf-8")), tolerance)
     path.write_text(json.dumps(result.data, indent=1), encoding="utf-8")
@@ -374,10 +468,32 @@ def compare_with(result: Result, before: dict[str, Any], tolerance: float) -> No
     now["changes"] = changes
 
 
+_LOOK = ("image", "nodes", "limit")
+_FIELDS = {"step": ("frames", "actions", "keys", "mouse", *_LOOK), "state": _LOOK, "reset": ("seed", "reload", *_LOOK), "quit": ()}
+
+
+def wrong_step(command: dict[str, Any]) -> str:
+    """What is wrong with a step, or nothing. A field that is misspelled must not go by in silence."""
+    known = _FIELDS.get(command.get("cmd", "step"))
+    if known is None:
+        return f"Unknown cmd {command['cmd']!r}. Known: {', '.join(_FIELDS)}."
+    unknown = [k for k in command if k != "cmd" and k not in known]
+    if unknown:
+        return f"Unknown: {', '.join(unknown)}. Known for {command.get('cmd', 'step')}: {', '.join(known) or 'nothing'}."
+    if not isinstance(command.get("actions", []), (list, dict)) or not isinstance(command.get("keys", []), list):
+        return 'actions and keys are lists, such as ["jump"]; actions can also be an object with strengths, such as {"jump": 0.5}.'
+    if not isinstance(command.get("frames", 1), int) or command.get("frames", 1) < 1:
+        return "frames is a whole number from 1."
+    mouse = command.get("mouse", {})
+    if not isinstance(mouse, dict) or set(mouse) - {"x", "y", "click"} or mouse.get("click", "left") not in ("left", "right", "middle"):
+        return 'mouse is an object such as {"x": 100, "y": 40, "click": "left"}; click is left, right or middle.'
+    return ""
+
+
 class Session:
     """A game that stands still until it gets the next command."""
 
-    def __init__(self, engine: str, project: Path, *, window: bool = False, size: str = "640x360", scene: str = "", seed: int = 1, renderer: str = "", image_width: int = 0, timeout: float = 60.0, environment: dict[str, str] | None = None):
+    def __init__(self, engine: str, project: Path, *, window: bool = False, size: str = "", scene: str = "", seed: int = 1, renderer: str = "", image_width: int = 0, timeout: float = 60.0, environment: dict[str, str] | None = None):
         ensure_imported(engine, project, timeout)
         self.result, self.timeout = Result("play"), timeout
         job = {"mode": "play", "scene": scene, "seed": seed, "output": str(output_folder(project) / "play_%d.png"), "image_width": image_width}
@@ -401,6 +517,9 @@ class Session:
         return message
 
     def ask(self, command: dict[str, Any]) -> dict[str, Any]:
+        wrong = wrong_step(command)
+        if wrong:
+            return {"event": "error", "message": wrong}
         self.game.send(command)
         return self._answer()
 
@@ -427,5 +546,6 @@ def play(result: Result, engine: str, project: Path, steps: list[dict[str, Any]]
         for p in observation.pop("problems", []):
             result.problems.append({**p, "step": number})
         if observation["event"] == "error":
-            result.problem("bad_step", observation["message"])
+            result.problem("bad_step", observation["message"], hint="Nothing was done for this step. See docs/playing.md.")
+            result.problems[-1]["step"] = number
     result.data["observations"] = observations

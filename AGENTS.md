@@ -2,6 +2,7 @@
 
 A game engine for AI agents, based on Godot 4.8. You work through one command, `./bouldercat`. It needs Python 3.10 or
 newer and nothing else. On Windows: `py bouldercat <command>`.
+Your games can be anywhere. The commands here are written as from this folder; from elsewhere use the full path.
 
 ## First minutes
 

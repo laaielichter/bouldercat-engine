@@ -23,7 +23,8 @@ than 20, 33 and 50 ms, and the peaks of draw calls, triangles, video memory, mem
 - Before and after in turns, at least two of each. When the ranges overlap (`"clear": false`) there is no difference to
   report.
 - Without a graphics card `bench` measures the processor imitating one. Draw calls and triangles are still right, the
-  milliseconds say nothing about a real card. `--headless` measures scripts and physics only.
+  milliseconds say nothing about a real card. `--headless` measures scripts and physics only, and saves in
+  `bench_headless.json`.
 - Look at the slow frames, not only at the average.
 
 ## Where the time goes on the graphics card

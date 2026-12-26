@@ -24,6 +24,16 @@ var frames_left := 0
 var held := {}
 var pending_image := ""
 var mouse_position := Vector2.ZERO
+var sending := false
+
+## On a virtual screen the pointer moves along, for games that ask where it is. The events that gives would be double.
+class OnlyOurMouse:
+	extends Node
+	var harness: SceneTree
+
+	func _input(event: InputEvent) -> void:
+		if event is InputEventMouseMotion and not harness.sending:
+			get_viewport().set_input_as_handled()
 
 
 func _initialize() -> void:
@@ -39,14 +49,17 @@ func _initialize() -> void:
 
 
 func _start() -> void:
-	match mode:
-		"check":
-			_check()
-			return
-		"test":
-			await _test()
-			return
+	if mode == "check":
+		_check()
+		return
 	await process_frame
+	if DisplayServer.get_name() == "headless":
+		# Without a window the size would be 64 x 64, and everything that is placed by the size of the screen ends up wrong.
+		var size: Array = job.get("size", [1152, 648])
+		root.size = Vector2i(int(size[0]), int(size[1]))
+	if mode == "test":
+		await _test()
+		return
 	if not _open_scene():
 		return
 	await process_frame
@@ -55,11 +68,13 @@ func _start() -> void:
 		Engine.max_fps = 0
 		OS.low_processor_usage_mode = false
 		OS.low_processor_usage_mode_sleep_usec = 1
+	if mode == "play" and job.get("virtual_screen", false):
+		var filter := OnlyOurMouse.new()
+		filter.harness = self
+		root.add_child(filter)
 	last_usec = Time.get_ticks_usec()
 	ready_to_go = true
-	if mode == "play":
-		_reset_agents()
-	elif mode == "shot":
+	if mode == "shot":
 		await _shot()
 
 
@@ -154,12 +169,17 @@ func _files(folder: String, endings: PackedStringArray, result: PackedStringArra
 
 func _check() -> void:
 	var files := PackedStringArray()
-	_files("res://", ["gd", "tscn", "scn", "tres", "res", "gdshader"], files)
+	# An error is reported once, for the file that is loaded first. So whatever is used by others goes before them.
+	for ending in ["gdshader", "gd", "tres", "res", "tscn", "scn"]:
+		_files("res://", [ending], files)
 	var counts := {}
 	for path in files:
 		# Errors in the file go to the log, where the command line picks them up with file and line.
 		_send({"event": "file", "path": path})
-		if ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REUSE) == null:
+		var resource := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REUSE)
+		if resource is Shader:
+			resource.get_rid() # Only now it is compiled.
+		if resource == null:
 			_send({"event": "problem", "code": "not_loaded", "message": "%s could not be loaded." % path, "file": path})
 		counts[path.get_extension()] = int(counts.get(path.get_extension(), 0)) + 1
 	var main_scene := str(ProjectSettings.get_setting("application/run/main_scene", ""))
@@ -229,7 +249,6 @@ class Tester:
 
 
 func _test() -> void:
-	await process_frame
 	var files := PackedStringArray()
 	_files("res://", ["gd"], files)
 	var filter := str(job.get("filter", ""))
@@ -268,6 +287,7 @@ func _test() -> void:
 				_send({"event": "problem", "severity": "warning", "code": "test_checks_nothing", "message": "%s checks nothing." % name, "file": path, "hint": "Give the function an argument and use it: func %s(t): t.eq(1 + 1, 2)" % name})
 			passed += int(tester.failures.is_empty())
 			tests.append({"file": path, "name": name, "ok": tester.failures.is_empty(), "checks": tester.checks})
+			_send({"event": "tested", "test": tests.back()})
 	_finish({"tests": tests, "passed": passed, "failed": tests.size() - passed})
 
 #endregion
@@ -400,11 +420,15 @@ func _apply_input(command: Dictionary) -> void:
 
 	var mouse: Variant = command.get("mouse")
 	if mouse is Dictionary:
+		# The step has the coordinates of the game, the engine expects those of the window.
+		var to_window := root.get_final_transform()
 		var place := Vector2(float(mouse.get("x", mouse_position.x)), float(mouse.get("y", mouse_position.y)))
 		var motion := InputEventMouseMotion.new()
-		motion.position = place
-		motion.global_position = place
-		motion.relative = place - mouse_position
+		motion.position = to_window * place
+		motion.global_position = motion.position
+		motion.relative = to_window.basis_xform(place - mouse_position)
+		if job.get("virtual_screen", false):
+			Input.warp_mouse(motion.position)
 		_event(motion)
 		mouse_position = place
 		if mouse.has("click"):
@@ -412,10 +436,12 @@ func _apply_input(command: Dictionary) -> void:
 				var button := InputEventMouseButton.new()
 				button.button_index = {"left": MOUSE_BUTTON_LEFT, "right": MOUSE_BUTTON_RIGHT, "middle": MOUSE_BUTTON_MIDDLE}.get(str(mouse.click), MOUSE_BUTTON_LEFT)
 				button.pressed = pressed
-				button.position = place
-				button.global_position = place
+				button.position = motion.position
+				button.global_position = motion.position
 				_event(button)
+	sending = true
 	Input.flush_buffered_events()
+	sending = false
 
 
 # False when there is no such action or key.
@@ -440,8 +466,9 @@ func _describe(node: Node, result: Array, texts: Array, limit: int) -> void:
 	if (node is Label or node is Button or node is RichTextLabel) and str(node.text).strip_edges() and texts.size() < limit:
 		var entry := {"text": str(node.text).left(200), "path": str(root.get_path_to(node))}
 		if node is Button:
-			var middle: Vector2 = node.get_global_rect().get_center()
-			entry["click"] = {"x": roundi(middle.x), "y": roundi(middle.y)}
+			if node.get_viewport() == root:
+				var middle: Vector2 = node.get_global_transform_with_canvas() * (node.size / 2.0)
+				entry["click"] = {"x": roundi(middle.x), "y": roundi(middle.y)}
 			entry["disabled"] = node.disabled
 		texts.append(entry)
 	if node is CollisionObject2D or node is CollisionObject3D or node is Camera2D or node is Camera3D or node.is_in_group("agent"):
@@ -538,7 +565,7 @@ func _answer(command: Dictionary) -> void:
 	var observation := _observe(command)
 	if command.get("actions_list", false):
 		observation["actions"] = _project_actions()
-		observation["size"] = [root.size.x, root.size.y]
+		observation["size"] = root.get_visible_rect().size.round()
 	if command.get("image", false):
 		if DisplayServer.get_name() == "headless":
 			_send({"event": "problem", "code": "no_picture", "message": "There are no pictures without a window.", "hint": "Start play with --window."})

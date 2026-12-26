@@ -16,7 +16,7 @@ On Windows: `"command": "py"` and the path of `bouldercat` as the first argument
 ## Tools
 
 `doctor`, `docs`, `features`, `new`, `check`, `run`, `test`, `shot`, `bench`, `play_start`, `play_step`, `play_stop`. Pictures
-come back as images. The list of tools takes about 5,500 characters of context.
+come back as images. The fields of `play_step` are in `docs/playing.md`; `"reset": 3` starts again with seed 3. The list of tools takes about 5,500 characters of context.
 
 ## What it can't do
 
