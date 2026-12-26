@@ -1,0 +1,30 @@
+# MCP
+
+`./bouldercat mcp --root <folder>` is an MCP server on standard input and output. Everything it does can also be done with
+the command line.
+
+## Setting it up
+
+Most programs take this shape of configuration:
+
+```json
+{"mcpServers": {"bouldercat": {"command": "/path/to/bouldercat-engine/bouldercat", "args": ["mcp", "--root", "/path/to/my/games"]}}}
+```
+
+On Windows: `"command": "py"` and the path of `bouldercat` as the first argument.
+
+## Tools
+
+`doctor`, `docs`, `features`, `new`, `check`, `run`, `test`, `shot`, `bench`, `play_start`, `play_step`, `play_stop`. Pictures
+come back as images. The list of tools takes about 5,500 characters of context.
+
+## What it can't do
+
+- It opens no network port, and starts nothing but the engine.
+- Paths outside `--root` are refused, also through `..` and symbolic links.
+- There is no tool that runs a shell command or a piece of code. But a game is code: `check`, `run`, `test`, `shot`, `bench`
+  and `play` run the scripts of the project with your rights. Only point it at projects you trust, or use a container.
+
+## Versions
+
+It speaks revision 2026-07-28, without a handshake, and 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05 with one.

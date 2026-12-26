@@ -1,0 +1,245 @@
+"""The command line. Every command prints one JSON object (schemas/result.schema.json), or text for people with --text."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+from . import __version__, docs, engine, project
+from .result import EXIT_USAGE, REPO, Result, Stop
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:  # type: ignore[override]
+        raise Stop("usage", message, f"./bouldercat {self.prog.split()[-1]} --help" if " " in self.prog else "./bouldercat --help", EXIT_USAGE)
+
+
+def parser() -> Parser:
+    top = Parser(prog="bouldercat", description="Build, run, test, look at, measure and play games. Answers in JSON; --text is for people.")
+    top.add_argument("--version", action="version", version=__version__)
+    commands = top.add_subparsers(dest="command", required=True, parser_class=Parser)
+
+    def add(name: str, help: str, with_project: bool = False) -> argparse.ArgumentParser:
+        p = commands.add_parser(name, help=help, description=help)
+        p.add_argument("--text", action="store_true", help="readable text instead of JSON")
+        if with_project:
+            p.add_argument("project", nargs="?", default=".", help="folder with project.godot (default: this folder)")
+            p.add_argument("--engine", help="path of the engine (default: what setup or build left behind, or BOULDERCAT_ENGINE)")
+            p.add_argument("--timeout", type=float, default=120.0, help="seconds before the run is stopped (default 120)")
+        return p
+
+    add("doctor", "What is there and what is missing on this computer.")
+    add("setup", "Download the official Godot 4.8 editor, checked by checksum. Enough for every command except build and bench --compare.")
+    p = add("build", "Build Bouldercat Engine from source. 30 to 90 minutes the first time.")
+    p.add_argument("--target", choices=["editor", "template_debug", "template_release"], default="editor")
+    p.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
+    p.add_argument("--march", default="", help="build for one kind of processor, for example native or x86-64-v3; the result may not start on others")
+    p.add_argument("--reset", action="store_true", help="throw away changes in .bouldercat/source")
+    p.add_argument("--prepare-only", action="store_true", help="only make the source tree")
+    p.add_argument("scons", nargs="*", help="more options for SCons, after --")
+    add("engine-save", "Write changes made in .bouldercat/source back to engine/.")
+    p = add("new", "Make a project from a template.")
+    p.add_argument("folder")
+    p.add_argument("--template", default="2d", help="a folder in templates/ (default 2d)")
+    add("check", "Import the project and load every script, scene and resource. Reports errors with file and line.", True)
+    p = add("run", "Run the game without a window and report every error.", True)
+    p.add_argument("--seconds", type=float, default=2.0, help="game time (default 2)")
+    p.add_argument("--window", action="store_true", help="with drawing, so that shaders are checked too")
+    p = add("test", "Run the test_* functions in test_*.gd.", True)
+    p.add_argument("--filter", default="", help="only tests with this text in 'file:function'")
+    p = add("shot", "Make pictures of the game.", True)
+    p.add_argument("--at", default="1", help="moments in seconds, separated by commas (default 1)")
+    p.add_argument("--output", default="", help="path of the picture; with %%d in it for several")
+    p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
+    p = add("bench", "Measure frame times. Compares with an earlier measurement, or one engine switch on and off.", True)
+    p.add_argument("--seconds", type=float, default=10.0)
+    p.add_argument("--warmup", type=float, default=3.0)
+    p.add_argument("--rounds", type=int, default=1)
+    p.add_argument("--compare", default="", metavar="SWITCH", help="measure this switch on and off in turns (see features)")
+    p.add_argument("--baseline", default="", help="an earlier bench.json; whatever got worse becomes a problem")
+    p.add_argument("--tolerance", type=float, default=10.0, help="percent (default 10)")
+    p.add_argument("--output", default="", help="where to save (default <project>/.bouldercat/bench.json)")
+    p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
+    p.add_argument("--headless", action="store_true", help="without drawing: scripts and physics only")
+    p = add("play", "Play the game step by step: the game stands still between steps.", True)
+    p.add_argument("--steps", default="", help='JSON list, for example [{"frames":30,"actions":["move_right"],"image":true}]')
+    p.add_argument("--stdio", action="store_true", help="one JSON step per line on stdin, one observation per line on stdout")
+    p.add_argument("--window", action="store_true", help="needed for pictures; on by itself when a step asks for one")
+    p.add_argument("--image-width", type=int, default=0, help="make pictures smaller")
+    p = add("train", "Let a small neural network learn to play the game. Writes a policy that runs inside the game.", True)
+    p.add_argument("--axes", default="", help="what the network controls, for example move_left:move_right,jump")
+    p.add_argument("--observe", default="", help="names from agent_state(), separated by commas (default: all)")
+    p.add_argument("--hidden", default="8", help="sizes of the hidden layers, for example 16,16; empty for none (default 8)")
+    p.add_argument("--population", type=int, default=40)
+    p.add_argument("--generations", type=int, default=30)
+    p.add_argument("--episodes", type=int, default=2, help="attempts per network (default 2)")
+    p.add_argument("--goal", type=float, default=0.0, help="stop when the mean reward of a generation reaches this")
+    p.add_argument("--frames", type=int, default=1, help="frames of 1/60 s per decision (default 1)")
+    p.add_argument("--max-steps", type=int, default=1000, help="decisions in one attempt (default 1000)")
+    p.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 1), help="games next to each other")
+    p.add_argument("--output", default="", help="default: <project>/policy.json")
+    for name in ("run", "shot", "bench", "play", "train"):
+        commands.choices[name].add_argument("--scene", default="", help="res:// path (default: the main scene)")
+    for name in ("run", "test", "shot", "bench", "play", "train"):
+        commands.choices[name].add_argument("--seed", type=int, default=1, help="seed of the random numbers (default 1)")
+    for name, size in (("shot", "1280x720"), ("bench", "1920x1080"), ("play", "640x360")):
+        commands.choices[name].add_argument("--size", default=size, help=f"of the window (default {size})")
+    p = add("features", "The switches of the engine: what each does, its default, and whether it changes the image.")
+    p.add_argument("name", nargs="?", default="")
+    p = add("docs", "Search the documentation. Without words: the list of sections.")
+    p.add_argument("words", nargs="*")
+    p.add_argument("--limit", type=int, default=3)
+    p = add("mcp", "Start the MCP server on stdin and stdout.")
+    p.add_argument("--root", default=".", help="the only folder the server may touch (default: this folder)")
+    p.add_argument("--engine", help="path of the engine")
+    return top
+
+
+def doctor(result: Result) -> None:
+    result.data.update({"bouldercat": __version__, "system": f"{platform.system()} {platform.machine()}", "python": platform.python_version()})
+    try:
+        found = engine.find()
+        result.data["engine"] = {**found, "version": engine.version(found["path"])}
+        result.next.append("./bouldercat new my_game")
+    except Stop as stop:
+        result.data["engine"] = None
+        result.next.append("./bouldercat setup")
+        if stop.code != "engine_not_found" or os.environ.get("BOULDERCAT_ENGINE"):
+            result.problem(stop.code, stop.message, hint=stop.hint)
+    screen = project.has_screen()
+    result.data["screen"] = "yes" if screen else "virtual" if shutil.which("xvfb-run") else "no"
+    if result.data["screen"] == "no":
+        result.problem("no_screen", "Without a screen or xvfb there are no pictures: shot, bench and play --window don't work.", severity="warning", hint="Debian and Ubuntu: apt-get install xvfb mesa-vulkan-drivers")
+    result.data["build_tools"] = {name: bool(shutil.which(name)) for name in ("git", "scons", "ccache")}
+
+
+def features(result: Result, name: str) -> None:
+    known = json.loads((REPO / "engine" / "features.json").read_text(encoding="utf-8"))["features"]
+    if name:
+        known = [f for f in known if f["name"] == name]
+        if not known:
+            raise Stop("feature_unknown", f"There is no switch '{name}'.", "./bouldercat features", EXIT_USAGE)
+    result.data["features"] = known
+    result.data["how"] = "Environment variable BOULDERCAT_<NAME>=1 or 0, or a line name=on or name=off in bouldercat.cfg next to the executable."
+
+
+def execute(a: argparse.Namespace, result: Result) -> None:
+    if a.command == "doctor":
+        doctor(result)
+    elif a.command == "setup":
+        engine.setup(result)
+    elif a.command == "build":
+        if a.prepare_only:
+            engine.prepare(result, reset=a.reset)
+        else:
+            engine.build(result, target=a.target, jobs=a.jobs, reset=a.reset, optimize_for=a.march, extra=a.scons)
+    elif a.command == "engine-save":
+        engine.save(result)
+    elif a.command == "new":
+        project.new(result, a.folder, a.template)
+    elif a.command == "features":
+        features(result, a.name)
+    elif a.command == "docs":
+        docs.docs(result, " ".join(a.words), a.limit)
+    else:
+        folder = project.locate(a.project)
+        path = engine.find(a.engine)["path"]
+        if a.command == "check":
+            project.check(result, path, folder, a.timeout)
+        elif a.command == "run":
+            project.run(result, path, folder, seconds=a.seconds, scene=a.scene, seed=a.seed, window=a.window, timeout=a.timeout)
+        elif a.command == "test":
+            project.test(result, path, folder, filter=a.filter, seed=a.seed, timeout=a.timeout)
+        elif a.command == "shot":
+            project.shot(result, path, folder, moments=numbers(a.at), output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
+        elif a.command == "bench":
+            project.bench(result, path, folder, rounds=max(1, a.rounds), compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, seed=a.seed, timeout=a.timeout)
+        elif a.command == "play":
+            project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, image_width=a.image_width, timeout=a.timeout)
+        elif a.command == "train":
+            from .train import train
+
+            train(result, path, str(folder), axes=words(a.axes), observe=words(a.observe), hidden=[int(n) for n in numbers(a.hidden, ordered=False)], population=max(5, a.population), generations=max(1, a.generations), episodes=max(1, a.episodes), goal=a.goal, frames=a.frames, max_steps=max(1, a.max_steps), workers=a.workers, seed=a.seed, scene=a.scene, output=a.output, timeout=a.timeout)
+
+
+def words(text: str) -> list[str]:
+    return [w.strip() for w in text.split(",") if w.strip()]
+
+
+def numbers(text: str, ordered: bool = True) -> list[float]:
+    try:
+        found = [float(t) for t in words(text)]
+        return sorted(found) if ordered else found
+    except ValueError:
+        raise Stop("usage", f"Expected numbers separated by commas, found '{text}'.", exit_code=EXIT_USAGE) from None
+
+
+def steps(text: str) -> list[dict[str, Any]]:
+    try:
+        found = json.loads(text or "[]")
+    except ValueError as e:
+        raise Stop("usage", f"--steps is not valid JSON: {e}", exit_code=EXIT_USAGE) from None
+    if not isinstance(found, list) or not all(isinstance(s, dict) for s in found):
+        raise Stop("usage", "--steps must be a JSON list of objects.", exit_code=EXIT_USAGE)
+    return found
+
+
+def stdio(a: argparse.Namespace) -> int:
+    session = project.Session(engine.find(a.engine)["path"], project.locate(a.project), window=a.window, size=a.size, scene=a.scene, seed=a.seed, image_width=a.image_width, timeout=a.timeout)
+    try:
+        print(json.dumps(session.first), flush=True)
+        for line in sys.stdin:
+            if not line.strip():
+                continue
+            try:
+                command = json.loads(line)
+            except ValueError:
+                command = None
+            answer = session.ask(command) if isinstance(command, dict) else {"event": "error", "message": "Expected one JSON object per line."}
+            print(json.dumps(answer), flush=True)
+            if answer["event"] == "ended":
+                break
+    finally:
+        session.close()
+    return 0
+
+
+def call(arguments: list[str]) -> tuple[Result, bool]:
+    """Runs one command. Also used by the MCP server."""
+    text = "--text" in arguments
+    result = Result(next((x for x in arguments if not x.startswith("-")), ""))
+    try:
+        a = parser().parse_args(arguments)
+        result.command = a.command
+        execute(a, result)
+    except Stop as stop:
+        result.problem(stop.code, stop.message, hint=stop.hint)
+        result.exit_code = stop.exit_code
+    return result, text
+
+
+def main() -> int:
+    for stream in (sys.stdout, sys.stdin):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    arguments = sys.argv[1:] or ["--help"]
+    if arguments[0] == "mcp" and "--help" not in arguments:
+        from .mcp import serve
+
+        a = parser().parse_args(arguments)
+        return serve(Path(a.root), a.engine)
+    if arguments[0] == "play" and "--stdio" in arguments:
+        try:
+            return stdio(parser().parse_args(arguments))
+        except Stop as stop:
+            print(json.dumps({"event": "ended", "problems": [{"severity": "error", "code": stop.code, "message": stop.message, "hint": stop.hint}]}))
+            return stop.exit_code
+    result, text = call(arguments)
+    print(result.as_text() if text else result.as_json())
+    return result.code

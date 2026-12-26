@@ -1,0 +1,48 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/laaielichter/bouldercat-engine/blob/main/schemas/observation.schema.json",
+ "title": "One line of play --stdio, or one item of data.observations",
+ "type": "object",
+ "required": ["event"],
+ "properties": {
+  "event": {"enum": ["observation", "error", "ended"]},
+  "frame": {"type": "integer", "description": "Frames of 1/60 s since the start or the last reset."},
+  "seconds": {"type": "number"},
+  "state": {"type": "object", "description": "What agent_state() returned."},
+  "reward": {"type": "number", "description": "Since the last observation. Only when the game has agent_reward()."},
+  "done": {"type": "boolean"},
+  "nodes": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["path", "type"],
+    "properties": {
+     "path": {"type": "string"},
+     "type": {"type": "string"},
+     "position": {"$ref": "#/$defs/vector"},
+     "velocity": {"$ref": "#/$defs/vector"},
+     "on_floor": {"type": "boolean"}
+    }
+   }
+  },
+  "texts": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["text", "path"],
+    "properties": {
+     "text": {"type": "string"},
+     "path": {"type": "string"},
+     "click": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}}},
+     "disabled": {"type": "boolean"}
+    }
+   }
+  },
+  "image": {"type": "object", "properties": {"path": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "darkest": {"type": "number"}, "lightest": {"type": "number"}}},
+  "actions": {"type": "array", "items": {"type": "string"}, "description": "Only in the first observation."},
+  "size": {"type": "array", "items": {"type": "integer"}, "description": "Only in the first observation: of the window."},
+  "problems": {"type": "array", "items": {"$ref": "result.schema.json#/$defs/problem"}},
+  "message": {"type": "string", "description": "Only for error."}
+ },
+ "$defs": {"vector": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3}}
+}

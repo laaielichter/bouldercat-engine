@@ -1,0 +1,72 @@
+"""The one shape in which every command answers. See schemas/result.schema.json."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+REPO = Path(__file__).resolve().parents[2]
+
+EXIT_OK = 0
+EXIT_PROBLEMS = 1  # The command ran and found errors.
+EXIT_USAGE = 2  # The command was called in the wrong way.
+EXIT_MISSING = 3  # Something it needs isn't there, such as the engine.
+
+
+class Stop(Exception):
+    """Ends a command with a single problem."""
+
+    def __init__(self, code: str, message: str, hint: str = "", exit_code: int = EXIT_MISSING):
+        super().__init__(message)
+        self.code, self.message, self.hint, self.exit_code = code, message, hint, exit_code
+
+
+@dataclass
+class Result:
+    command: str
+    data: dict[str, Any] = field(default_factory=dict)
+    problems: list[dict[str, Any]] = field(default_factory=list)
+    next: list[str] = field(default_factory=list)
+    exit_code: int | None = None
+
+    def problem(self, code: str, message: str, *, severity: str = "error", file: str = "", line: int = 0, hint: str = "", count: int = 1) -> None:
+        entry: dict[str, Any] = {"severity": severity, "code": code, "message": message}
+        if file:
+            entry["file"] = file
+        if line:
+            entry["line"] = line
+        if hint:
+            entry["hint"] = hint
+        if count > 1:
+            entry["count"] = count
+        self.problems.append(entry)
+
+    @property
+    def ok(self) -> bool:
+        return not any(p["severity"] == "error" for p in self.problems)
+
+    @property
+    def code(self) -> int:
+        if self.exit_code is not None:
+            return self.exit_code
+        return EXIT_OK if self.ok else EXIT_PROBLEMS
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"ok": self.ok, "command": self.command, "data": self.data, "problems": self.problems, "next": self.next}
+
+    def as_json(self) -> str:
+        return json.dumps(self.as_dict(), ensure_ascii=False, indent=1)
+
+    def as_text(self) -> str:
+        lines = [f"{self.command}: {'ok' if self.ok else 'problems found'}"]
+        for p in self.problems:
+            place = f"{p['file']}:{p.get('line', 0)}: " if p.get("file") else ""
+            lines.append(f"  {p['severity']}: {place}{p['message']} [{p['code']}]")
+            if p.get("hint"):
+                lines.append(f"    hint: {p['hint']}")
+        for key, value in self.data.items():
+            lines.append(f"  {key}: {value if isinstance(value, (str, int, float)) else json.dumps(value, ensure_ascii=False)}")
+        lines += [f"  next: {n}" for n in self.next]
+        return "\n".join(lines)

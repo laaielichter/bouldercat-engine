@@ -1,0 +1,49 @@
+{
+ "about": "Everything the engine is made of besides the files in this repository. Tags are only names: the commit and the checksum are what counts.",
+ "godot": {
+  "repository": "https://github.com/godotengine/godot.git",
+  "tag": "4.8-stable",
+  "commit": "6b1d9928daae3867beddb1110a99468b4b09cf34",
+  "license": "MIT",
+  "downloads": {
+   "linux-x86_64": {
+    "url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip",
+    "sha512": "3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b",
+    "executable": "Godot_v4.8-stable_linux.x86_64"
+   },
+   "windows-x86_64": {
+    "url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_win64.exe.zip",
+    "sha512": "77434f7784af1cdec189904028a8ba1fe491c101d95eed480f9fe09d960eb33c06bd1115b03f5ad70a644315973b869296eb1cc9b8be45940b0acce4a0dd9b7a",
+    "executable": "Godot_v4.8-stable_win64.exe"
+   }
+  }
+ },
+ "mimalloc": {
+  "repository": "https://github.com/microsoft/mimalloc.git",
+  "tag": "v2.2.4",
+  "commit": "fbd8b99c2b828428947d70fdc046bb55609be93e",
+  "license": "MIT",
+  "files": {
+   "include": "thirdparty/mimalloc/include",
+   "src": "thirdparty/mimalloc/src",
+   "LICENSE": "thirdparty/mimalloc/LICENSE"
+  }
+ },
+ "streamline": {
+  "repository": "https://github.com/NVIDIA-RTX/Streamline.git",
+  "tag": "v2.14.16",
+  "commit": "625db07d4bca5abc67d781c42af7e7fb0761f1b6",
+  "license": "MIT for the headers. Only headers are taken from here; the DLLs have NVIDIA's own license and are not downloaded.",
+  "files": {
+   "include": "thirdparty/streamline",
+   "license.txt": "thirdparty/streamline/LICENSE.txt"
+  }
+ },
+ "branding": {
+  "app_icon.png": "main/app_icon.png",
+  "splash.png": "main/splash.png",
+  "bouldercat.ico": "platform/windows/godot.ico",
+  "Logo.svg": "editor/icons/Logo.svg",
+  "TitleBarLogo.svg": "editor/icons/TitleBarLogo.svg"
+ }
+}

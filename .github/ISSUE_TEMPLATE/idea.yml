@@ -1,0 +1,14 @@
+name: Idea
+description: Something the tools or the engine should be able to do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to make or find out?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?

@@ -1,0 +1,76 @@
+"""Things that have to stay true about the files in this repository. Needs no engine."""
+
+import json
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "tools"))
+from bouldercat import cli, docs, mcp  # noqa: E402
+
+
+def files() -> list[Path]:
+    listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=REPO, capture_output=True, text=True, check=True).stdout
+    return [REPO / name for name in listed.split("\0") if name and (REPO / name).is_file()]
+
+
+class Repository(unittest.TestCase):
+    def test_switches_match_the_source(self) -> None:
+        source = (REPO / "engine" / "upstream.patch").read_text(encoding="utf-8") + "".join(p.read_text(encoding="utf-8") for p in (REPO / "engine" / "src").rglob("*") if p.is_file())
+        found = dict(re.findall(r'BcSwitch[ a-z_]*\("([a-z0-9_]+)", ([^)]+)', source))
+        listed = {f["name"]: f["default"] for f in json.loads((REPO / "engine" / "features.json").read_text(encoding="utf-8"))["features"]}
+        self.assertEqual(set(found), set(listed))
+        for name, default in found.items():
+            if default in ("true", "false"):
+                self.assertEqual(default == "true", listed[name], name)
+
+    def test_no_binaries(self) -> None:
+        allowed = {".png", ".ico"}
+        for path in files():
+            if b"\0" in path.read_bytes()[:8000]:
+                self.assertIn(path.suffix, allowed, f"{path} is a binary")
+
+    def test_no_paths_of_a_person(self) -> None:
+        wrong = re.compile(r"[A-Z]:\\+Users\\|/home/[a-z]+/|/Users/[a-z]+/|claude\.ai/code/session", re.IGNORECASE)
+        for path in files():
+            if path.suffix not in {".png", ".ico"} and path != Path(__file__).resolve():
+                self.assertIsNone(wrong.search(path.read_text(encoding="utf-8")), path)
+
+    def test_links_in_the_documentation(self) -> None:
+        for path in files():
+            if path.suffix != ".md":
+                continue
+            for target in re.findall(r"\]\(([^)#\s]+)", path.read_text(encoding="utf-8")):
+                if "://" not in target:
+                    self.assertTrue((path.parent / target).exists(), f"{path.name} links to {target}")
+
+    def test_files_named_in_agents(self) -> None:
+        for target in re.findall(r"`((?:docs|schemas|site)/[^`\s]*)`", (REPO / "AGENTS.md").read_text(encoding="utf-8")):
+            self.assertTrue((REPO / target).exists(), target)
+
+    def test_actions_are_pinned(self) -> None:
+        for path in (REPO / ".github" / "workflows").glob("*.yml"):
+            for used in re.findall(r"uses: (\S+)", path.read_text(encoding="utf-8")):
+                self.assertRegex(used, r"@[0-9a-f]{40}$", path.name)
+
+    def test_every_command_is_in_the_readme(self) -> None:
+        readme = (REPO / "README.md").read_text(encoding="utf-8")
+        for name in cli.parser()._subparsers._group_actions[0].choices:  # type: ignore[union-attr]
+            self.assertIn(f"`{name}`", readme)
+
+    def test_sections_fit_in_a_small_context(self) -> None:
+        for section in docs.sections():
+            self.assertLess(len(section["text"]), 5000, section["id"])
+        self.assertLess(len((REPO / "AGENTS.md").read_text(encoding="utf-8")), 5000)
+        self.assertLess(len(json.dumps(mcp.TOOLS)), 8000)
+
+    def test_templates_match_the_mcp_tool(self) -> None:
+        tool = next(t for t in mcp.TOOLS if t["name"] == "new")
+        self.assertEqual(sorted(tool["inputSchema"]["properties"]["template"]["enum"]), sorted(p.name for p in (REPO / "templates").iterdir()))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,41 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="Script" path="res://player.gd" id="2"]
+[ext_resource type="PackedScene" path="res://coin.tscn" id="3"]
+
+[sub_resource type="CircleShape2D" id="shape"]
+radius = 12.0
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1")
+coin_scene = ExtResource("3")
+
+[node name="Background" type="ColorRect" parent="."]
+offset_right = 640.0
+offset_bottom = 360.0
+color = Color(0.13, 0.15, 0.19, 1)
+mouse_filter = 2
+
+[node name="Coins" type="Node2D" parent="."]
+
+[node name="Player" type="CharacterBody2D" parent="."]
+position = Vector2(320, 180)
+motion_mode = 1
+script = ExtResource("2")
+
+[node name="Shape" type="CollisionShape2D" parent="Player"]
+shape = SubResource("shape")
+
+[node name="Body" type="Polygon2D" parent="Player"]
+color = Color(0.9, 0.42, 0.24, 1)
+polygon = PackedVector2Array(-12, -4, -10, -14, -4, -9, 4, -9, 10, -14, 12, -4, 10, 8, 0, 12, -10, 8)
+
+[node name="Hud" type="CanvasLayer" parent="."]
+
+[node name="Score" type="Label" parent="Hud"]
+offset_left = 12.0
+offset_top = 8.0
+offset_right = 200.0
+offset_bottom = 34.0
+text = "Coins"

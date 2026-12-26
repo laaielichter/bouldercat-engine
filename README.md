@@ -1,2 +1,92 @@
-# bouldercat-engine
-High-performance 3D game engine built for AI coding agents. DLSS/DLAA, Frame Generation and Reflex on Vulkan. Based on Godot 4.8, MIT licensed.
+<p align="center"><img src="engine/branding/icon.svg" width="112" alt=""></p>
+
+<h1 align="center">Bouldercat Engine</h1>
+
+<p align="center">A game engine made for AI agents. Based on Godot 4.8, MIT licensed, for every kind of game.</p>
+
+An agent is the first user here, and people watch along. Everything works through one command, without a click, and every
+answer is JSON with the cause and the place of a problem. Nothing depends on one company or model: it is a plain command
+line, plain text files and open standards.
+
+> **Experimental.** There are no ready-made downloads of the engine yet, and speed hasn't been measured on ordinary
+> computers. What was tested, and how, is [below](#what-was-tested).
+
+## Try it
+
+You need Python 3.10 or newer.
+
+```sh
+git clone https://github.com/laaielichter/bouldercat-engine
+cd bouldercat-engine
+./bouldercat setup                          # the official Godot 4.8, checked by checksum
+./bouldercat new my_game --template 3d
+./bouldercat test my_game
+./bouldercat play my_game --steps '[{"frames": 60, "actions": ["move_forward"], "image": true}]'
+```
+
+On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an agent? Say: *read AGENTS.md and make a game*.
+
+## For which agents
+
+| Agent | How |
+|---|---|
+| Writes code | `check`, `run` and `test` report errors with file, line and a hint. [AGENTS.md](AGENTS.md) is one page. |
+| Sees and controls a game | `play`: the game stands still until the next step. Input in; state, reward and picture out. [More](docs/playing.md) |
+| Learns | `Env` with `reset` and `step`, and `train`, which needs no packages. [More](docs/neural-networks.md) |
+| Has a small context window | `docs <words>` returns only the sections that fit the question. |
+| Speaks MCP | `mcp`: the same commands as tools. [More](docs/mcp.md) |
+
+## Commands
+
+| | |
+|---|---|
+| `doctor` | what is there and what is missing |
+| `setup` | download the official Godot 4.8 |
+| `new` | make a project: `2d`, `3d`, or `balance` to learn in |
+| `check` | load every script, scene, shader and resource |
+| `run` | run the game and report every error |
+| `test` | run `test_*` functions |
+| `shot` | make pictures |
+| `play` | control the game step by step |
+| `train` | let a small neural network learn to play |
+| `bench` | measure frame times, compare with an earlier measurement |
+| `docs` | search the documentation |
+| `features` | list the switches of the engine |
+| `mcp` | start the MCP server |
+| `build` | build Bouldercat Engine from source |
+| `engine-save` | keep changes made to the engine |
+
+## The engine
+
+`setup` gives you the official Godot, which is enough for everything above. `build` makes Bouldercat Engine: Godot 4.8 with
+changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
+
+- Shadows of the sun, large groups of objects, and shaders cost less work, mostly with exactly the same image.
+- Shaders are built beside the game and remembered, against stutter.
+- On Windows with an NVIDIA RTX card: DLSS, DLAA, Frame Generation and Reflex, with
+  [files you download yourself](docs/engine/nvidia.md).
+- Repairs of errors in Godot 4.8, such as a hang when all worker threads wait.
+
+[What is different](docs/engine/overview.md) · [Building](docs/engine/building.md) · [Changing it](docs/engine/changing.md)
+· [Measuring](docs/measuring.md) · [Roadmap](docs/ROADMAP.md)
+
+## What was tested
+
+| | |
+|---|---|
+| The commands, templates and examples in the documentation | by the tests in this repository, on Linux with the official Godot 4.8 |
+| Learning | the `balance` example learned in 33 seconds on 4 processor cores, then 20 of 20 new attempts succeeded |
+| Bouldercat Engine on Linux | builds; a test scene with 5,500 instances gives the same picture, bit for bit, with the speed switches on and off (without a graphics card) |
+| Bouldercat Engine on Windows | the release template is being compiled on Linux; not run yet |
+| Frame rate on real graphics cards | not published yet |
+| Other models than Claude, small local models | not tested yet; tell us how it goes |
+
+## Safety
+
+The tools open no port, send nothing, and use no shell. They do run the games you point them at, so use a container for
+projects you don't trust. [SECURITY.md](SECURITY.md) has the details.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Bouldercat Engine is an independent project based on Godot Engine. It is not affiliated with
+or endorsed by the Godot Foundation. [Third-party notices](THIRD_PARTY_NOTICES.md)

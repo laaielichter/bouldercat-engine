@@ -1,0 +1,550 @@
+extends SceneTree
+## Runs a project for the bouldercat command line: check, run, test, shot, bench and play.
+##
+## Started with "--script <this file>", so nothing has to be added to the project. Autoloads of the project are there as
+## usual. The job arrives as JSON in the environment variable BOULDERCAT_JOB. Results go to stderr as one line of JSON
+## behind the marker below. This script never evaluates text from the project or from an agent as code.
+
+const MARK := "@@BC "
+const SKIP_FOLDERS := [".godot", ".git", ".bouldercat"]
+
+var job: Dictionary
+var mode := ""
+var frame := 0 # Since the scene is there.
+var ready_to_go := false
+var failed := false
+
+# bench
+var last_usec := 0
+var frame_times := PackedFloat32Array()
+var peaks := {}
+
+# play
+var frames_left := 0
+var held := {}
+var pending_image := ""
+var mouse_position := Vector2.ZERO
+
+
+func _initialize() -> void:
+	var parsed: Variant = JSON.parse_string(OS.get_environment("BOULDERCAT_JOB"))
+	if not parsed is Dictionary:
+		_send({"event": "fatal", "message": "BOULDERCAT_JOB is missing or is not a JSON object"})
+		quit(3)
+		return
+	job = parsed
+	mode = str(job.get("mode", ""))
+	seed(int(job.get("seed", 1)))
+	_start.call_deferred()
+
+
+func _start() -> void:
+	match mode:
+		"check":
+			_check()
+			return
+		"test":
+			await _test()
+			return
+	await process_frame
+	if not _open_scene():
+		return
+	await process_frame
+	if mode == "bench":
+		# Nothing may hold the frame rate back: not the limit of the project, and not the saving mode without a window.
+		Engine.max_fps = 0
+		OS.low_processor_usage_mode = false
+		OS.low_processor_usage_mode_sleep_usec = 1
+	last_usec = Time.get_ticks_usec()
+	ready_to_go = true
+	if mode == "play":
+		_reset_agents()
+	elif mode == "shot":
+		await _shot()
+
+
+func _process(_delta: float) -> bool:
+	if not ready_to_go:
+		return false
+	frame += 1
+	match mode:
+		"run":
+			if frame >= int(job.get("frames", 60)):
+				_finish({"frames": frame, "nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT)})
+		"bench":
+			_bench_frame()
+		"play":
+			_play_frame()
+	return false
+
+
+func _send(message: Dictionary) -> void:
+	printerr(MARK + JSON.stringify(_plain(message)))
+
+
+func _finish(data: Dictionary, code := 0) -> void:
+	ready_to_go = false
+	data["event"] = "result"
+	_send(data)
+	quit(code)
+
+
+func _fail(code: String, message: String, hint := "") -> void:
+	failed = true
+	_send({"event": "problem", "code": code, "message": message, "hint": hint})
+	_finish({}, 1)
+
+
+func _open_scene() -> bool:
+	var path := str(job.get("scene", ""))
+	if path.is_empty():
+		path = str(ProjectSettings.get_setting("application/run/main_scene", ""))
+	if path.is_empty():
+		_fail("no_main_scene", "The project has no main scene.", "Set application/run/main_scene in project.godot, or pass --scene res://name.tscn.")
+		return false
+	if not ResourceLoader.exists(path):
+		_fail("scene_not_found", "The scene %s does not exist." % path)
+		return false
+	if change_scene_to_file(path) != OK:
+		_fail("scene_not_loaded", "The scene %s could not be loaded." % path, "Run 'bouldercat check' for the errors in it.")
+		return false
+	return true
+
+
+# Values as JSON can hold them.
+func _plain(value: Variant) -> Variant:
+	match typeof(value):
+		TYPE_NIL, TYPE_BOOL, TYPE_INT, TYPE_STRING:
+			return value
+		TYPE_FLOAT:
+			return snappedf(value, 0.0001) if is_finite(value) else null
+		TYPE_STRING_NAME, TYPE_NODE_PATH:
+			return str(value)
+		TYPE_VECTOR2, TYPE_VECTOR2I:
+			return [_plain(value.x), _plain(value.y)]
+		TYPE_VECTOR3, TYPE_VECTOR3I:
+			return [_plain(value.x), _plain(value.y), _plain(value.z)]
+		TYPE_VECTOR4, TYPE_QUATERNION:
+			return [_plain(value.x), _plain(value.y), _plain(value.z), _plain(value.w)]
+		TYPE_COLOR:
+			return value.to_html()
+		TYPE_DICTIONARY:
+			var result := {}
+			for key: Variant in value:
+				result[str(key)] = _plain(value[key])
+			return result
+		TYPE_ARRAY, TYPE_PACKED_BYTE_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_INT64_ARRAY, TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_FLOAT64_ARRAY, TYPE_PACKED_STRING_ARRAY, TYPE_PACKED_VECTOR2_ARRAY, TYPE_PACKED_VECTOR3_ARRAY:
+			var result := []
+			for item: Variant in value:
+				result.append(_plain(item))
+			return result
+	return str(value)
+
+
+func _files(folder: String, endings: PackedStringArray, result: PackedStringArray) -> void:
+	for name in DirAccess.get_directories_at(folder):
+		if name not in SKIP_FOLDERS and not FileAccess.file_exists(folder.path_join(name).path_join(".gdignore")):
+			_files(folder.path_join(name), endings, result)
+	for name in DirAccess.get_files_at(folder):
+		if name.get_extension() in endings:
+			result.append(folder.path_join(name))
+
+
+#region check
+
+func _check() -> void:
+	var files := PackedStringArray()
+	_files("res://", ["gd", "tscn", "scn", "tres", "res", "gdshader"], files)
+	var counts := {}
+	for path in files:
+		# Errors in the file go to the log, where the command line picks them up with file and line.
+		_send({"event": "file", "path": path})
+		if ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REUSE) == null:
+			_send({"event": "problem", "code": "not_loaded", "message": "%s could not be loaded." % path, "file": path})
+		counts[path.get_extension()] = int(counts.get(path.get_extension(), 0)) + 1
+	var main_scene := str(ProjectSettings.get_setting("application/run/main_scene", ""))
+	if main_scene.is_empty():
+		_send({"event": "problem", "severity": "warning", "code": "no_main_scene", "message": "The project has no main scene.", "file": "res://project.godot", "hint": "Set application/run/main_scene in project.godot."})
+	elif not ResourceLoader.exists(main_scene):
+		_send({"event": "problem", "code": "scene_not_found", "message": "The main scene %s does not exist." % main_scene, "file": "res://project.godot"})
+	_finish({"files": counts})
+
+#endregion
+#region test
+
+## What a test function gets as its argument.
+class Tester:
+	extends RefCounted
+	var tree: SceneTree
+	var failures := []
+	var checks := 0
+	var opened: Array[Node] = []
+
+	func ok(condition: bool, message := "expected true") -> bool:
+		checks += 1
+		if not condition:
+			fail(message)
+		return condition
+
+	func eq(actual: Variant, expected: Variant, message := "") -> bool:
+		checks += 1
+		if typeof(actual) == typeof(expected) or (actual is float or actual is int) and (expected is float or expected is int):
+			if actual == expected:
+				return true
+		fail("%sexpected %s, got %s" % [message + ": " if message else "", var_to_str(expected), var_to_str(actual)])
+		return false
+
+	func near(actual: float, expected: float, margin := 0.001, message := "") -> bool:
+		checks += 1
+		if absf(actual - expected) <= margin:
+			return true
+		fail("%sexpected %f (margin %f), got %f" % [message + ": " if message else "", expected, margin, actual])
+		return false
+
+	func fail(message: String) -> void:
+		var where := {}
+		for level: Dictionary in get_stack():
+			if not str(level.source).ends_with("harness.gd"):
+				where = level
+				break
+		failures.append({"message": message, "file": where.get("source", ""), "line": where.get("line", 0)})
+
+	## Opens a scene for this test. It is removed again when the test is done.
+	func scene(path: String) -> Node:
+		var node: Node = (load(path) as PackedScene).instantiate()
+		opened.append(node)
+		tree.root.add_child(node)
+		await tree.process_frame
+		return node
+
+	## Lets the game run for a number of physics frames, optionally while input actions are held.
+	func frames(count: int, actions := []) -> void:
+		for action: String in actions:
+			Input.action_press(action)
+		for i in count:
+			await tree.physics_frame
+		for action: String in actions:
+			Input.action_release(action)
+		await tree.process_frame
+
+
+func _test() -> void:
+	await process_frame
+	var files := PackedStringArray()
+	_files("res://", ["gd"], files)
+	var filter := str(job.get("filter", ""))
+	var passed := 0
+	var tests := []
+	for path in files:
+		if not path.get_file().begins_with("test_"):
+			continue
+		var script := load(path) as GDScript
+		if script == null or not script.can_instantiate():
+			_send({"event": "problem", "code": "test_not_loaded", "message": "%s could not be loaded." % path, "file": path})
+			continue
+		for method in script.get_script_method_list():
+			var name := str(method.name)
+			if not name.begins_with("test_") or (filter and not (path + ":" + name).contains(filter)):
+				continue
+			var tester := Tester.new()
+			tester.tree = self
+			var object: Object = script.new()
+			if object is Node:
+				root.add_child(object)
+			_send({"event": "test", "file": path, "name": name})
+			var arguments: Array = [tester] if (method.args as Array).size() > 0 else []
+			await object.callv(name, arguments)
+			for node in tester.opened:
+				if is_instance_valid(node):
+					node.queue_free()
+			if object is Node:
+				object.queue_free()
+			elif not object is RefCounted:
+				object.free()
+			await process_frame
+			for failure: Dictionary in tester.failures:
+				_send({"event": "problem", "code": "test_failed", "message": "%s: %s" % [name, failure.message], "file": failure.file if failure.file else path, "line": failure.line})
+			if tester.checks == 0 and tester.failures.is_empty():
+				_send({"event": "problem", "severity": "warning", "code": "test_checks_nothing", "message": "%s checks nothing." % name, "file": path, "hint": "Give the function an argument and use it: func %s(t): t.eq(1 + 1, 2)" % name})
+			passed += int(tester.failures.is_empty())
+			tests.append({"file": path, "name": name, "ok": tester.failures.is_empty(), "checks": tester.checks})
+	_finish({"tests": tests, "passed": passed, "failed": tests.size() - passed})
+
+#endregion
+#region shot
+
+func _picture(path: String) -> Dictionary:
+	var image := root.get_texture().get_image()
+	if image == null or image.is_empty():
+		return {}
+	var limit := int(job.get("image_width", 0))
+	if limit > 0 and image.get_width() > limit:
+		image.resize(limit, maxi(1, roundi(image.get_height() * float(limit) / image.get_width())), Image.INTERPOLATE_LANCZOS)
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	if image.save_png(path) != OK:
+		return {}
+	# One plain color usually means that nothing is drawn.
+	var small := image.duplicate() as Image
+	small.resize(16, 9, Image.INTERPOLATE_BILINEAR)
+	var darkest := 1.0
+	var lightest := 0.0
+	for y in small.get_height():
+		for x in small.get_width():
+			var light := small.get_pixel(x, y).get_luminance()
+			darkest = minf(darkest, light)
+			lightest = maxf(lightest, light)
+	return {"path": path, "width": image.get_width(), "height": image.get_height(), "darkest": darkest, "lightest": lightest}
+
+
+func _shot() -> void:
+	var pictures := []
+	for moment: float in job.get("moments", [1.0]):
+		while frame < int(moment * 60.0):
+			await process_frame
+		await RenderingServer.frame_post_draw
+		var picture := _picture(str(job.output) % pictures.size() if str(job.output).contains("%d") else str(job.output))
+		if picture.is_empty():
+			_fail("no_picture", "No picture could be made.")
+			return
+		picture["seconds"] = moment
+		if picture.lightest - picture.darkest < 0.004:
+			_send({"event": "problem", "severity": "warning", "code": "plain_picture", "message": "The picture at %.2f s has one plain color." % moment, "hint": "Is there a current camera, a light, and something in front of it?"})
+		pictures.append(picture)
+	_finish({"pictures": pictures})
+
+#endregion
+#region bench
+
+func _bench_frame() -> void:
+	var now := Time.get_ticks_usec()
+	var elapsed := (now - last_usec) / 1000.0
+	last_usec = now
+	var warmup := float(job.get("warmup", 2.0))
+	var seconds := float(job.get("seconds", 10.0))
+	var clock := float(job.get("clock", 0.0)) + elapsed / 1000.0
+	job["clock"] = clock
+	for node in get_nodes_in_group("agent"):
+		if node.has_method("agent_bench"):
+			node.agent_bench(clamp((clock - warmup) / seconds, 0.0, 1.0))
+	if clock < warmup:
+		return
+	frame_times.append(elapsed)
+	for item: Array in [["draw_calls", Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME], ["primitives", Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME], ["video_memory_mb", Performance.RENDER_VIDEO_MEM_USED], ["memory_mb", Performance.MEMORY_STATIC], ["nodes", Performance.OBJECT_NODE_COUNT]]:
+		var value: float = Performance.get_monitor(item[1])
+		if str(item[0]).ends_with("_mb"):
+			value /= 1048576.0
+		peaks[item[0]] = maxf(peaks.get(item[0], 0.0), value)
+	if clock >= warmup + seconds:
+		_finish({"frame_ms": Array(frame_times), "peaks": peaks, "renderer": RenderingServer.get_current_rendering_method(), "driver": RenderingServer.get_current_rendering_driver_name(), "gpu": RenderingServer.get_video_adapter_name(), "size": [root.size.x, root.size.y]})
+
+#endregion
+#region play
+
+func _agents(method: String) -> Array[Node]:
+	var result: Array[Node] = []
+	for node in get_nodes_in_group("agent"):
+		if node.has_method(method):
+			result.append(node)
+	return result
+
+
+func _reset_agents() -> void:
+	for node in _agents("agent_reset"):
+		node.agent_reset(int(job.get("seed", 1)))
+
+
+func _event(event: InputEvent) -> void:
+	Input.parse_input_event(event)
+
+
+func _apply_action(name: String, strength: float) -> bool:
+	if not InputMap.has_action(name):
+		_send({"event": "problem", "code": "unknown_action", "message": "There is no input action '%s'." % name, "hint": "Actions of this project: %s" % ", ".join(_project_actions())})
+		return false
+	var event := InputEventAction.new()
+	event.action = name
+	event.pressed = strength > 0.0
+	event.strength = strength
+	_event(event)
+	return true
+
+
+func _project_actions() -> PackedStringArray:
+	var result := PackedStringArray()
+	for name in InputMap.get_actions():
+		if not str(name).begins_with("ui_") or name in [&"ui_accept", &"ui_cancel", &"ui_left", &"ui_right", &"ui_up", &"ui_down"]:
+			result.append(name)
+	return result
+
+
+# Everything named here is held during this step, everything else is let go.
+func _apply_input(command: Dictionary) -> void:
+	var wanted := {}
+	var actions: Variant = command.get("actions", {})
+	if actions is Array:
+		for name: Variant in actions:
+			wanted["action:" + str(name)] = 1.0
+	elif actions is Dictionary:
+		for name: Variant in actions:
+			if float(actions[name]) != 0.0:
+				wanted["action:" + str(name)] = float(actions[name])
+	for name: Variant in command.get("keys", []):
+		wanted["key:" + str(name)] = 1.0
+	for entry: String in held:
+		if entry not in wanted:
+			_hold(entry, 0.0)
+	for entry: String in wanted.keys():
+		if held.get(entry, 0.0) != wanted[entry] and not _hold(entry, wanted[entry]):
+			wanted.erase(entry)
+	held = wanted
+
+	var mouse: Variant = command.get("mouse")
+	if mouse is Dictionary:
+		var place := Vector2(float(mouse.get("x", mouse_position.x)), float(mouse.get("y", mouse_position.y)))
+		var motion := InputEventMouseMotion.new()
+		motion.position = place
+		motion.global_position = place
+		motion.relative = place - mouse_position
+		_event(motion)
+		mouse_position = place
+		if mouse.has("click"):
+			for pressed: bool in [true, false]:
+				var button := InputEventMouseButton.new()
+				button.button_index = {"left": MOUSE_BUTTON_LEFT, "right": MOUSE_BUTTON_RIGHT, "middle": MOUSE_BUTTON_MIDDLE}.get(str(mouse.click), MOUSE_BUTTON_LEFT)
+				button.pressed = pressed
+				button.position = place
+				button.global_position = place
+				_event(button)
+	Input.flush_buffered_events()
+
+
+# False when there is no such action or key.
+func _hold(entry: String, strength: float) -> bool:
+	var name := entry.get_slice(":", 1)
+	if entry.begins_with("action:"):
+		return _apply_action(name, strength)
+	var event := InputEventKey.new()
+	event.keycode = OS.find_keycode_from_string(name)
+	event.physical_keycode = event.keycode
+	event.pressed = strength > 0.0
+	if event.keycode == KEY_NONE:
+		_send({"event": "problem", "code": "unknown_key", "message": "There is no key '%s'." % name, "hint": "Names as in OS.find_keycode_from_string(): A, Space, Escape, Left, F1."})
+		return false
+	_event(event)
+	return true
+
+
+func _describe(node: Node, result: Array, texts: Array, limit: int) -> void:
+	if node is CanvasItem and not node.visible or node is Node3D and not node.visible:
+		return
+	if (node is Label or node is Button or node is RichTextLabel) and str(node.text).strip_edges() and texts.size() < limit:
+		var entry := {"text": str(node.text).left(200), "path": str(root.get_path_to(node))}
+		if node is Button:
+			var middle: Vector2 = node.get_global_rect().get_center()
+			entry["click"] = {"x": roundi(middle.x), "y": roundi(middle.y)}
+			entry["disabled"] = node.disabled
+		texts.append(entry)
+	if node is CollisionObject2D or node is CollisionObject3D or node is Camera2D or node is Camera3D or node.is_in_group("agent"):
+		if result.size() < limit:
+			var entry := {"path": str(root.get_path_to(node)), "type": node.get_class()}
+			if node is Node2D or node is Node3D:
+				entry["position"] = node.global_position
+			if node is CharacterBody2D or node is CharacterBody3D:
+				entry["velocity"] = node.velocity
+				entry["on_floor"] = node.is_on_floor()
+			elif node is RigidBody2D or node is RigidBody3D:
+				entry["velocity"] = node.linear_velocity
+			result.append(entry)
+	for child in node.get_children():
+		_describe(child, result, texts, limit)
+
+
+func _observe(command: Dictionary) -> Dictionary:
+	var result := {"event": "observation", "frame": frame, "seconds": frame / 60.0}
+	var state := {}
+	for node in _agents("agent_state"):
+		var part: Variant = node.agent_state()
+		if part is Dictionary:
+			state.merge(part)
+	result["state"] = state
+	var rewarders := _agents("agent_reward")
+	if not rewarders.is_empty():
+		var reward := 0.0
+		for node in rewarders:
+			reward += float(node.agent_reward())
+		result["reward"] = reward
+	result["done"] = _agents("agent_done").any(func(node: Node) -> bool: return bool(node.agent_done()))
+	if command.get("nodes", true):
+		var nodes := []
+		var texts := []
+		if current_scene:
+			_describe(current_scene, nodes, texts, int(command.get("limit", 40)))
+		result["nodes"] = nodes
+		result["texts"] = texts
+	return result
+
+
+func _play_frame() -> void:
+	if frames_left > 0:
+		frames_left -= 1
+		if frames_left > 0:
+			return
+		_answer(job.get("current", {}))
+	elif frame == 1:
+		_answer({"actions_list": true})
+	# The game stands still while it waits for the next command.
+	while frames_left == 0 and ready_to_go:
+		var line := OS.read_string_from_stdin(65536)
+		if line.is_empty():
+			_finish({"reason": "the input ended"})
+			return
+		if line.strip_edges().is_empty():
+			continue
+		var command: Variant = JSON.parse_string(line)
+		if not command is Dictionary:
+			_send({"event": "error", "message": "Expected one JSON object per line."})
+			continue
+		_command(command)
+
+
+func _command(command: Dictionary) -> void:
+	match str(command.get("cmd", "step")):
+		"step":
+			job["current"] = command
+			_apply_input(command)
+			frames_left = clampi(int(command.get("frames", 1)), 1, 36000)
+		"state":
+			_answer(command)
+		"reset":
+			job["seed"] = int(command.get("seed", job.get("seed", 1)))
+			job["current"] = command
+			seed(int(job.seed))
+			_apply_input({})
+			if command.get("reload", _agents("agent_reset").is_empty()):
+				_open_scene()
+				frame = 0
+				frames_left = 2
+			else:
+				frame = 0
+				_reset_agents()
+				_answer(command)
+		"quit":
+			_finish({"reason": "asked to"})
+		_:
+			_send({"event": "error", "message": "Unknown cmd.", "known": ["step", "state", "reset", "quit"]})
+
+
+func _answer(command: Dictionary) -> void:
+	var observation := _observe(command)
+	if command.get("actions_list", false):
+		observation["actions"] = _project_actions()
+		observation["size"] = [root.size.x, root.size.y]
+	if command.get("image", false):
+		if DisplayServer.get_name() == "headless":
+			_send({"event": "problem", "code": "no_picture", "message": "There are no pictures without a window.", "hint": "Start play with --window."})
+		else:
+			RenderingServer.force_draw(false)
+			observation["image"] = _picture(str(job.output) % frame)
+	_send(observation)
+
+#endregion

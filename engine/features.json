@@ -1,0 +1,428 @@
+{
+ "about": "Switches of Bouldercat Engine. Turn one on or off with the environment variable BOULDERCAT_<NAME>=1 or 0, or with a line name=on or name=off in bouldercat.cfg next to the executable. image: what changes on screen when the switch is on.",
+ "features": [
+  {
+   "name": "instance_range",
+   "default": true,
+   "group": "instances",
+   "platform": "vulkan",
+   "startup_only": false,
+   "image": "same",
+   "what": "Draws only the instances of a MultiMesh within the distance range or vertex margin that their shader declares (bc_range_begin, bc_range_end, bc_vertex_margin). See docs/engine/instance-culling.md."
+  },
+  {
+   "name": "instance_frustum",
+   "default": true,
+   "group": "instances",
+   "platform": "vulkan",
+   "startup_only": false,
+   "image": "same",
+   "what": "Draws only the instances of a MultiMesh that are on screen, or that cast a shadow on it, when the shader moves no vertices."
+  },
+  {
+   "name": "multimesh_copy",
+   "default": true,
+   "group": "instances",
+   "platform": "all",
+   "startup_only": false,
+   "image": "same",
+   "what": "Makes the copies for physics interpolation of a MultiMesh only once it changes. Saves memory and a wait for the GPU when it enters the tree."
+  },
+  {
+   "name": "shadow_ground",
+   "default": true,
+   "group": "shadows",
+   "platform": "all",
+   "startup_only": false,
+   "image": "same",
+   "what": "Leaves objects out of a split of the sun shadow when their shadow reaches the ground before anything visible in that split."
+  },
+  {
+   "name": "instance_shadow",
+   "default": true,
+   "group": "shadows",
+   "platform": "vulkan",
+   "startup_only": false,
+   "image": "same",
+   "what": "The same as shadow_ground, for each instance of a MultiMesh."
+  },
+  {
+   "name": "shadow_tiles",
+   "default": true,
+   "group": "shadows",
+   "platform": "all",
+   "startup_only": true,
+   "image": "same",
+   "what": "Keeps the smallest and largest depth of each tile of the shadow map, so that soft shadows only read all 48 places at edges."
+  },
+  {
+   "name": "shadow_one_split",
+   "default": true,
+   "group": "shadows",
+   "platform": "all",
+   "startup_only": true,
+   "image": "nearly the same",
+   "what": "With DLSS, FSR 2 or TAA each pixel reads one split of the sun shadow where two blend, chosen by the weight of the blend. Slight grain in the blend."
+  },
+  {
+   "name": "shadow_short_blend",
+   "default": false,
+   "group": "shadows",
+   "platform": "all",
+   "startup_only": true,
+   "image": "different",
+   "what": "Soft sun shadows blend into the next split over the last 20% instead of the whole length. Slightly sharper shadows."
+  },
+  {
+   "name": "shadow_clamp",
+   "default": true,
+   "group": "shadows",
+   "platform": "all",
+   "startup_only": true,
+   "image": "repaired",
+   "what": "Repairs an error of Godot 4.8 where soft shadows of tall, distant objects partly disappear close to the camera."
+  },
+  {
+   "name": "shadow_facing",
+   "default": true,
+   "group": "shadows",
+   "platform": "all",
+   "startup_only": true,
+   "image": "same",
+   "what": "Skips reading the sun shadow for pixels that are turned away from the sun."
+  },
+  {
+   "name": "shadow_merge",
+   "default": true,
+   "group": "shadows",
+   "platform": "all",
+   "startup_only": false,
+   "image": "same",
+   "what": "Merges more draw calls in the shadow pass, also for materials without culling."
+  },
+  {
+   "name": "shadow_fade",
+   "default": true,
+   "group": "shadows",
+   "platform": "all",
+   "startup_only": false,
+   "image": "repaired",
+   "what": "The sun shadow of an object with a visibility range and fade mode Self fades along with it, instead of disappearing in one frame."
+  },
+  {
+   "name": "shadow_turns",
+   "default": true,
+   "group": "shadows",
+   "platform": "all",
+   "startup_only": false,
+   "image": "nearly the same",
+   "what": "Draws the farthest splits of the sun shadow in turns instead of each frame."
+  },
+  {
+   "name": "near_to_far",
+   "default": true,
+   "group": "drawing",
+   "platform": "all",
+   "startup_only": false,
+   "image": "same",
+   "what": "Draws the depth prepass roughly from near to far, so that hills and walls cover what is behind them first."
+  },
+  {
+   "name": "fixed_order",
+   "default": true,
+   "group": "drawing",
+   "platform": "all",
+   "startup_only": false,
+   "image": "same",
+   "what": "Draws solid objects before leaves in depth and shadow passes, and in the same order at every start."
+  },
+  {
+   "name": "glass_skip",
+   "default": true,
+   "group": "drawing",
+   "platform": "all",
+   "startup_only": false,
+   "image": "same",
+   "what": "Leaves see-through surfaces out of the passes in which none of their pixels would remain."
+  },
+  {
+   "name": "glass_coarse",
+   "default": true,
+   "group": "drawing",
+   "platform": "all",
+   "startup_only": false,
+   "image": "nearly the same",
+   "what": "Computes one color per 2x2 pixels for plain, close see-through surfaces without textures. Needs variable rate shading."
+  },
+  {
+   "name": "skip_dark_lamps",
+   "default": true,
+   "group": "drawing",
+   "platform": "all",
+   "startup_only": false,
+   "image": "same",
+   "what": "Skips lamps that give no light."
+  },
+  {
+   "name": "recording",
+   "default": true,
+   "group": "drawing",
+   "platform": "all",
+   "startup_only": false,
+   "image": "same",
+   "what": "Records draw commands on several threads."
+  },
+  {
+   "name": "transform_frame",
+   "default": true,
+   "group": "motion",
+   "platform": "all",
+   "startup_only": false,
+   "image": "repaired",
+   "what": "Counts a transform that was set before the frame begins as motion of this frame, so FSR 2, TAA and DLSS don't smear the object."
+  },
+  {
+   "name": "hud_motion",
+   "default": true,
+   "group": "motion",
+   "platform": "all",
+   "startup_only": false,
+   "image": "repaired",
+   "what": "A shader with a uniform bc_own_motion writes its own motion, for symbols on see-through glass."
+  },
+  {
+   "name": "alpha_motion",
+   "default": true,
+   "group": "motion",
+   "platform": "all",
+   "startup_only": false,
+   "image": "repaired",
+   "what": "Lettering with a depth prepass writes its own motion."
+  },
+  {
+   "name": "spinners",
+   "default": true,
+   "group": "motion",
+   "platform": "windows, NVIDIA",
+   "startup_only": false,
+   "image": "only generated frames",
+   "what": "Keeps propellers, wheels and other fast blades out of the frames that Frame Generation makes up."
+  },
+  {
+   "name": "dlss",
+   "default": true,
+   "group": "nvidia",
+   "platform": "windows, NVIDIA",
+   "startup_only": true,
+   "image": "different",
+   "what": "Everything of NVIDIA: DLSS, DLAA, Frame Generation and Reflex. Does nothing without the folder 'dlss' next to the executable. See docs/engine/nvidia.md."
+  },
+  {
+   "name": "dlaa",
+   "default": true,
+   "group": "nvidia",
+   "platform": "windows, NVIDIA",
+   "startup_only": true,
+   "image": "different",
+   "what": "DLAA as the automatic choice. Off: FSR 2 makes the image; Frame Generation and Reflex stay."
+  },
+  {
+   "name": "dlss_quality",
+   "default": false,
+   "group": "nvidia",
+   "platform": "windows, NVIDIA",
+   "startup_only": true,
+   "image": "different",
+   "what": "DLSS Quality instead of DLAA as the automatic choice."
+  },
+  {
+   "name": "dlss_model_m",
+   "default": false,
+   "group": "nvidia",
+   "platform": "windows, NVIDIA",
+   "startup_only": true,
+   "image": "different",
+   "what": "DLSS model M."
+  },
+  {
+   "name": "dlss_model_l",
+   "default": false,
+   "group": "nvidia",
+   "platform": "windows, NVIDIA",
+   "startup_only": true,
+   "image": "different",
+   "what": "DLSS model L."
+  },
+  {
+   "name": "framegen",
+   "default": true,
+   "group": "nvidia",
+   "platform": "windows, NVIDIA",
+   "startup_only": true,
+   "image": "extra frames",
+   "what": "Frame Generation is available."
+  },
+  {
+   "name": "framegen_calm",
+   "default": true,
+   "group": "nvidia",
+   "platform": "windows, NVIDIA",
+   "startup_only": true,
+   "image": "same",
+   "what": "Turns Frame Generation on only once frames come steadily, so that it doesn't slow down loading."
+  },
+  {
+   "name": "reflex",
+   "default": true,
+   "group": "nvidia",
+   "platform": "windows, NVIDIA",
+   "startup_only": true,
+   "image": "same",
+   "what": "Reflex is available: lower input latency."
+  },
+  {
+   "name": "nvidia_preload",
+   "default": true,
+   "group": "nvidia",
+   "platform": "windows, NVIDIA",
+   "startup_only": true,
+   "image": "same",
+   "what": "Loads NVIDIA's files on a thread of their own while the engine starts."
+  },
+  {
+   "name": "nvidia_cache_dir",
+   "default": true,
+   "group": "nvidia",
+   "platform": "windows, NVIDIA",
+   "startup_only": true,
+   "image": "same",
+   "what": "Gives the game its own folder for the shader cache of the NVIDIA driver, so other programs don't push it out."
+  },
+  {
+   "name": "shader_crew",
+   "default": true,
+   "group": "shaders",
+   "platform": "all",
+   "startup_only": true,
+   "image": "same",
+   "what": "Builds shaders on threads of their own with a lower priority than the game. Whoever needs a shader now builds it at once."
+  },
+  {
+   "name": "shader_loading",
+   "default": true,
+   "group": "shaders",
+   "platform": "all",
+   "startup_only": false,
+   "image": "same",
+   "what": "BouldercatShaders.set_loading(true) uses the whole processor for shaders behind a loading screen."
+  },
+  {
+   "name": "shader_library",
+   "default": true,
+   "group": "shaders",
+   "platform": "all",
+   "startup_only": true,
+   "image": "same",
+   "what": "Remembers every shader the game ever needed, and builds them all after a new driver or executable, before they are needed."
+  },
+  {
+   "name": "pipeline_file",
+   "default": null,
+   "group": "shaders",
+   "platform": "vulkan",
+   "startup_only": true,
+   "image": "same",
+   "what": "Godot's own file with built shaders. Default: on, except when an NVIDIA card has its own folder (nvidia_cache_dir), because the driver then keeps the same."
+  },
+  {
+   "name": "pipeline_file_async",
+   "default": true,
+   "group": "shaders",
+   "platform": "vulkan",
+   "startup_only": true,
+   "image": "same",
+   "what": "Reads and saves that file on a thread, without a second copy in memory."
+  },
+  {
+   "name": "fast_uber",
+   "default": false,
+   "group": "shaders",
+   "platform": "all",
+   "startup_only": true,
+   "image": "same",
+   "what": "For measuring only: builds the provisional shaders without optimization."
+  },
+  {
+   "name": "cores",
+   "default": true,
+   "group": "processor",
+   "platform": "windows",
+   "startup_only": true,
+   "image": "same",
+   "what": "Keeps the program on the cores with the large cache on AMD X3D processors with two core groups. Nothing happens on others."
+  },
+  {
+   "name": "background_cores",
+   "default": false,
+   "group": "processor",
+   "platform": "windows",
+   "startup_only": true,
+   "image": "same",
+   "what": "On those processors: background work goes to the other cores, with extra worker threads. Measure first."
+  },
+  {
+   "name": "shader_cores",
+   "default": true,
+   "group": "processor",
+   "platform": "windows",
+   "startup_only": true,
+   "image": "same",
+   "what": "On those processors: a large batch of shaders is built on the other cores."
+  },
+  {
+   "name": "main_priority",
+   "default": true,
+   "group": "processor",
+   "platform": "all",
+   "startup_only": true,
+   "image": "same",
+   "what": "Work the main thread is waiting for goes to the front of the queue of the worker threads."
+  },
+  {
+   "name": "help_wait",
+   "default": true,
+   "group": "processor",
+   "platform": "all",
+   "startup_only": true,
+   "image": "same",
+   "what": "A worker thread that waits for a group does part of the work itself. Repairs a hang in Godot 4.8 when all worker threads wait."
+  },
+  {
+   "name": "noise_thread",
+   "default": true,
+   "group": "processor",
+   "platform": "all",
+   "startup_only": true,
+   "image": "same",
+   "what": "Noise textures are made as background work."
+  },
+  {
+   "name": "fast_pause",
+   "default": true,
+   "group": "processor",
+   "platform": "all",
+   "startup_only": true,
+   "image": "same",
+   "what": "Pausing resets physics interpolation once per branch of the tree instead of once per node."
+  },
+  {
+   "name": "gpu_detail",
+   "default": false,
+   "group": "measuring",
+   "platform": "all",
+   "startup_only": true,
+   "image": "same",
+   "what": "With --gpu-profile: a time for each shader. Costs time itself, so only the proportions count."
+  }
+ ]
+}

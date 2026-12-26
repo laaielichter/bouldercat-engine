@@ -1,0 +1,38 @@
+# Testing a game
+
+`./bouldercat test <project>` runs every function that begins with `test_` in every file named `test_*.gd`. No add-on is
+needed.
+
+## A test
+
+```gdscript
+extends RefCounted
+
+
+func test_sum(t) -> void:
+	t.eq(1 + 1, 2)
+
+
+func test_scene_opens(t) -> void:
+	var main: Node = await t.scene("res://main.tscn")
+	await t.frames(30, ["ui_right"])
+	t.ok(main.is_inside_tree(), "the scene is still there")
+```
+
+`t` has:
+
+| | |
+|---|---|
+| `t.ok(condition, message)` | is true |
+| `t.eq(actual, expected, message)` | is equal |
+| `t.near(actual, expected, margin, message)` | is about equal; for numbers with decimals |
+| `t.fail(message)` | always wrong |
+| `await t.scene(path)` | opens a scene, removed again after the test |
+| `await t.frames(count, actions)` | lets the game run for that many frames of 1/60 s while these input actions are held |
+
+A script error during a test counts as a problem too, even if all checks pass. A test without checks gives a warning.
+
+## Running some of them
+
+`--filter jump` runs only tests with "jump" in `file:function`. `--seed 5` changes the random numbers; without it they are
+the same each time. Time runs as fast as the computer can: a test of ten seconds of play takes far less than that.

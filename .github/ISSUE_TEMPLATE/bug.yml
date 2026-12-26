@@ -1,0 +1,26 @@
+name: Something doesn't work
+description: An error in the tools or the engine
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How can we see it ourselves?
+      description: The commands, and the smallest project that shows it.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of ./bouldercat doctor
+      render: json
+  - type: input
+    id: switch
+    attributes:
+      label: Does it go away with a switch off, or in the official Godot 4.8?

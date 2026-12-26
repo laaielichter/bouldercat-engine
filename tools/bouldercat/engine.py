@@ -1,0 +1,220 @@
+"""Finding, downloading, building and changing the engine."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import platform
+import shutil
+import stat
+import subprocess
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from .result import REPO, Result, Stop
+
+STATE = REPO / ".bouldercat"  # Everything that is downloaded or built. Not in git.
+SOURCE = STATE / "source"
+ENGINE = REPO / "engine"
+UPSTREAM = json.loads((ENGINE / "upstream.json").read_text(encoding="utf-8"))
+
+
+def log(text: str) -> None:
+    print(text, file=sys.stderr, flush=True)
+
+
+def host() -> str:
+    return {"Windows": "windows", "Linux": "linux", "Darwin": "macos"}.get(platform.system(), platform.system().lower())
+
+
+def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command, text=True, encoding="utf-8", errors="replace", **options)
+
+
+def git(*arguments: str, cwd: Path = SOURCE) -> str:
+    done = run(["git", *arguments], cwd=cwd, capture_output=True)
+    if done.returncode != 0:
+        raise Stop("git_failed", f"git {' '.join(arguments[:2])} failed: {done.stderr.strip()[-400:]}")
+    return done.stdout
+
+
+def remember(kind: str, path: Path) -> None:
+    STATE.mkdir(exist_ok=True)
+    (STATE / "engine.json").write_text(json.dumps({"kind": kind, "path": str(path)}, indent=1), encoding="utf-8")
+
+
+def find(explicit: str | None = None) -> dict[str, str]:
+    """Where the engine is: --engine, the variable BOULDERCAT_ENGINE, or what 'setup' or 'build' left behind."""
+    given = explicit or os.environ.get("BOULDERCAT_ENGINE")
+    if given:
+        path = Path(given).expanduser()
+        if not path.is_file():
+            raise Stop("engine_not_found", f"There is no engine at {path}.", "Check --engine or the environment variable BOULDERCAT_ENGINE.")
+        return {"path": str(path.resolve()), "kind": kind_of(path)}
+    try:
+        known = json.loads((STATE / "engine.json").read_text(encoding="utf-8"))
+        if Path(known["path"]).is_file():
+            return known
+    except (OSError, ValueError, KeyError):
+        pass
+    raise Stop("engine_not_found", "No engine yet.", "Run './bouldercat setup' for the official Godot 4.8 (a minute), or './bouldercat build' for Bouldercat Engine itself (30 to 90 minutes).")
+
+
+def kind_of(path: Path) -> str:
+    done = run([str(path), "--headless", "--version"], capture_output=True, timeout=60)
+    return "bouldercat" if ".bouldercat." in done.stdout else "godot"
+
+
+def setup(result: Result) -> None:
+    """Downloads the official Godot editor, checked against the checksum in engine/upstream.json."""
+    pin = UPSTREAM["godot"]["downloads"].get(f"{host()}-{platform.machine().lower().replace('amd64', 'x86_64')}")
+    if pin is None:
+        raise Stop("no_download", f"There is no pinned download for {host()} {platform.machine()}.", "Install Godot 4.8 yourself and set BOULDERCAT_ENGINE to its path.")
+    folder = STATE / "godot"
+    target = folder / pin["executable"]
+    if not target.is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        archive = folder / "download.zip"
+        log(f"Downloading {pin['url']}")
+        with urllib.request.urlopen(pin["url"], timeout=60) as source, archive.open("wb") as file:
+            shutil.copyfileobj(source, file)
+        checksum = hashlib.sha512(archive.read_bytes()).hexdigest()
+        if checksum != pin["sha512"]:
+            archive.unlink()
+            raise Stop("checksum_wrong", "The download doesn't match the checksum in engine/upstream.json. It was thrown away.")
+        with zipfile.ZipFile(archive) as z:
+            z.extract(pin["executable"], folder)
+        archive.unlink()
+        target.chmod(target.stat().st_mode | stat.S_IXUSR)
+    remember("godot", target)
+    result.data["engine"] = {"path": str(target), "kind": "godot", "version": version(target)}
+    result.next.append("./bouldercat new my_game")
+
+
+def version(path: str | Path) -> str:
+    return run([str(path), "--headless", "--version"], capture_output=True, timeout=60).stdout.strip().splitlines()[-1]
+
+
+# --------------------------------------------------------------------------------------------------------------------------
+# Building
+
+
+def _checkout(name: str, folder: Path) -> None:
+    pin = UPSTREAM[name]
+    if not (folder / ".git").exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        git("init", "-q", cwd=folder)
+        git("config", "core.autocrlf", "false", cwd=folder)
+    have = run(["git", "rev-parse", "-q", "--verify", f"{pin['commit']}^{{commit}}"], cwd=folder, capture_output=True)
+    if have.returncode != 0:
+        log(f"Fetching {name} {pin['tag']}")
+        git("fetch", "-q", "--depth", "1", pin["repository"], f"refs/tags/{pin['tag']}", cwd=folder)
+    git("cat-file", "-e", f"{pin['commit']}^{{commit}}", cwd=folder)  # Fails when the tag was moved.
+    git("checkout", "-q", "-f", pin["commit"], cwd=folder)
+
+
+def source_state() -> str:
+    """A checksum of everything in engine/ that ends up in the source."""
+    h = hashlib.sha256(json.dumps(UPSTREAM, sort_keys=True).encode())
+    for path in sorted(p for part in ("src", "branding") for p in (ENGINE / part).rglob("*") if p.is_file()) + [ENGINE / "upstream.patch"]:
+        h.update(path.relative_to(ENGINE).as_posix().encode() + b"\0" + path.read_bytes())
+    return h.hexdigest()
+
+
+def prepare(result: Result, *, reset: bool = False, streamline: bool = True) -> None:
+    """Puts Godot with our changes in .bouldercat/source."""
+    marker = STATE / "source-state"
+    wanted = source_state()
+    if marker.is_file() and marker.read_text() == wanted and not reset:
+        result.data["source"] = str(SOURCE)
+        return
+    if marker.is_file() and not reset and git("status", "--porcelain").strip():
+        raise Stop("source_changed", "Files in .bouldercat/source were changed, and engine/ was changed too.", "Save your changes with './bouldercat engine-save', or throw them away with './bouldercat build --reset'.")
+    marker.unlink(missing_ok=True)
+    _checkout("godot", SOURCE)
+    git("clean", "-q", "-fd", "-e", "bin/", "-e", ".scons*")
+    git("apply", "--whitespace=nowarn", str(ENGINE / "upstream.patch"))
+    shutil.copytree(ENGINE / "src", SOURCE, dirs_exist_ok=True)
+    for name, target in UPSTREAM["branding"].items():
+        shutil.copyfile(ENGINE / "branding" / name, SOURCE / target)
+    for name in ["mimalloc"] + (["streamline"] if streamline else []):
+        folder = STATE / name
+        _checkout(name, folder)
+        for part, target in UPSTREAM[name]["files"].items():
+            if (folder / part).is_dir():
+                shutil.copytree(folder / part, SOURCE / target, dirs_exist_ok=True)
+            else:
+                (SOURCE / target).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(folder / part, SOURCE / target)
+    # One commit of its own, so that 'engine-save' can see what somebody changed afterwards.
+    git("add", "-A")
+    git("-c", "user.name=bouldercat", "-c", "user.email=bouldercat@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "Bouldercat Engine")
+    marker.write_text(wanted)
+    result.data["source"] = str(SOURCE)
+
+
+def build(result: Result, *, target: str, jobs: int, reset: bool, optimize_for: str, extra: list[str]) -> None:
+    prepare(result, reset=reset)
+    scons = shutil.which("scons")
+    command = [scons] if scons else [sys.executable, "-m", "SCons"]
+    if run([*command, "--version"], capture_output=True).returncode != 0:
+        raise Stop("scons_missing", "SCons is not installed.", "python -m pip install scons")
+    name = {"windows": "windows", "linux": "linuxbsd", "macos": "macos"}[host()]
+    command += [f"platform={name}", f"target={target}", f"-j{jobs}", "debug_symbols=no", "bc_mimalloc=yes" if host() == "windows" else "bc_mimalloc=no"]
+    if optimize_for:
+        command.append(f"cxxflags=-march={optimize_for}")
+        command.append(f"cflags=-march={optimize_for}")
+    if host() == "windows":
+        command.append("d3d12=no")
+    if shutil.which("ccache"):
+        command += ["c_compiler_launcher=ccache", "cpp_compiler_launcher=ccache"]
+    command += extra
+    log_file = STATE / "build.log"
+    log(f"Building, the log is in {log_file}")
+    with log_file.open("w", encoding="utf-8") as output:
+        done = run(command, cwd=SOURCE, stdout=output, stderr=subprocess.STDOUT, env={**os.environ, "BUILD_NAME": "bouldercat"})
+    result.data["log"] = str(log_file)
+    if done.returncode != 0:
+        for number, line in enumerate(log_file.read_text(encoding="utf-8", errors="replace").splitlines()):
+            if ": error" in line or line.startswith("ERROR:") or "fatal error" in line or line.startswith("scons: ***"):
+                parts = line.split(":")
+                where = parts[0] if len(parts) > 2 and parts[1].isdigit() else ""
+                result.problem("build_error", line.strip()[:400], file=where, line=int(parts[1]) if where else 0)
+            if len(result.problems) >= 20:
+                break
+        if not result.problems:
+            result.problem("build_error", "The build failed.", hint=f"See the end of {log_file}.")
+        return
+    built = sorted((SOURCE / "bin").glob(f"godot.*.{target}.*"), key=lambda p: p.stat().st_mtime)
+    built = [p for p in built if p.is_file() and p.suffix in ("", ".exe", ".x86_64", ".arm64") and ".console" not in p.name]
+    if not built:
+        raise Stop("build_result_missing", "The build finished but there is no executable.", f"See {log_file}.")
+    result.data["engine"] = {"path": str(built[-1]), "kind": "bouldercat", "version": version(built[-1])}
+    if target == "editor":
+        remember("bouldercat", built[-1])
+
+
+def save(result: Result, tree: Path | None = None) -> None:
+    """Writes changes made in the source tree back to engine/: new files as files, changes to files of Godot as a patch."""
+    tree = tree or SOURCE
+    base = UPSTREAM["godot"]["commit"]
+    skip = [f":(exclude){t}" for part in ("mimalloc", "streamline") for t in UPSTREAM[part]["files"].values()]
+    skip += [f":(exclude){t}" for t in UPSTREAM["branding"].values()]
+    git("add", "-A", "-N", cwd=tree)
+    added = git("diff", "--name-only", "--diff-filter=A", base, "--", ".", *skip, cwd=tree).split()
+    changed = git("diff", "--name-only", "--diff-filter=MDT", base, "--", ".", *skip, cwd=tree).split()
+    shutil.rmtree(ENGINE / "src", ignore_errors=True)
+    for name in added:
+        target = ENGINE / "src" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(tree / name, target)
+    patch = git("diff", "--no-color", "--no-ext-diff", "--full-index", base, "--", *changed, cwd=tree) if changed else ""
+    (ENGINE / "upstream.patch").write_text(patch, encoding="utf-8", newline="\n")
+    if tree == SOURCE:
+        (STATE / "source-state").write_text(source_state())
+    result.data.update({"new_files": len(added), "changed_files": len(changed), "patch_lines": patch.count("\n")})
+    result.next.append("git diff engine/")

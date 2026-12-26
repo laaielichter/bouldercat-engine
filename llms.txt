@@ -1,0 +1,29 @@
+# Bouldercat Engine
+
+> A game engine for AI agents, based on Godot 4.8. Everything works through one command, ./bouldercat, with answers in JSON. Not affiliated with the Godot Foundation.
+
+Start with AGENTS.md. Then search with `./bouldercat docs <words>` instead of reading everything.
+
+## Docs
+
+- [AGENTS.md](AGENTS.md): commands, the loop, the shape of every answer
+- [Writing games](docs/writing-games.md): scenes and scripts as text, common mistakes
+- [Testing](docs/testing.md): test_* functions
+- [Playing](docs/playing.md): step by step control, observations, agent functions
+- [Neural networks](docs/neural-networks.md): learning, Env, networks inside a game
+- [Measuring](docs/measuring.md): frame times, baselines, comparing switches
+- [MCP](docs/mcp.md): server on standard input and output
+
+## Engine
+
+- [Overview](docs/engine/overview.md): what is different from Godot
+- [Building](docs/engine/building.md)
+- [Changing](docs/engine/changing.md)
+- [Instance culling](docs/engine/instance-culling.md)
+- [Shaders](docs/engine/shaders.md)
+- [NVIDIA](docs/engine/nvidia.md)
+
+## Optional
+
+- [Roadmap](docs/ROADMAP.md)
+- [Security](SECURITY.md)

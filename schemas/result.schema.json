@@ -1,0 +1,32 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/laaielichter/bouldercat-engine/blob/main/schemas/result.schema.json",
+ "title": "The answer of every command",
+ "type": "object",
+ "required": ["ok", "command", "data", "problems", "next"],
+ "additionalProperties": false,
+ "properties": {
+  "ok": {"type": "boolean", "description": "False when at least one problem has severity error."},
+  "command": {"type": "string"},
+  "data": {"type": "object", "description": "What the command found or made. Differs per command."},
+  "problems": {"type": "array", "items": {"$ref": "#/$defs/problem"}},
+  "next": {"type": "array", "items": {"type": "string"}, "description": "What makes sense to do now."}
+ },
+ "$defs": {
+  "problem": {
+   "type": "object",
+   "required": ["severity", "code", "message"],
+   "additionalProperties": false,
+   "properties": {
+    "severity": {"enum": ["error", "warning"]},
+    "code": {"type": "string", "description": "Fixed name, for programs."},
+    "message": {"type": "string", "description": "What happened, for reading. The wording can change."},
+    "file": {"type": "string", "description": "Usually a res:// path."},
+    "line": {"type": "integer", "minimum": 0},
+    "hint": {"type": "string", "description": "What probably repairs it."},
+    "count": {"type": "integer", "minimum": 2, "description": "How many times it happened."},
+    "step": {"type": "integer", "minimum": 0, "description": "Only for play: the observation it belongs to."}
+   }
+  }
+ }
+}

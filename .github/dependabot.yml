@@ -1,0 +1,15 @@
+# The workflows pin each action to a commit; Dependabot moves the commit and the comment with the version together.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Amsterdam
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci

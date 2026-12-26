@@ -1,0 +1,13 @@
+[gd_scene format=3]
+
+[sub_resource type="CircleShape2D" id="shape"]
+radius = 8.0
+
+[node name="Coin" type="Area2D"]
+
+[node name="Shape" type="CollisionShape2D" parent="."]
+shape = SubResource("shape")
+
+[node name="Body" type="Polygon2D" parent="."]
+color = Color(1, 0.83, 0.3, 1)
+polygon = PackedVector2Array(0, -8, 6, -6, 8, 0, 6, 6, 0, 8, -6, 6, -8, 0, -6, -6)
