@@ -16,6 +16,9 @@ Added for every computer:
 - `train` runs each game with a Python process of its own, and by default one per processor thread. On 4 threads the
   `balance` example took 9 seconds instead of 16, for 8 generations.
 
+- Engine: FSR 4.1 of AMD and XeSS 3 of Intel on Windows, next to DLSS. The card decides which one: `docs/engine/upscalers.md`.
+- Engine: the automatic choice of DLSS follows `scaling_3d_scale` of the project, so adapting works with it.
+
 Repaired after a new agent built a game with only this repository:
 
 - A click in `play` lands where `texts` says, whatever the size of the window. Without a window the game has its own size.

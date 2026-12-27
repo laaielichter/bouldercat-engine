@@ -24,6 +24,8 @@ game depends on what it draws, so measure it (`docs/measuring.md`).
 
 - **NVIDIA RTX on Windows**: DLSS, DLAA, Frame Generation and Reflex, with files you download yourself. See
   `docs/engine/nvidia.md`.
+- **AMD, Intel and other cards on Windows**: FSR 4.1 or XeSS 3, chosen by the card, with files you download yourself. See
+  `docs/engine/upscalers.md`.
 - **AMD X3D with two core groups on Windows**: the game stays on the cores with the large cache.
 - **Windows**: mimalloc as memory manager. `BOULDERCAT_MEMORY=0` turns it off, `BOULDERCAT_MEMORY_CALM=0` only our setting
   against slow frames in games with much in memory. These two work as environment variables only.
@@ -36,5 +38,5 @@ The variable wins. Use this to find out whether a change causes a problem.
 ## Logs
 
 Off by default. Set one of these environment variables to 1: `BOULDERCAT_STARTUP_LOG` (time until the first frame),
-`BOULDERCAT_SHADER_LOG`, `BOULDERCAT_SHADOW_LOG`, `BOULDERCAT_DLSS_LOG`. `BOULDERCAT_PROBE=<file>` samples each
+`BOULDERCAT_SHADER_LOG`, `BOULDERCAT_SHADOW_LOG`, `BOULDERCAT_DLSS_LOG`, `BOULDERCAT_UPSCALER_LOG`. `BOULDERCAT_PROBE=<file>` samples each
 millisecond which script line runs (Windows).

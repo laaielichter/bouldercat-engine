@@ -8,7 +8,7 @@
 
 #include "core/config/bc_switch.h"
 #include "core/os/os.h"
-#include "drivers/vulkan/bc_streamline.h"
+#include "drivers/vulkan/bc_upscaler.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
@@ -49,10 +49,15 @@ struct FramegenCommand {
 // The command list of a frame is executed before the next one begins, so one of each is enough.
 static DlssCommand dlss_command;
 static FramegenCommand framegen_command;
+static BcUpscaler::Frame upscaler_command;
 
 static void _dlss_execute(RDD *p_driver, RDD::CommandBufferID p_command_buffer, void *p_data) {
 	const DlssCommand &o = *(const DlssCommand *)p_data;
 	BcStreamline::dlss_execute(BcStreamline::command_buffer(p_command_buffer.id), o.color, o.depth, o.motion, o.output);
+}
+
+static void _upscaler_execute(RDD *p_driver, RDD::CommandBufferID p_command_buffer, void *p_data) {
+	BcUpscaler::execute(BcStreamline::command_buffer(p_command_buffer.id), *(const BcUpscaler::Frame *)p_data);
 }
 
 static void _framegen_execute(RDD *p_driver, RDD::CommandBufferID p_command_buffer, void *p_data) {
@@ -98,7 +103,7 @@ static void _copy(const Vector3 &p_from, float *r_to) {
 }
 
 bool BcDlssInputs::wants(const Ref<RenderSceneBuffersRD> &p_buffers) const {
-	return (BcStreamline::get_mode() != BcStreamline::MODE_OFF || BcStreamline::wants_no_vsync()) && is_main_view(p_buffers) && p_buffers->get_view_count() == 1 && p_buffers->has_velocity_buffer(false);
+	return (BcStreamline::get_mode() != BcStreamline::MODE_OFF || BcStreamline::wants_no_vsync() || (BcUpscaler::own_active() && p_buffers->get_scaling_3d_mode() == RSE::VIEWPORT_SCALING_3D_MODE_FSR2)) && is_main_view(p_buffers) && p_buffers->get_view_count() == 1 && p_buffers->has_velocity_buffer(false);
 }
 
 // Same layout as in bc_spinners.glsl.
@@ -377,12 +382,18 @@ bool BcDlssInputs::process(const Ref<RenderSceneBuffersRD> &p_buffers, const Ren
 		// Another camera or a jump across the map: the previous frame says nothing about this one.
 		c.reset = difference.origin.length_squared() > 300.0 * 300.0 || difference.basis.get_column(2).z < 0.5;
 		BcStreamline::camera(c);
+		upscaler_command.jitter[0] = c.jitter[0];
+		upscaler_command.jitter[1] = c.jitter[1];
+		upscaler_command.near_plane = c.near_plane;
+		upscaler_command.far_plane = c.far_plane;
+		upscaler_command.fov = c.fov;
+		upscaler_command.reset = c.reset;
 	}
 
-	if (!dlss) {
-		return false;
-	}
 	const Size2i target = p_buffers->get_target_size();
+	if (!dlss) {
+		return _upscaler(p_buffers, depth);
+	}
 	if (!BcStreamline::dlss_configure(target.x, target.y)) {
 		return false;
 	}
@@ -399,6 +410,28 @@ bool BcDlssInputs::process(const Ref<RenderSceneBuffersRD> &p_buffers, const Ren
 	const Error error_sum = rd->driver_callback_add(&_dlss_execute, &dlss_command, VectorView<RD::CallbackResource>(access, 4));
 	rd->draw_command_end_label();
 	return error_sum == OK;
+}
+
+bool BcDlssInputs::_upscaler(const Ref<RenderSceneBuffersRD> &p_buffers, RID p_depth) {
+	const Size2i measure = p_buffers->get_internal_size();
+	const Size2i target = p_buffers->get_target_size();
+	if (p_buffers->get_scaling_3d_mode() != RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || !BcUpscaler::configure(measure.x, measure.y, target.x, target.y)) {
+		return false;
+	}
+	RD *rd = RD::get_singleton();
+	rd->draw_command_begin_label("BC Upscaler");
+	RENDER_TIMESTAMP("BC Upscaler");
+	const RID color = p_buffers->get_internal_texture();
+	const RID output = p_buffers->get_upscaled_texture();
+	upscaler_command.color = _texture(color, LAYOUT_READ);
+	upscaler_command.depth = _texture(p_depth, LAYOUT_READ);
+	upscaler_command.motion = _texture(motion, LAYOUT_READ);
+	upscaler_command.output = _texture(output, LAYOUT_GENERAL);
+	upscaler_command.delta_ms = CLAMP(RSG::rasterizer->get_frame_delta_time() * 1000.0, 0.1, 1000.0);
+	const RD::CallbackResource access[4] = { _access(color), _access(p_depth), _access(motion), _access(output, true) };
+	const Error result = rd->driver_callback_add(&_upscaler_execute, &upscaler_command, VectorView<RD::CallbackResource>(access, 4));
+	rd->draw_command_end_label();
+	return result == OK;
 }
 
 void BcDlssInputs::keep_without_hud(const Ref<RenderSceneBuffers> &p_buffers, RID p_render_target) {

@@ -236,6 +236,24 @@
    "what": "Everything of NVIDIA: DLSS, DLAA, Frame Generation and Reflex. Does nothing without the folder 'dlss' next to the executable. See docs/engine/nvidia.md."
   },
   {
+   "name": "fsr",
+   "default": true,
+   "group": "upscalers",
+   "platform": "windows",
+   "startup_only": true,
+   "image": "different",
+   "what": "FSR 4.1 of AMD, for cards that can't do DLSS. Does nothing without the folder 'fsr' next to the executable. See docs/engine/upscalers.md."
+  },
+  {
+   "name": "xess",
+   "default": true,
+   "group": "upscalers",
+   "platform": "windows",
+   "startup_only": true,
+   "image": "different",
+   "what": "XeSS 3 of Intel, first choice on Intel cards. Does nothing without the folder 'xess' next to the executable. See docs/engine/upscalers.md."
+  },
+  {
    "name": "dlaa",
    "default": true,
    "group": "nvidia",

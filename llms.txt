@@ -24,6 +24,7 @@ Start with AGENTS.md. Then search with `./bouldercat docs <words>` instead of re
 - [Hidden objects](docs/engine/hidden-objects.md)
 - [Shaders](docs/engine/shaders.md)
 - [NVIDIA](docs/engine/nvidia.md)
+- [FSR, XeSS and DLSS](docs/engine/upscalers.md)
 
 ## Optional
 

@@ -747,14 +747,15 @@ index 1aacbe575b294b8355fcb52ddb95c3512e4738a9..e870abcd8bd69eff58dad5d4fdf59d64
  				r_valid = true;
  				return *v;
 diff --git a/drivers/vulkan/rendering_context_driver_vulkan.cpp b/drivers/vulkan/rendering_context_driver_vulkan.cpp
-index f9425f4e095b8bb3585a084289051be3910f987f..37954adfeb6051e9a4c2aa639078bb2e53a781ad 100644
+index f9425f4e095b8bb3585a084289051be3910f987f..13229bb581108c290a8d7a1cf4c972a63f47b235 100644
 --- a/drivers/vulkan/rendering_context_driver_vulkan.cpp
 +++ b/drivers/vulkan/rendering_context_driver_vulkan.cpp
-@@ -32,11 +32,15 @@
+@@ -32,11 +32,16 @@
  
  #include "rendering_context_driver_vulkan.h"
  
 +#include "drivers/vulkan/bc_streamline.h"
++#include "drivers/vulkan/bc_upscaler.h"
 +
  #include "core/config/engine.h"
  #include "core/config/project_settings.h"
@@ -766,7 +767,16 @@ index f9425f4e095b8bb3585a084289051be3910f987f..37954adfeb6051e9a4c2aa639078bb2e
  
  #ifndef DEV_ENABLED
  #include "core/os/os.h"
-@@ -754,6 +758,16 @@ Error RenderingContextDriverVulkan::_initialize_instance() {
+@@ -706,7 +711,7 @@ Error RenderingContextDriverVulkan::_initialize_instance() {
+ 	app_info.pApplicationName = cs.get_data();
+ 	app_info.pEngineName = GODOT_VERSION_NAME;
+ 	app_info.engineVersion = VK_MAKE_VERSION(GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH);
+-	app_info.apiVersion = application_api_version;
++	app_info.apiVersion = BcUpscaler::api_version(application_api_version, instance_api_version);
+ 
+ 	TightLocalVector<const char *> enabled_layer_names;
+ 	if (_use_validation_layers()) {
+@@ -754,6 +759,16 @@ Error RenderingContextDriverVulkan::_initialize_instance() {
  
  #ifdef USE_VOLK
  	volkLoadInstance(instance);
@@ -783,7 +793,7 @@ index f9425f4e095b8bb3585a084289051be3910f987f..37954adfeb6051e9a4c2aa639078bb2e
  #endif
  
  	// Physical device.
-@@ -905,10 +919,16 @@ Error RenderingContextDriverVulkan::_create_vulkan_instance(const VkInstanceCrea
+@@ -905,10 +920,16 @@ Error RenderingContextDriverVulkan::_create_vulkan_instance(const VkInstanceCrea
  Error RenderingContextDriverVulkan::initialize() {
  	Error err;
  
@@ -801,14 +811,15 @@ index f9425f4e095b8bb3585a084289051be3910f987f..37954adfeb6051e9a4c2aa639078bb2e
  
  	err = _initialize_vulkan_version();
 diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/rendering_device_driver_vulkan.cpp
-index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f9874290b3ee3c 100644
+index 138adf0e91ed6f06146dfd540b48f5784be5a72b..f820d98678a594ef1adbf0f2d5579f4b3437a84e 100644
 --- a/drivers/vulkan/rendering_device_driver_vulkan.cpp
 +++ b/drivers/vulkan/rendering_device_driver_vulkan.cpp
-@@ -30,11 +30,16 @@
+@@ -30,11 +30,17 @@
  
  #include "rendering_device_driver_vulkan.h"
  
 +#include "drivers/vulkan/bc_streamline.h"
++#include "drivers/vulkan/bc_upscaler.h"
 +
  #include "core/config/engine.h"
  #include "core/config/project_settings.h"
@@ -821,7 +832,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  
  #include <thirdparty/misc/smolv.h>
  
-@@ -58,7 +63,8 @@
+@@ -58,7 +64,8 @@
  #define PRINT_NATIVE_COMMANDS 0
  
  // Enable the use of re-spirv for optimizing shaders after applying specialization constants.
@@ -831,26 +842,46 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  
  // Only enable function inlining for re-spirv when dealing with a shader that uses specialization constants.
  #define RESPV_ONLY_INLINE_SHADERS_WITH_SPEC_CONSTANTS 1
-@@ -1535,7 +1541,14 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
+@@ -1360,6 +1367,8 @@ Error RenderingDeviceDriverVulkan::_add_queue_create_info(LocalVector<VkDeviceQu
+ 	return OK;
+ }
+ 
++RenderingDeviceDriverVulkan *RenderingDeviceDriverVulkan::bc_drawing_driver = nullptr;
++
+ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDeviceQueueCreateInfo> &p_queue_create_info) {
+ 	TightLocalVector<const char *> enabled_extension_names;
+ 	enabled_extension_names.reserve(enabled_device_extension_names.size());
+@@ -1535,7 +1544,20 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
  		bool device_created = VulkanHooks::get_singleton()->create_vulkan_device(&create_info, &vk_device);
  		ERR_FAIL_COND_V_MSG(!device_created, ERR_CANT_CREATE, "Couldn't create a Vulkan device through the VulkanHooks singleton.");
  	} else {
+-		VkResult err = vkCreateDevice(physical_device, &create_info, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DEVICE), &vk_device);
 +#ifdef USE_VOLK
 +		if (!BcStreamline::matches_vendor(physical_device_properties.vendorID)) {
 +			vkCreateDevice = (PFN_vkCreateDevice)vkGetInstanceProcAddr(context_driver->instance_get(), "vkCreateDevice");
 +		}
 +#endif
 +		BcStartup::mark("GPU: creating the device");
- 		VkResult err = vkCreateDevice(physical_device, &create_info, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DEVICE), &vk_device);
++		VkDeviceCreateInfo with_upscaler = create_info;
++		const bool more = BcUpscaler::wishes(context_driver->instance_get(), physical_device, physical_device_properties.vendorID, &with_upscaler);
++		VkResult err = vkCreateDevice(physical_device, &with_upscaler, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DEVICE), &vk_device);
++		if (more && err != VK_SUCCESS) {
++			BcUpscaler::refused();
++			err = vkCreateDevice(physical_device, &create_info, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DEVICE), &vk_device);
++		}
 +		BcStartup::mark("GPU: device created");
  		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE, vformat("Couldn't create Vulkan device (VkResult error %d).", err));
  	}
  
-@@ -1545,13 +1558,20 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
+@@ -1545,13 +1567,24 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
  		}
  	}
  
 +	BcStreamline::device_ready(physical_device, vk_device);
++	if (!bc_drawing_driver) {
++		bc_drawing_driver = this;
++	}
++	BcUpscaler::device_ready(vk_device);
 +	BcStartup::mark("NVIDIA: asked what the GPU can do");
 +#ifdef USE_VOLK
 +	// Only the first device, the one that draws, is for Streamline. A separate compute device goes around it.
@@ -872,7 +903,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  
  		if (enabled_device_extension_names.has(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME)) {
  			device_functions.CreateRenderPass2KHR = PFN_vkCreateRenderPass2KHR(functions.GetDeviceProcAddr(vk_device, "vkCreateRenderPass2KHR"));
-@@ -3126,7 +3146,9 @@ Error RenderingDeviceDriverVulkan::fence_wait(FenceID p_fence) {
+@@ -3126,7 +3159,9 @@ Error RenderingDeviceDriverVulkan::fence_wait(FenceID p_fence) {
  	Fence *fence = (Fence *)(p_fence.id);
  	VkResult fence_status = vkGetFenceStatus(vk_device, fence->vk_fence);
  	if (fence_status == VK_NOT_READY) {
@@ -882,7 +913,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED, vformat("Couldn't wait for Vulkan fence (VkResult error %d).", err));
  	}
  
-@@ -3385,6 +3407,8 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
+@@ -3385,6 +3420,8 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
  		present_info.pImageIndices = image_indices.ptr();
  		present_info.pResults = results.ptr();
  
@@ -891,7 +922,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  		device_queue.submit_mutex.lock();
  #if defined(SWAPPY_FRAME_PACING_ENABLED)
  		if (swappy_frame_pacer_enable) {
-@@ -3397,6 +3421,8 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
+@@ -3397,6 +3434,8 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
  #endif
  
  		device_queue.submit_mutex.unlock();
@@ -900,7 +931,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  
  		// Set the index to an invalid value. If any of the swap chains returned out of date, indicate it should be resized the next time it's acquired.
  		bool any_result_is_out_of_date = false;
-@@ -3554,7 +3580,7 @@ bool RenderingDeviceDriverVulkan::command_buffer_begin_secondary(CommandBufferID
+@@ -3554,7 +3593,7 @@ bool RenderingDeviceDriverVulkan::command_buffer_begin_secondary(CommandBufferID
  	inheritance_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO;
  	inheritance_info.renderPass = render_pass->vk_render_pass;
  	inheritance_info.subpass = p_subpass;
@@ -909,7 +940,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  
  	VkCommandBufferBeginInfo cmd_buf_begin_info = {};
  	cmd_buf_begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-@@ -3835,6 +3861,12 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(CommandQueueID p_cmd_queue,
+@@ -3835,6 +3874,12 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(CommandQueueID p_cmd_queue,
  			break;
  	}
  
@@ -922,7 +953,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  	bool present_mode_available = present_modes.has(present_mode);
  	if (!present_mode_available) {
  		// Present mode is not available, fall back to FIFO which is guaranteed to be supported.
-@@ -4071,6 +4103,11 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(C
+@@ -4071,6 +4116,11 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(C
  		return FramebufferID();
  	}
  
@@ -934,7 +965,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  	VkResult err;
  	VkSemaphore semaphore = VK_NULL_HANDLE;
  	uint32_t semaphore_index = 0;
-@@ -4097,7 +4134,9 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(C
+@@ -4097,7 +4147,9 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(C
  	swap_chain->command_queues_acquired.push_back(command_queue);
  	swap_chain->command_queues_acquired_semaphores.push_back(semaphore_index);
  
@@ -944,7 +975,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  	if (err == VK_ERROR_OUT_OF_DATE_KHR) {
  		// Out of date leaves the semaphore in a signaled state that will never finish, so it's necessary to recreate it.
  		bool semaphore_recreated = _recreate_image_semaphore(command_queue, semaphore_index, true);
-@@ -5343,6 +5382,61 @@ void RenderingDeviceDriverVulkan::command_bind_push_constants(CommandBufferID p_
+@@ -5343,6 +5395,61 @@ void RenderingDeviceDriverVulkan::command_bind_push_constants(CommandBufferID p_
  
  int RenderingDeviceDriverVulkan::caching_instance_count = 0;
  
@@ -1006,7 +1037,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  bool RenderingDeviceDriverVulkan::pipeline_cache_create(const Vector<uint8_t> &p_data) {
  	if (caching_instance_count) {
  		WARN_PRINT("There's already a RenderingDeviceDriverVulkan instance doing PSO caching. Only one can at the same time. This one won't.");
-@@ -5367,7 +5461,11 @@ bool RenderingDeviceDriverVulkan::pipeline_cache_create(const Vector<uint8_t> &p
+@@ -5367,7 +5474,11 @@ bool RenderingDeviceDriverVulkan::pipeline_cache_create(const Vector<uint8_t> &p
  				const uint8_t *loaded_buffer_start = p_data.ptr() + sizeof(PipelineCacheHeader);
  				uint32_t loaded_buffer_size = p_data.size() - sizeof(PipelineCacheHeader);
  				const PipelineCacheHeader *current_header = (PipelineCacheHeader *)pipelines_cache.buffer.ptr();
@@ -1019,7 +1050,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  						loaded_header->data_size != loaded_buffer_size ||
  						loaded_header->vendor_id != current_header->vendor_id ||
  						loaded_header->device_id != current_header->device_id ||
-@@ -5383,6 +5481,12 @@ bool RenderingDeviceDriverVulkan::pipeline_cache_create(const Vector<uint8_t> &p
+@@ -5383,6 +5494,12 @@ bool RenderingDeviceDriverVulkan::pipeline_cache_create(const Vector<uint8_t> &p
  		}
  	}
  
@@ -1032,7 +1063,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  	// Create.
  	{
  		VkPipelineCacheCreateInfo cache_info = {};
-@@ -5400,7 +5504,49 @@ bool RenderingDeviceDriverVulkan::pipeline_cache_create(const Vector<uint8_t> &p
+@@ -5400,7 +5517,49 @@ bool RenderingDeviceDriverVulkan::pipeline_cache_create(const Vector<uint8_t> &p
  	return true;
  }
  
@@ -1082,7 +1113,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  	DEV_ASSERT(pipelines_cache.vk_cache);
  
  	vkDestroyPipelineCache(vk_device, pipelines_cache.vk_cache, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_PIPELINE_CACHE));
-@@ -5411,6 +5557,15 @@ void RenderingDeviceDriverVulkan::pipeline_cache_free() {
+@@ -5411,6 +5570,15 @@ void RenderingDeviceDriverVulkan::pipeline_cache_free() {
  }
  
  size_t RenderingDeviceDriverVulkan::pipeline_cache_query_size() {
@@ -1098,7 +1129,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  	DEV_ASSERT(pipelines_cache.vk_cache);
  
  	// FIXME:
-@@ -5423,6 +5578,31 @@ size_t RenderingDeviceDriverVulkan::pipeline_cache_query_size() {
+@@ -5423,6 +5591,31 @@ size_t RenderingDeviceDriverVulkan::pipeline_cache_query_size() {
  }
  
  Vector<uint8_t> RenderingDeviceDriverVulkan::pipeline_cache_serialize() {
@@ -1130,7 +1161,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  	DEV_ASSERT(pipelines_cache.vk_cache);
  
  	pipelines_cache.buffer.resize(pipelines_cache.current_size + sizeof(PipelineCacheHeader));
-@@ -6166,6 +6346,11 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(
+@@ -6166,6 +6359,11 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(
  		fsr_create_info->combinerOps[0] = VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR; // We don't use pipeline/primitive FSR so this really doesn't matter.
  		fsr_create_info->combinerOps[1] = VK_FRAGMENT_SHADING_RATE_COMBINER_OP_REPLACE_KHR; // Always use the outcome of attachment FSR if enabled.
  
@@ -1142,7 +1173,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  		graphics_pipeline_nextptr = fsr_create_info;
  	}
  
-@@ -6177,6 +6362,9 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(
+@@ -6177,6 +6375,9 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(
  
  	pipeline_create_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
  	pipeline_create_info.pNext = graphics_pipeline_nextptr;
@@ -1152,7 +1183,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  	pipeline_create_info.stageCount = shader_info->vk_stages_create_info.size();
  
  	ERR_FAIL_COND_V_MSG(pipeline_create_info.stageCount == 0, PipelineID(),
-@@ -6309,8 +6497,9 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(
+@@ -6309,8 +6510,9 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(
  
  	VkPipeline vk_pipeline = VK_NULL_HANDLE;
  
@@ -1163,7 +1194,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  	POWERVR_ROGUE_SHADER_CRASH_WORKAROUND_MUTEX_UNLOCK
  
  	// Don't print error for VK_ERROR_UNKNOWN on Adreno 660.
-@@ -6708,7 +6897,7 @@ RDD::RaytracingPipelineID RenderingDeviceDriverVulkan::raytracing_pipeline_creat
+@@ -6708,7 +6910,7 @@ RDD::RaytracingPipelineID RenderingDeviceDriverVulkan::raytracing_pipeline_creat
  	pipeline_create_info.maxPipelineRayRecursionDepth = p_max_trace_recursion_depth;
  
  	VkPipeline vk_pipeline = VK_NULL_HANDLE;
@@ -1172,7 +1203,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  	ERR_FAIL_COND_V_MSG(err, RaytracingPipelineID(), vformat("Couldn't create Vulkan raytracing pipelines (VkResult error %d).", err));
  
  	return RaytracingPipelineID(vk_pipeline);
-@@ -6828,8 +7017,9 @@ RDD::PipelineID RenderingDeviceDriverVulkan::compute_pipeline_create(ShaderID p_
+@@ -6828,8 +7030,9 @@ RDD::PipelineID RenderingDeviceDriverVulkan::compute_pipeline_create(ShaderID p_
  
  	VkPipeline vk_pipeline = VK_NULL_HANDLE;
  
@@ -1183,7 +1214,7 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  	POWERVR_ROGUE_SHADER_CRASH_WORKAROUND_MUTEX_UNLOCK
  
  	ERR_FAIL_COND_V_MSG(err, PipelineID(), vformat("Couldn't create Vulkan compute pipelines (VkResult error %d).", err));
-@@ -7514,6 +7704,8 @@ bool RenderingDeviceDriverVulkan::has_feature(Features p_feature) {
+@@ -7514,6 +7717,8 @@ bool RenderingDeviceDriverVulkan::has_feature(Features p_feature) {
  #else
  			return context_driver->is_colorspace_supported();
  #endif // defined(WINDOWS_ENABLED)
@@ -1192,11 +1223,15 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
  		case SUPPORTS_GPU_MAPPABLE_BUFFER:
  			return device_local_host_visible_host_coherent_memory_support;
  		default:
-@@ -7600,6 +7792,11 @@ RenderingDeviceDriverVulkan::~RenderingDeviceDriverVulkan() {
+@@ -7600,6 +7805,33 @@ RenderingDeviceDriverVulkan::~RenderingDeviceDriverVulkan() {
  	}
  
  	if (vk_device != VK_NULL_HANDLE) {
++		BcUpscaler::shutdown(vk_device);
 +		BcStreamline::shutdown(vk_device);
++		if (bc_drawing_driver == this) {
++			bc_drawing_driver = nullptr;
++		}
  		vkDestroyDevice(vk_device, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DEVICE));
  	}
  }
@@ -1204,8 +1239,26 @@ index 138adf0e91ed6f06146dfd540b48f5784be5a72b..6b5a25b845d3b59c93747d1b92f98742
 +void *BcStreamline::command_buffer(uint64_t p_id) {
 +	return RenderingDeviceDriverVulkan::command_buffer_native(RDD::CommandBufferID(p_id));
 +}
++
++// For code that uses the queues without the engine. The order is fixed, and nothing else holds two at the same time.
++void BcUpscaler::lock_queues(bool p_lock) {
++	RenderingDeviceDriverVulkan::bc_lock_queues(p_lock);
++}
++
++void RenderingDeviceDriverVulkan::bc_lock_queues(bool p_lock) {
++	ERR_FAIL_NULL(bc_drawing_driver);
++	for (TightLocalVector<Queue> &family : bc_drawing_driver->queue_families) {
++		for (Queue &queue : family) {
++			if (p_lock) {
++				queue.submit_mutex.lock();
++			} else {
++				queue.submit_mutex.unlock();
++			}
++		}
++	}
++}
 diff --git a/drivers/vulkan/rendering_device_driver_vulkan.h b/drivers/vulkan/rendering_device_driver_vulkan.h
-index d123f3123969043494a42a10351348af215c28e4..7e5bee6003ae71b8b8a2eab5ac03b41aa113f628 100644
+index d123f3123969043494a42a10351348af215c28e4..e735f0a3c63fd5a4c62423f410877799ef6b8cf0 100644
 --- a/drivers/vulkan/rendering_device_driver_vulkan.h
 +++ b/drivers/vulkan/rendering_device_driver_vulkan.h
 @@ -30,9 +30,12 @@
@@ -1221,15 +1274,17 @@ index d123f3123969043494a42a10351348af215c28e4..7e5bee6003ae71b8b8a2eab5ac03b41a
  #include "drivers/vulkan/rendering_context_driver_vulkan.h"
  #include "drivers/vulkan/rendering_shader_container_vulkan.h"
  #include "servers/rendering/rendering_device_driver.h"
-@@ -414,6 +417,7 @@ private:
+@@ -414,6 +417,9 @@ private:
  	};
  
  public:
++	static RenderingDeviceDriverVulkan *bc_drawing_driver; // The first one, see bc_upscaler.h.
++	static void bc_lock_queues(bool p_lock);
 +	static VkCommandBuffer command_buffer_native(CommandBufferID p_cmd_buffer) { return ((const CommandBufferInfo *)p_cmd_buffer.id)->vk_command_buffer; }
  	virtual CommandBufferID command_buffer_create(CommandPoolID p_cmd_pool) override final;
  	virtual bool command_buffer_begin(CommandBufferID p_cmd_buffer) override final;
  	virtual bool command_buffer_begin_secondary(CommandBufferID p_cmd_buffer, RenderPassID p_render_pass, uint32_t p_subpass, FramebufferID p_framebuffer) override final;
-@@ -604,6 +608,20 @@ private:
+@@ -604,6 +610,20 @@ private:
  
  	static int caching_instance_count;
  	PipelineCache pipelines_cache;
@@ -1250,7 +1305,7 @@ index d123f3123969043494a42a10351348af215c28e4..7e5bee6003ae71b8b8a2eab5ac03b41a
  	String pipeline_cache_id;
  	HashMap<uint64_t, bool> has_comp_alpha;
  
-@@ -619,6 +637,8 @@ public:
+@@ -619,6 +639,8 @@ public:
  	virtual bool pipeline_cache_create(const Vector<uint8_t> &p_data) override final;
  	virtual void pipeline_cache_free() override final;
  	virtual size_t pipeline_cache_query_size() override final;
@@ -2628,31 +2683,33 @@ index 61a90499058d5839ae3c22cee22fa5d724cb9933..7005681b4adfca817d949ca67770586d
  	} else if (texture_rid.is_valid()) {
  		RS::get_singleton()->free_rid(texture_rid);
 diff --git a/servers/register_server_types.cpp b/servers/register_server_types.cpp
-index ead74e21f0b161677ce29290a8b587fd6749e709..5dda0933f4979c839d778adce1f5ab06025d3b2c 100644
+index ead74e21f0b161677ce29290a8b587fd6749e709..748b06a110beb333845c952f14af62a6cb485437 100644
 --- a/servers/register_server_types.cpp
 +++ b/servers/register_server_types.cpp
-@@ -69,6 +69,8 @@
+@@ -69,6 +69,9 @@
  #include "servers/rendering/renderer_rd/storage_rd/render_scene_data_rd.h"
  #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
  #include "servers/rendering/rendering_device.h"
 +#include "servers/rendering/bc_dlss.h"
 +#include "servers/rendering/bc_shader_status.h"
++#include "servers/rendering/bc_upscaler_script.h"
  #include "servers/rendering/rendering_device_binds.h"
  #endif // RD_ENABLED
  #include "servers/rendering/rendering_server.h"
-@@ -153,6 +155,11 @@ static bool has_server_feature_callback(const String &p_feature) {
+@@ -153,6 +156,12 @@ static bool has_server_feature_callback(const String &p_feature) {
  
  static MovieWriterPNGWAV *writer_pngwav = nullptr;
  
 +#ifdef RD_ENABLED
 +static BouldercatDLSS *bc_dlss = nullptr;
++static BouldercatUpscaler *bc_upscaler = nullptr;
 +static BouldercatShaders *bc_shaders = nullptr;
 +#endif // RD_ENABLED
 +
  void register_server_types() {
  	OS::get_singleton()->benchmark_begin_measure("Servers", "Register Extensions");
  
-@@ -399,6 +406,16 @@ void unregister_server_types() {
+@@ -399,6 +408,20 @@ void unregister_server_types() {
  	OS::get_singleton()->benchmark_begin_measure("Servers", "Unregister Extensions");
  
  	ServersDebugger::deinitialize();
@@ -2660,6 +2717,10 @@ index ead74e21f0b161677ce29290a8b587fd6749e709..5dda0933f4979c839d778adce1f5ab06
 +	if (bc_dlss) {
 +		memdelete(bc_dlss);
 +		bc_dlss = nullptr;
++	}
++	if (bc_upscaler) {
++		memdelete(bc_upscaler);
++		bc_upscaler = nullptr;
 +	}
 +	if (bc_shaders) {
 +		memdelete(bc_shaders);
@@ -2669,14 +2730,17 @@ index ead74e21f0b161677ce29290a8b587fd6749e709..5dda0933f4979c839d778adce1f5ab06
  	memdelete(shader_types);
  	if constexpr (GD_IS_CLASS_ENABLED(MovieWriterPNGWAV)) {
  		memdelete(writer_pngwav);
-@@ -416,6 +433,14 @@ void register_server_singletons() {
+@@ -416,6 +439,17 @@ void register_server_singletons() {
  	Engine::get_singleton()->add_singleton(Engine::Singleton("DisplayServer", DisplayServer::get_singleton(), "DisplayServer"));
  	Engine::get_singleton()->add_singleton(Engine::Singleton("NativeMenu", NativeMenu::get_singleton(), "NativeMenu"));
  	Engine::get_singleton()->add_singleton(Engine::Singleton("RenderingServer", RenderingServer::get_singleton(), "RenderingServer"));
 +#ifdef RD_ENABLED
 +	GDREGISTER_CLASS(BouldercatDLSS);
++	GDREGISTER_CLASS(BouldercatUpscaler);
 +	bc_dlss = memnew(BouldercatDLSS);
 +	Engine::get_singleton()->add_singleton(Engine::Singleton("BouldercatDLSS", bc_dlss, "BouldercatDLSS"));
++	bc_upscaler = memnew(BouldercatUpscaler);
++	Engine::get_singleton()->add_singleton(Engine::Singleton("BouldercatUpscaler", bc_upscaler, "BouldercatUpscaler"));
 +	GDREGISTER_CLASS(BouldercatShaders);
 +	bc_shaders = memnew(BouldercatShaders);
 +	Engine::get_singleton()->add_singleton(Engine::Singleton("BouldercatShaders", bc_shaders, "BouldercatShaders"));
@@ -2685,14 +2749,15 @@ index ead74e21f0b161677ce29290a8b587fd6749e709..5dda0933f4979c839d778adce1f5ab06
  	Engine::get_singleton()->add_singleton(Engine::Singleton("NavigationServer2D", NavigationServer2D::get_singleton(), "NavigationServer2D"));
  #endif // NAVIGATION_2D_DISABLED
 diff --git a/servers/rendering/SCsub b/servers/rendering/SCsub
-index b7d8d266b12a3abf4bf8849c93e70be40c374abf..60d0795c6ba9336289ccb8d54808f6c720ba41e3 100644
+index b7d8d266b12a3abf4bf8849c93e70be40c374abf..a89b40cb16fdd996e10c6bf6297b28d214c40587 100644
 --- a/servers/rendering/SCsub
 +++ b/servers/rendering/SCsub
-@@ -33,6 +33,13 @@ if env["rendering_device"]:
+@@ -33,6 +33,14 @@ if env["rendering_device"]:
      env.add_source_files(env.servers_sources, "rendering_device_driver.cpp")
      env.add_source_files(env.servers_sources, "rendering_device_graph.cpp")
      env.add_source_files(env.servers_sources, "rendering_shader_container.cpp")
 +    env.add_source_files(env.servers_sources, "bc_dlss.cpp")
++    env.add_source_files(env.servers_sources, "bc_upscaler_script.cpp")
 +    env.add_source_files(env.servers_sources, "bc_shader_status.cpp")
 +    env.add_source_files(env.servers_sources, "bc_recording.cpp")
 +    env.add_source_files(env.servers_sources, "bc_pipeline_file.cpp")
@@ -5763,7 +5828,7 @@ index 3afde4eb4e187f1d93f303559dc8b4b0d19c501e..78a59caab73115cfe170b705f7c03aa8
  	};
  
 diff --git a/servers/rendering/renderer_viewport.cpp b/servers/rendering/renderer_viewport.cpp
-index 088edc830d25336447d5c66b6cda73d1e425a0bf..55a454f256cf2e3ac686147c639bca7afec6b9c7 100644
+index 088edc830d25336447d5c66b6cda73d1e425a0bf..94403ba58678187dd0a256101118fa6cff0ea4f1 100644
 --- a/servers/rendering/renderer_viewport.cpp
 +++ b/servers/rendering/renderer_viewport.cpp
 @@ -48,6 +48,12 @@
@@ -5772,7 +5837,7 @@ index 088edc830d25336447d5c66b6cda73d1e425a0bf..55a454f256cf2e3ac686147c639bca7a
  #include "servers/xr/xr_server.h"
 +
 +#ifdef RD_ENABLED
-+#include "drivers/vulkan/bc_streamline.h"
++#include "drivers/vulkan/bc_upscaler.h"
 +#include "servers/rendering/renderer_rd/effects/bc_dlss_inputs.h"
 +#include "servers/rendering/bc_shader_crew.h"
 +#endif
@@ -5797,10 +5862,10 @@ index 088edc830d25336447d5c66b6cda73d1e425a0bf..55a454f256cf2e3ac686147c639bca7a
  			RSE::ViewportScaling3DMode scaling_3d_mode = p_viewport->scaling_3d_mode;
  			bool upscaler_available = p_viewport->fsr_enabled;
 +#ifdef RD_ENABLED
-+			if (_bc_is_main_view(p_viewport) && upscaler_available && BcStreamline::get_mode() != BcStreamline::MODE_OFF) {
-+				// DLSS takes the place of FSR 2 and then also determines the internal resolution.
++			if (_bc_is_main_view(p_viewport) && upscaler_available && BcUpscaler::active(p_viewport->scaling_3d_scale)) {
++				// DLSS, FSR 4 or XeSS takes the place of FSR 2 and then also determines the internal resolution.
 +				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_FSR2;
-+				scaling_3d_scale = BcStreamline::get_scale();
++				scaling_3d_scale = BcUpscaler::get_scale();
 +			}
 +#endif
  			RSE::ViewportScaling3DType scaling_type = RSE::scaling_3d_mode_type(scaling_3d_mode);
@@ -5847,8 +5912,8 @@ index 088edc830d25336447d5c66b6cda73d1e425a0bf..55a454f256cf2e3ac686147c639bca7a
 +		if (bc_dlss) {
 +			bc_dlss->set_main_target(p_viewport->render_target);
 +			static uint64_t configured = 0;
-+			if (configured != BcStreamline::get_choice_counter()) {
-+				configured = BcStreamline::get_choice_counter();
++			if (configured != BcUpscaler::get_choice_counter()) {
++				configured = BcUpscaler::get_choice_counter();
 +				_configure_3d_render_buffers(p_viewport);
 +			}
 +		}

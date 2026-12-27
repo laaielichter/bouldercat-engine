@@ -54,6 +54,7 @@ private:
 	uint64_t color_image = 0; // Same for the image without HUD.
 	int color_nr = 0;
 
+	bool _upscaler(const Ref<RenderSceneBuffersRD> &p_buffers, RID p_depth); // FSR or XeSS, see bc_upscaler.h.
 	void _spinners_space(const Ref<RenderSceneBuffersRD> &p_buffers, const RenderDataRD *p_data);
 	void _spinners_color(const Ref<RenderSceneBuffersRD> &p_buffers, RID p_hudless, RID p_hud_mask);
 
@@ -63,7 +64,7 @@ public:
 	void set_main_target(RID p_render_target) { main_target = p_render_target; }
 	bool is_main_view(const Ref<RenderSceneBuffersRD> &p_buffers) const { return main_target.is_valid() && p_buffers->get_render_target() == main_target; }
 
-	// After drawing the 3D world. Returns true if DLSS made the image, otherwise FSR 2 has to do it.
+	// After drawing the 3D world. Returns true if DLSS, FSR 4 or XeSS made the image, otherwise FSR 2 has to do it.
 	// Will DLSS or Frame Generation use this frame?
 	bool wants(const Ref<RenderSceneBuffersRD> &p_buffers) const;
 	// Does this frame look for blades? If so, the renderer reports each part that moved to inspect_spinner().
