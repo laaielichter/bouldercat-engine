@@ -17,8 +17,16 @@ Repaired after a new agent built a game with only this repository:
 - Errors in shaders and missing files have the right file and line, once.
 - `play` begins with the start screen. A misspelled field in a step is an error. A test that never ends is named.
 
+Added to the engine:
+
+- Objects that are completely hidden behind something else are skipped by the GPU: `docs/engine/hidden-objects.md`.
+- Calls between scripts are faster. The switch is `fast_scripts`.
+- Automatic Frame Generation goes to 3x earlier, so that it fills the screen. The switch is `framegen_fill`.
+- `--gpu-profile` also prints how much was hidden, and how long other threads waited for the render thread.
+
 Repaired in the engine:
 
 - A rare crash when quitting, when the graphics card answered a question about a MultiMesh after it had been cleaned up.
 - A crash when quitting while scripts still run on other threads. The switch is `quit_wait`.
 - A hang of Godot 4.8 when quitting while tasks of low priority are still in line.
+- A native task that yields takes other work again. Our own change had stopped that, so everything could wait forever.

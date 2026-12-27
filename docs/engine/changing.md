@@ -11,7 +11,9 @@
 
 1. `./bouldercat build --prepare-only`, then change files in `.bouldercat/source`.
 2. `./bouldercat build` and try it: `./bouldercat test`, `shot`, `bench --compare`.
-3. `./bouldercat engine-save` writes your changes back to `engine/`. Look at `git diff engine/`.
+3. After a change to `core/` or `modules/gdscript/`, run the tests of Godot itself: `./bouldercat build -- tests=yes`, then
+   start the engine in `.bouldercat/source/bin` with `--headless --test`. They find what no game shows.
+4. `./bouldercat engine-save` writes your changes back to `engine/`. Look at `git diff engine/`.
 
 `build --reset` throws away what you changed in `.bouldercat/source`.
 

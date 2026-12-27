@@ -71,8 +71,21 @@ index b4223bbd522f23ad960725441910065c6db72ecd..9bb4f4de486b79d15d0ecb70681e82ab
  	thread.start(_start_func, ud, s);
  
  	return OK;
+diff --git a/core/object/script_instance.h b/core/object/script_instance.h
+index 7cc2f7972d22e4bbf0e4ed0553eb46ebd74749dd..63951648f830b6138bcab2b37e26f7b9baaa499c 100644
+--- a/core/object/script_instance.h
++++ b/core/object/script_instance.h
+@@ -37,6 +37,8 @@ class ScriptLanguage;
+ 
+ class ScriptInstance {
+ public:
++	bool bc_is_gdscript = false; // Set by GDScriptInstance, so its VM can recognize its own instances without a virtual call.
++
+ 	virtual bool set(const StringName &p_name, const Variant &p_value) = 0;
+ 	virtual bool get(const StringName &p_name, Variant &r_ret) const = 0;
+ 	virtual void get_property_list(List<PropertyInfo> *r_properties) const = 0;
 diff --git a/core/object/worker_thread_pool.cpp b/core/object/worker_thread_pool.cpp
-index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f22a80acb 100644
+index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e107fc5fe6 100644
 --- a/core/object/worker_thread_pool.cpp
 +++ b/core/object/worker_thread_pool.cpp
 @@ -30,10 +30,13 @@
@@ -101,7 +114,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f
  	if (p_task->group) {
  		// Handling a group
  		bool do_post = false;
-@@ -162,6 +168,10 @@ void WorkerThreadPool::_process_task(Task *p_task) {
+@@ -162,9 +168,14 @@ void WorkerThreadPool::_process_task(Task *p_task) {
  		}
  	}
  
@@ -112,7 +125,11 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f
  #ifdef THREADS_ENABLED
  	{
  		curr_thread.current_task = prev_task;
-@@ -178,6 +188,10 @@ void WorkerThreadPool::_process_task(Task *p_task) {
++		curr_thread.has_pump_task = prev_task && prev_task->is_pump_task; // A task in between must not make the thread of a server forget what it is.
+ 		if (low_priority) {
+ 			low_priority_threads_used--;
+ 
+@@ -178,6 +189,10 @@ void WorkerThreadPool::_process_task(Task *p_task) {
  		task_mutex.unlock();
  	}
  
@@ -123,7 +140,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f
  	set_current_thread_safe_for_nodes(safe_for_nodes_backup);
  	MessageQueue::set_thread_singleton_override(call_queue_backup);
  #endif
-@@ -186,6 +200,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
+@@ -186,6 +201,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
  void WorkerThreadPool::_thread_function(void *p_user) {
  	ThreadData *thread_data = (ThreadData *)p_user;
  	Thread::set_name(vformat("WorkerThread %d", thread_data->index));
@@ -131,7 +148,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f
  
  	while (true) {
  		Task *task_to_process = nullptr;
-@@ -257,6 +272,7 @@ void WorkerThreadPool::_post_tasks(Task **p_tasks, uint32_t p_count, bool p_high
+@@ -257,6 +273,7 @@ void WorkerThreadPool::_post_tasks(Task **p_tasks, uint32_t p_count, bool p_high
  		} else {
  			// Too many threads using low priority, must go to queue.
  			low_priority_task_queue.add_last(&p_tasks[i]->task_elem);
@@ -139,7 +156,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f
  			to_promote++;
  		}
  	}
-@@ -332,6 +348,7 @@ bool WorkerThreadPool::_try_promote_low_priority_task() {
+@@ -332,6 +349,7 @@ bool WorkerThreadPool::_try_promote_low_priority_task() {
  	if (low_priority_task_queue.first()) {
  		Task *low_prio_task = low_priority_task_queue.first()->self();
  		low_priority_task_queue.remove(low_priority_task_queue.first());
@@ -147,7 +164,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f
  		task_queue.add_last(&low_prio_task->task_elem);
  		low_priority_threads_used++;
  		return true;
-@@ -340,6 +357,113 @@ bool WorkerThreadPool::_try_promote_low_priority_task() {
+@@ -340,6 +358,113 @@ bool WorkerThreadPool::_try_promote_low_priority_task() {
  	}
  }
  
@@ -261,7 +278,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f
  WorkerThreadPool::TaskID WorkerThreadPool::add_native_task(void (*p_func)(void *), void *p_userdata, bool p_high_priority, const String &p_description) {
  	return _add_task(Callable(), p_func, p_userdata, nullptr, p_high_priority, p_description);
  }
-@@ -358,6 +482,9 @@ WorkerThreadPool::TaskID WorkerThreadPool::_add_task(const Callable &p_callable,
+@@ -358,6 +483,9 @@ WorkerThreadPool::TaskID WorkerThreadPool::_add_task(const Callable &p_callable,
  	task->template_userdata = p_template_userdata;
  	task->is_pump_task = p_pump_task;
  	tasks.insert(id, task);
@@ -271,7 +288,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f
  
  #ifdef THREADS_ENABLED
  	if (p_pump_task) {
-@@ -439,6 +566,7 @@ Error WorkerThreadPool::wait_for_task_completion(TaskID p_task_id) {
+@@ -439,6 +567,7 @@ Error WorkerThreadPool::wait_for_task_completion(TaskID p_task_id) {
  		task->waiting_pool++;
  	} else {
  		task->waiting_user++;
@@ -279,17 +296,19 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f
  	}
  
  	if (caller_pool_thread) {
-@@ -538,7 +666,8 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
+@@ -538,7 +667,10 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
  
  			if (p_caller_pool_thread->pool->task_queue.first()) {
  				task_to_process = task_queue.first()->self();
 -				if ((p_task == ThreadData::YIELDING || p_caller_pool_thread->has_pump_task == true) && task_to_process->is_pump_task) {
-+				// A yielding thread (e.g. the rendering one) only waits for its own queue. It must not get stuck in someone else's long task.
-+				if (p_task == ThreadData::YIELDING || (p_caller_pool_thread->has_pump_task && task_to_process->is_pump_task)) {
++				// The thread of a server (rendering, physics) only waits for its own queue. It must not get stuck in someone else's long
++				// task. Any other task that yields does take work, because it can be the only thread that is left for it.
++				const bool yielding = p_task == ThreadData::YIELDING;
++				if ((yielding && p_caller_pool_thread->has_pump_task) || ((yielding || p_caller_pool_thread->has_pump_task) && task_to_process->is_pump_task)) {
  					task_to_process = nullptr;
  					_notify_threads(p_caller_pool_thread, 1, 0);
  				} else {
-@@ -593,6 +722,14 @@ bool WorkerThreadPool::_handle_runlevel(ThreadData *p_thread_data, MutexLock<Bin
+@@ -593,6 +725,14 @@ bool WorkerThreadPool::_handle_runlevel(ThreadData *p_thread_data, MutexLock<Bin
  					p_thread_data->pre_exited_languages = true;
  					runlevel_data.pre_exit_languages.num_idle_threads++;
  					control_cond_var.notify_all();
@@ -304,7 +323,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f
  				}
  			}
  		} break;
-@@ -686,6 +823,9 @@ WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_ca
+@@ -686,6 +826,9 @@ WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_ca
  			task->callable = p_callable;
  			task->template_userdata = p_template_userdata;
  			tasks_posted[i] = task;
@@ -314,7 +333,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f
  			// No task ID is used.
  		}
  	}
-@@ -737,6 +877,14 @@ void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
+@@ -737,6 +880,14 @@ void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
  		if (this == singleton) {
  			_unlock_unlockable_mutexes();
  		}
@@ -329,7 +348,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f
  		group->done_semaphore.wait();
  		if (this == singleton) {
  			_lock_unlockable_mutexes();
-@@ -812,11 +960,17 @@ void WorkerThreadPool::init(int p_thread_count, float p_low_priority_task_ratio)
+@@ -812,11 +963,17 @@ void WorkerThreadPool::init(int p_thread_count, float p_low_priority_task_ratio)
  	runlevel = RUNLEVEL_NORMAL;
  
  	if (p_thread_count < 0) {
@@ -485,6 +504,248 @@ index fabf9345bd9beb6cb5da8e417cdaa37d17fc5688..95eb43fb58e2eec1e6ae079997ae3b46
  		// Override the low processor usage mode sleep delay if the target FPS is lower.
  		dynamic_delay = MAX(dynamic_delay, (uint64_t)(1000000 / max_fps));
  	}
+diff --git a/core/templates/command_queue_mt.h b/core/templates/command_queue_mt.h
+index 41358556877babf0295d3719956d5340c2e0c7f2..caf51906d58ce2f408825f63325e29b5611bdaf0 100644
+--- a/core/templates/command_queue_mt.h
++++ b/core/templates/command_queue_mt.h
+@@ -33,6 +33,7 @@
+ #include "core/object/worker_thread_pool.h"
+ #include "core/os/condition_variable.h"
+ #include "core/os/mutex.h"
++#include "core/os/os.h"
+ #include "core/templates/local_vector.h"
+ #include "core/templates/tuple.h"
+ #include "core/typedefs.h"
+@@ -114,6 +115,17 @@ class CommandQueueMT {
+ 	uint32_t sync_head = 0;
+ 	uint32_t sync_tail = 0;
+ 	uint32_t sync_awaiters = 0;
++
++public:
++	// How often another thread had to wait for this queue, and for how long. Calls to sync() are counted apart: there is one in every frame.
++	struct Waits {
++		uint32_t count = 0;
++		uint64_t usec = 0;
++	};
++
++private:
++	Waits waits;
++	Waits waits_sync;
+ 	WorkerThreadPool::TaskID pump_task_id = WorkerThreadPool::INVALID_TASK_ID;
+ 	uint64_t flush_read_ptr = 0;
+ 	std::atomic<bool> pending{ false };
+@@ -142,7 +154,11 @@ class CommandQueueMT {
+ 
+ 		if constexpr (NeedsSync) {
+ 			sync_tail++;
++			const uint64_t from = OS::get_singleton()->get_ticks_usec();
+ 			_wait_for_sync(p_lock);
++			Waits &w = std::is_same_v<T, Command<CommandQueueMT, void (CommandQueueMT::*)(), true>> ? waits_sync : waits;
++			w.count++;
++			w.usec += OS::get_singleton()->get_ticks_usec() - from;
+ 		}
+ 	}
+ 
+@@ -278,6 +294,15 @@ public:
+ 		_flush();
+ 	}
+ 
++	// What was counted since the last time this was asked.
++	void take_waits(Waits &r_waits, Waits &r_waits_sync) {
++		MutexLock lock(mutex);
++		r_waits = waits;
++		r_waits_sync = waits_sync;
++		waits = Waits();
++		waits_sync = Waits();
++	}
++
+ 	void set_pump_task_id(WorkerThreadPool::TaskID p_task_id) {
+ 		MutexLock lock(mutex);
+ 		pump_task_id = p_task_id;
+diff --git a/core/variant/dictionary.cpp b/core/variant/dictionary.cpp
+index 7ed114d873574491f5603051d7767e7f8c8e5e0f..07533f218c5c9ca2af258eb417a68d294a42d0b7 100644
+--- a/core/variant/dictionary.cpp
++++ b/core/variant/dictionary.cpp
+@@ -146,6 +146,17 @@ const Variant *Dictionary::getptr(const Variant &p_key) const {
+ 	return _p->variant_map.getptr(*key);
+ }
+ 
++// Same as getptr(Variant(p_name)), for `dictionary.name` in scripts.
++const Variant *Dictionary::bc_getptr_name(const StringName &p_name) const {
++	if (unlikely(_p->typed_key.variant_type != Variant::NIL)) {
++		return getptr(p_name);
++	}
++	alignas(Variant) uint8_t memory[sizeof(Variant)];
++	Variant *key = reinterpret_cast<Variant *>(memory);
++	VariantInternal::bc_borrow_name(key, &p_name);
++	return _p->variant_map.getptr(*key);
++}
++
+ // WARNING: This method does not validate the value type.
+ Variant *Dictionary::getptr(const Variant &p_key) {
+ 	Variant tmpk;
+diff --git a/core/variant/dictionary.h b/core/variant/dictionary.h
+index 20b0a82981a0821c26e7e218e57c50bc81c249ed..0db017dbd76f28fbbee38b8d6f1dcd890feb11cf 100644
+--- a/core/variant/dictionary.h
++++ b/core/variant/dictionary.h
+@@ -71,6 +71,7 @@ public:
+ 	const Variant &operator[](const Variant &p_key) const;
+ 
+ 	const Variant *getptr(const Variant &p_key) const;
++	const Variant *bc_getptr_name(const StringName &p_name) const;
+ 	Variant *getptr(const Variant &p_key);
+ 
+ 	Variant get_valid(const Variant &p_key) const;
+diff --git a/core/variant/variant.cpp b/core/variant/variant.cpp
+index 89cc7e3d44923d6771746eeaf197232cbaf9c9f9..103289f8fc7794ddcd2315fd142911ed36f58362 100644
+--- a/core/variant/variant.cpp
++++ b/core/variant/variant.cpp
+@@ -2688,6 +2688,12 @@ void Variant::operator=(const Variant &p_variant) {
+ 		return;
+ 	}
+ 
++	if (!needs_deinit[type] && !needs_deinit[p_variant.type]) { // Numbers, vectors, colors: everything is inside the Variant.
++		type = p_variant.type;
++		_data = p_variant._data;
++		return;
++	}
++
+ 	if (unlikely(type != p_variant.type)) {
+ 		reference(p_variant);
+ 		return;
+@@ -3431,8 +3437,17 @@ bool Variant::identity_compare(const Variant &p_variant) const {
+ }
+ 
+ bool StringLikeVariantComparator::compare(const Variant &p_lhs, const Variant &p_rhs) {
+-	if (p_lhs.hash_compare(p_rhs)) {
+-		return true;
++	if (p_lhs.get_type() == p_rhs.get_type()) { // hash_compare() is false for different types.
++		switch (p_lhs.get_type()) { // The usual keys of a dictionary, without the detour.
++			case Variant::INT:
++				return *VariantInternal::get_int(&p_lhs) == *VariantInternal::get_int(&p_rhs);
++			case Variant::STRING:
++				return *VariantInternal::get_string(&p_lhs) == *VariantInternal::get_string(&p_rhs);
++			case Variant::STRING_NAME:
++				return *VariantInternal::get_string_name(&p_lhs) == *VariantInternal::get_string_name(&p_rhs);
++			default:
++				return p_lhs.hash_compare(p_rhs);
++		}
+ 	}
+ 	if (p_lhs.get_type() == Variant::STRING && p_rhs.get_type() == Variant::STRING_NAME) {
+ 		return *VariantInternal::get_string(&p_lhs) == *VariantInternal::get_string_name(&p_rhs);
+diff --git a/core/variant/variant.h b/core/variant/variant.h
+index 0aadc3b886baa682fb9e2d2af4ce03a530d41d41..245c3653f95b2bcb9148688193350b4a22d8bc0a 100644
+--- a/core/variant/variant.h
++++ b/core/variant/variant.h
+@@ -858,7 +858,7 @@ public:
+ 	static void construct_from_string(const String &p_string, Variant &r_value, ObjectConstruct p_obj_construct = nullptr, void *p_construct_ud = nullptr);
+ 
+ 	void operator=(const Variant &p_variant); // only this is enough for all the other types
+-	void operator=(Variant &&p_variant) {
++	_FORCE_INLINE_ void operator=(Variant &&p_variant) {
+ 		if (unlikely(this == &p_variant)) {
+ 			return;
+ 		}
+@@ -872,7 +872,7 @@ public:
+ 	static void unregister_types();
+ 
+ 	Variant(const Variant &p_variant);
+-	Variant(Variant &&p_variant) {
++	_FORCE_INLINE_ Variant(Variant &&p_variant) {
+ 		type = p_variant.type;
+ 		_data = p_variant._data;
+ 		p_variant.type = NIL;
+diff --git a/core/variant/variant_internal.h b/core/variant/variant_internal.h
+index 65f9e9772cfb80a4499b5bdb18f89ca54581f5c2..2e3b4d15eb2ef7a5ea7c2afbe9e04296b70749fa 100644
+--- a/core/variant/variant_internal.h
++++ b/core/variant/variant_internal.h
+@@ -369,6 +369,73 @@ public:
+ 		obj_data.obj = p_object;
+ 	}
+ 
++	// Copy to memory that isn't a Variant yet. Same as the copy constructor, but numbers and vectors don't need a call.
++	_FORCE_INLINE_ static void bc_construct_copy(Variant *r_variant, const Variant *p_from) {
++		if (likely(!Variant::needs_deinit[p_from->type])) {
++			memnew_placement(r_variant, Variant);
++			r_variant->type = p_from->type;
++			r_variant->_data = p_from->_data;
++		} else {
++			memnew_placement(r_variant, Variant(*p_from));
++		}
++	}
++
++	// Same as `*r_variant = *p_from`.
++	_FORCE_INLINE_ static void bc_assign(Variant *r_variant, const Variant *p_from) {
++		if (likely(!Variant::needs_deinit[p_from->type] && !Variant::needs_deinit[r_variant->type])) {
++			r_variant->type = p_from->type;
++			r_variant->_data = p_from->_data;
++		} else {
++			*r_variant = *p_from;
++		}
++	}
++
++	// Same as `*r_variant = Variant(*p_from)`: `p_from` may disappear as soon as `r_variant` lets go of its old value.
++	_FORCE_INLINE_ static void bc_assign_from_unsafe(Variant *r_variant, const Variant *p_from) {
++		if (likely(!Variant::needs_deinit[p_from->type] && !Variant::needs_deinit[r_variant->type])) {
++			r_variant->type = p_from->type;
++			r_variant->_data = p_from->_data;
++		} else {
++			*r_variant = Variant(*p_from);
++		}
++	}
++
++	// Set a Variant that was just constructed to the type's default. Only for types whose default is all zeros (see bc_starts_as_zeros()).
++	_FORCE_INLINE_ static void bc_set_zeros(Variant *r_variant, Variant::Type p_type) {
++		r_variant->type = p_type;
++	}
++
++	static constexpr bool bc_starts_as_zeros(Variant::Type p_type) {
++		switch (p_type) {
++			case Variant::BOOL:
++			case Variant::INT:
++			case Variant::FLOAT:
++			case Variant::VECTOR2:
++			case Variant::VECTOR2I:
++			case Variant::RECT2:
++			case Variant::RECT2I:
++			case Variant::VECTOR3:
++			case Variant::VECTOR3I:
++			case Variant::VECTOR4:
++			case Variant::VECTOR4I:
++			case Variant::STRING:
++			case Variant::STRING_NAME:
++			case Variant::NODE_PATH:
++			case Variant::RID:
++			case Variant::OBJECT:
++				return true;
++			default:
++				return false;
++		}
++	}
++
++	// A name as key, without counting its uses up and down. Must not be destructed, assigned or kept.
++	_FORCE_INLINE_ static void bc_borrow_name(Variant *r_variant, const StringName *p_name) {
++		memnew_placement(r_variant, Variant);
++		r_variant->type = Variant::STRING_NAME;
++		memcpy((void *)r_variant->_data._mem, (const void *)p_name, sizeof(StringName));
++	}
++
+ 	_FORCE_INLINE_ static void object_reset_data(Variant *r_variant) {
+ 		r_variant->_get_obj() = Variant::ObjData();
+ 	}
+diff --git a/core/variant/variant_setget.cpp b/core/variant/variant_setget.cpp
+index 1aacbe575b294b8355fcb52ddb95c3512e4738a9..e870abcd8bd69eff58dad5d4fdf59d64244421ff 100644
+--- a/core/variant/variant_setget.cpp
++++ b/core/variant/variant_setget.cpp
+@@ -288,7 +288,7 @@ Variant Variant::get_named(const StringName &p_member, bool &r_valid) const {
+ 			}
+ 		} break;
+ 		case Variant::DICTIONARY: {
+-			const Variant *v = VariantInternalAccessor<Dictionary>::get(this).getptr(p_member);
++			const Variant *v = VariantInternalAccessor<Dictionary>::get(this).bc_getptr_name(p_member);
+ 			if (v) {
+ 				r_valid = true;
+ 				return *v;
 diff --git a/drivers/vulkan/rendering_context_driver_vulkan.cpp b/drivers/vulkan/rendering_context_driver_vulkan.cpp
 index f9425f4e095b8bb3585a084289051be3910f987f..37954adfeb6051e9a4c2aa639078bb2e53a781ad 100644
 --- a/drivers/vulkan/rendering_context_driver_vulkan.cpp
@@ -1022,7 +1283,7 @@ index a1352e6d6706d77b0a47481246ceb40249d7d37b..0973a5cfefacfa1a8b123f4d5f3d2a0b
  
  	ScriptServer::finish_languages();
 diff --git a/modules/gdscript/gdscript.cpp b/modules/gdscript/gdscript.cpp
-index 053127a69efd9534cbc255949aaf7e55aa261b33..8e94bfd17ba7ed3923fba1c3f011117c0399312c 100644
+index 053127a69efd9534cbc255949aaf7e55aa261b33..0267a4f46d6c543c40731d38a7e265a42bcd5472 100644
 --- a/modules/gdscript/gdscript.cpp
 +++ b/modules/gdscript/gdscript.cpp
 @@ -30,6 +30,8 @@
@@ -1042,15 +1303,159 @@ index 053127a69efd9534cbc255949aaf7e55aa261b33..8e94bfd17ba7ed3923fba1c3f011117c
  #include "core/templates/rb_set.h"
  
  #ifdef TOOLS_ENABLED
-@@ -2154,6 +2157,7 @@ void GDScriptLanguage::remove_named_global_constant(const StringName &p_name) {
+@@ -57,6 +60,7 @@
+ 
+ #include "core/config/engine.h"
+ #include "core/config/project_settings.h"
++#include "core/config/bc_switch.h"
+ #include "core/core_constants.h"
+ #include "core/io/file_access.h"
+ #include "scene/resources/packed_scene.h"
+@@ -161,6 +165,7 @@ GDScriptInstance *GDScript::_create_instance(const Variant **p_args, int p_argco
+ 	/* STEP 1, CREATE */
+ 
+ 	GDScriptInstance *instance = memnew(GDScriptInstance);
++	instance->bc_is_gdscript = true;
+ 	instance->members.resize(member_indices.size());
+ 	instance->script = Ref<GDScript>(this);
+ 	instance->owner = p_owner;
+@@ -590,6 +595,7 @@ bool GDScript::_update_exports(bool *r_err, bool p_recursive_call, PlaceHolderSc
+ 				}
+ 				valid = false; // to show error in the editor
+ 				base_cache->valid = false;
++				bc_functions_changed();
+ 				base_cache->inheriters_cache.clear(); // to prevent future stackoverflows
+ 				base_cache.unref();
+ 				base.unref();
+@@ -809,6 +815,7 @@ Error GDScript::reload(bool p_keep_state) {
+ #endif
+ 
+ 	valid = false;
++	bc_functions_changed();
+ 	GDScriptParser parser;
+ 	Error err;
+ 	if (!binary_tokens.is_empty()) {
+@@ -932,7 +939,50 @@ const Variant GDScript::get_rpc_config() const {
+ 	return rpc_config;
+ }
+ 
++bool GDScript::bc_fast = true;
++thread_local GDScript::BcFound GDScript::bc_found[GDScript::BC_FOUND_MAX];
++thread_local GDScript::BcFoundMember GDScript::bc_found_member[GDScript::BC_FOUND_MAX];
++SafeNumeric<uint32_t> GDScript::bc_version{ 1 };
++
++const GDScript::MemberInfo *GDScript::_bc_find_member(const StringName &p_name, uint32_t p_version, BcFoundMember &r_found) {
++	HashMap<StringName, MemberInfo>::ConstIterator E = member_indices.find(p_name);
++	if (!E || E->value.getter != StringName() || E->value.setter != StringName()) {
++		return nullptr;
++	}
++	r_found.script = this;
++	r_found.name = p_name.data_unique_pointer();
++	r_found.member = &E->value;
++	r_found.version = p_version;
++	return &E->value;
++}
++
++GDScriptFunction *GDScript::_bc_find_function(const StringName &p_name, uint32_t p_version, BcFound &r_found) {
++	if (unlikely(p_name == CoreStringName(free_) || p_name == SceneStringName(_ready))) {
++		return nullptr; // Not just a call: see Object::callp() and GDScriptInstance::callp().
++	}
++	for (GDScript *sptr = this; sptr; sptr = sptr->base.ptr()) {
++		if (likely(sptr->valid)) {
++			HashMap<StringName, GDScriptFunction *>::Iterator E = sptr->member_functions.find(p_name);
++			if (E) {
++				r_found.script = this;
++				r_found.name = p_name.data_unique_pointer();
++				r_found.function = E->value;
++				r_found.version = p_version; // From before the search: a change halfway makes this one outdated.
++				return E->value;
++			}
++		}
++	}
++	return nullptr;
++}
++
+ Variant GDScript::callp(const StringName &p_method, const Variant **p_args, int p_argcount, Callable::CallError &r_error) {
++	if (likely(bc_fast)) {
++		GDScriptFunction *function = bc_find_function(p_method);
++		if (function && function->is_static()) {
++			return function->call(nullptr, p_args, p_argcount, r_error);
++		}
++	}
++
+ 	GDScript *top = this;
+ 	while (top) {
+ 		if (likely(top->valid)) {
+@@ -1464,12 +1514,14 @@ void GDScript::clear() {
+ 		functions_to_clear.insert(E.value);
+ 	}
+ 	member_functions.clear();
++	bc_functions_changed();
+ 
+ 	for (KeyValue<StringName, MemberInfo> &E : member_indices) {
+ 		E.value.data_type.script_type_ref = Ref<Script>();
+ 	}
+ 
+ 	member_indices.clear();
++	bc_functions_changed();
+ 	static_variables.clear();
+ 	static_variables_indices.clear();
+ 
+@@ -1967,6 +2019,11 @@ Variant GDScriptInstance::callp(const StringName &p_method, const Variant **p_ar
+ 	if (unlikely(p_method == SceneStringName(_ready))) {
+ 		// Call implicit ready first, including for the super classes recursively.
+ 		_call_implicit_ready_recursively(sptr);
++	} else if (likely(GDScript::bc_fast)) {
++		GDScriptFunction *function = sptr->bc_find_function(p_method);
++		if (function) {
++			return function->call(this, p_args, p_argcount, r_error);
++		}
+ 	}
+ 	while (sptr) {
+ 		if (likely(sptr->valid)) {
+@@ -1987,6 +2044,13 @@ void GDScriptInstance::notification(int p_notification, bool p_reversed) {
+ 		return;
+ 	}
+ 
++	// Most scripts don't have a _notification(), and every node gets several notifications per frame.
++	const uint32_t version = GDScript::bc_version.get();
++	if (likely(GDScript::bc_fast) && script->bc_no_notification.get() == version) {
++		return;
++	}
++	bool found = false;
++
+ 	//notification is not virtual, it gets called at ALL levels just like in C.
+ 	Variant value = p_notification;
+ 	const Variant *args[1] = { &value };
+@@ -2007,6 +2071,7 @@ void GDScriptInstance::notification(int p_notification, bool p_reversed) {
+ 		if (likely(sc->valid)) {
+ 			HashMap<StringName, GDScriptFunction *>::Iterator E = sc->member_functions.find(notification_str);
+ 			if (E) {
++				found = true;
+ 				Callable::CallError err;
+ 				E->value->call(this, args, 1, err);
+ 				if (err.error != Callable::CallError::CALL_OK) {
+@@ -2015,6 +2080,9 @@ void GDScriptInstance::notification(int p_notification, bool p_reversed) {
+ 			}
+ 		}
+ 	}
++	if (!found) {
++		script->bc_no_notification.set(version);
++	}
+ }
+ 
+ String GDScriptInstance::to_string(bool *r_valid) {
+@@ -2154,6 +2222,9 @@ void GDScriptLanguage::remove_named_global_constant(const StringName &p_name) {
  }
  
  void GDScriptLanguage::init() {
++	static BcSwitch fast_scripts("fast_scripts", true);
++	GDScript::bc_fast = fast_scripts.enabled();
 +	bc_probe_start();
  	// Populate core constants.
  	int gcc = CoreConstants::get_global_constant_count();
  	for (int i = 0; i < gcc; i++) {
-@@ -2240,6 +2244,7 @@ String GDScriptLanguage::get_extension() const {
+@@ -2240,6 +2311,7 @@ String GDScriptLanguage::get_extension() const {
  }
  
  void GDScriptLanguage::finish() {
@@ -1058,7 +1463,7 @@ index 053127a69efd9534cbc255949aaf7e55aa261b33..8e94bfd17ba7ed3923fba1c3f011117c
  	ERR_FAIL_COND_MSG(finishing, "GDScript bug (please report): GDScriptLanguage double finish.");
  	finishing = true;
  
-@@ -2322,6 +2327,88 @@ void GDScriptLanguage::finish() {
+@@ -2322,6 +2394,88 @@ void GDScriptLanguage::finish() {
  	finishing = false;
  }
  
@@ -1147,7 +1552,7 @@ index 053127a69efd9534cbc255949aaf7e55aa261b33..8e94bfd17ba7ed3923fba1c3f011117c
  void GDScriptLanguage::profiling_start() {
  #ifdef DEBUG_ENABLED
  	MutexLock lock(mutex);
-@@ -2656,6 +2743,7 @@ void GDScriptLanguage::reload_tool_script(const Ref<Script> &p_script) {
+@@ -2656,6 +2810,7 @@ void GDScriptLanguage::reload_tool_script(const Ref<Script> &p_script) {
  }
  
  void GDScriptLanguage::frame() {
@@ -1156,10 +1561,74 @@ index 053127a69efd9534cbc255949aaf7e55aa261b33..8e94bfd17ba7ed3923fba1c3f011117c
  	if (profiling) {
  		MutexLock lock(mutex);
 diff --git a/modules/gdscript/gdscript.h b/modules/gdscript/gdscript.h
-index 330120b23785e9575b156a8de622347a5b412f4f..e09a261ba03f7f426858520e707fbbe3ad590bb5 100644
+index 330120b23785e9575b156a8de622347a5b412f4f..007bb70ad826f1304f35aa16904560e3adeaa789 100644
 --- a/modules/gdscript/gdscript.h
 +++ b/modules/gdscript/gdscript.h
-@@ -490,7 +490,13 @@ public:
+@@ -95,7 +95,7 @@ class GDScript : public Script {
+ 	Vector<Variant> static_variables; // Static variable values.
+ 
+ 	HashMap<StringName, Variant> constants;
+-	HashMap<StringName, GDScriptFunction *> member_functions;
++	HashMap<StringName, GDScriptFunction *> member_functions; // After every change: bc_functions_changed().
+ 	HashMap<StringName, Ref<GDScript>> subclasses;
+ 	HashMap<StringName, MethodInfo> _signals;
+ 	Dictionary rpc_config;
+@@ -106,7 +106,54 @@ public:
+ 		bool use_self;
+ 	};
+ 
++	// Added by Bouldercat Engine. Every call from a script looked up the function by name, in the script and then in the scripts it extends.
++	// Each thread now remembers where it found it. The memory is thrown away as soon as any script changes, see `bc_version`.
++	// The switch is "fast_scripts".
++	static bool bc_fast;
++	static void bc_functions_changed() { bc_version.increment(); }
++
++	// The function that a call on an instance of this script runs. Null: not known here, take the normal way.
++	_FORCE_INLINE_ GDScriptFunction *bc_find_function(const StringName &p_name) {
++		const uint32_t version = bc_version.get();
++		BcFound &found = bc_found[((uintptr_t(this) >> 6) ^ (uintptr_t(p_name.data_unique_pointer()) >> 4)) % BC_FOUND_MAX];
++		if (likely(found.script == this && found.name == p_name.data_unique_pointer() && found.version == version)) {
++			return found.function;
++		}
++		return _bc_find_function(p_name, version, found);
++	}
++
++	// The variable that `instance.name` reads and writes, if that is all that happens (no `get` or `set`). Null: take the normal way.
++	_FORCE_INLINE_ const MemberInfo *bc_find_member(const StringName &p_name) {
++		const uint32_t version = bc_version.get();
++		BcFoundMember &found = bc_found_member[((uintptr_t(this) >> 6) ^ (uintptr_t(p_name.data_unique_pointer()) >> 4)) % BC_FOUND_MAX];
++		if (likely(found.script == this && found.name == p_name.data_unique_pointer() && found.version == version)) {
++			return found.member;
++		}
++		return _bc_find_member(p_name, version, found);
++	}
++
+ private:
++	struct BcFound {
++		const GDScript *script = nullptr;
++		const void *name = nullptr; // Stays valid as long as the function exists: `member_functions` keeps the name.
++		GDScriptFunction *function = nullptr;
++		uint32_t version = 0;
++	};
++	struct BcFoundMember {
++		const GDScript *script = nullptr;
++		const void *name = nullptr;
++		const MemberInfo *member = nullptr;
++		uint32_t version = 0;
++	};
++	static constexpr uint32_t BC_FOUND_MAX = 1024;
++	static thread_local BcFoundMember bc_found_member[BC_FOUND_MAX];
++	static thread_local BcFound bc_found[BC_FOUND_MAX];
++	static SafeNumeric<uint32_t> bc_version;
++	SafeNumeric<uint32_t> bc_no_notification; // The version for which it's known that no script in the chain has a `_notification()`.
++
++	GDScriptFunction *_bc_find_function(const StringName &p_name, uint32_t p_version, BcFound &r_found);
++	const MemberInfo *_bc_find_member(const StringName &p_name, uint32_t p_version, BcFoundMember &r_found);
++
+ 	HashMap<GDScriptFunction *, LambdaInfo> lambda_info;
+ 
+ public:
+@@ -490,7 +537,13 @@ public:
  			return;
  		}
  
@@ -1173,7 +1642,7 @@ index 330120b23785e9575b156a8de622347a5b412f4f..e09a261ba03f7f426858520e707fbbe3
  
  #if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 12
  		GODOT_GCC_WARNING_PUSH_AND_IGNORE("-Wdangling-pointer") // The VM code ensures call_level is not freed while it is in use, so this warning is a false positive for GCC 12+.
-@@ -502,11 +508,6 @@ public:
+@@ -502,11 +555,6 @@ public:
  		GODOT_GCC_WARNING_POP
  #endif
  
@@ -1185,7 +1654,7 @@ index 330120b23785e9575b156a8de622347a5b412f4f..e09a261ba03f7f426858520e707fbbe3
  		_call_stack_size++;
  	}
  
-@@ -635,6 +636,8 @@ public:
+@@ -635,6 +683,8 @@ public:
  	virtual void get_public_constants(List<Pair<String, Variant>> *r_constants) const override;
  	virtual void get_public_annotations(List<MethodInfo> *r_annotations) const override;
  
@@ -1194,8 +1663,132 @@ index 330120b23785e9575b156a8de622347a5b412f4f..e09a261ba03f7f426858520e707fbbe3
  	virtual void profiling_start() override;
  	virtual void profiling_stop() override;
  	virtual void profiling_set_save_native_calls(bool p_enable) override;
+diff --git a/modules/gdscript/gdscript_byte_codegen.cpp b/modules/gdscript/gdscript_byte_codegen.cpp
+index 12891df0f7bdb04df8310bc03c10a12d8e6d8f78..1e28ed69e4a460be27ed2cf557a894fcdcadf0d7 100644
+--- a/modules/gdscript/gdscript_byte_codegen.cpp
++++ b/modules/gdscript/gdscript_byte_codegen.cpp
+@@ -190,6 +190,10 @@ GDScriptFunction *GDScriptByteCodeGenerator::write_end() {
+ 		}
+ 		if (temporaries[i].type != Variant::NIL) {
+ 			function->temporary_slots.push_back(Pair(stack_index, temporaries[i].type));
++			if (VariantInternal::bc_starts_as_zeros(temporaries[i].type)) {
++				SWAP(function->temporary_slots[function->bc_zero_slots], function->temporary_slots[function->temporary_slots.size() - 1]);
++				function->bc_zero_slots++;
++			}
+ 		}
+ 	}
+ 
+diff --git a/modules/gdscript/gdscript_compiler.cpp b/modules/gdscript/gdscript_compiler.cpp
+index 4fd867f903c48e1e9df9214d4c105cf3be0463ae..997927132a7490cf19f1b04fccbd8e20d527b0cd 100644
+--- a/modules/gdscript/gdscript_compiler.cpp
++++ b/modules/gdscript/gdscript_compiler.cpp
+@@ -2538,6 +2538,7 @@ GDScriptFunction *GDScriptCompiler::_parse_function(Error &r_error, GDScript *p_
+ 
+ 	if (!is_implicit_initializer && !is_implicit_ready && !p_for_lambda) {
+ 		p_script->member_functions[func_name] = gd_function;
++		GDScript::bc_functions_changed();
+ 	}
+ 
+ 	memdelete(codegen.generator);
+@@ -2736,6 +2737,7 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
+ 		member_functions.insert(E.key, E.value);
+ 	}
+ 	p_script->member_functions.clear();
++	GDScript::bc_functions_changed();
+ 	for (const KeyValue<StringName, GDScriptFunction *> &E : member_functions) {
+ 		memdelete(E.value);
+ 	}
+@@ -2749,6 +2751,7 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
+ 
+ 	p_script->member_functions.clear();
+ 	p_script->member_indices.clear();
++	GDScript::bc_functions_changed();
+ 	p_script->static_variables_indices.clear();
+ 	p_script->static_variables.clear();
+ 	p_script->_signals.clear();
+@@ -3096,6 +3099,7 @@ Error GDScriptCompiler::_compile_class(GDScript *p_script, const GDScriptParser:
+ #endif // DEBUG_ENABLED
+ 
+ 	p_script->valid = true;
++	GDScript::bc_functions_changed();
+ 	return OK;
+ }
+ 
+diff --git a/modules/gdscript/gdscript_function.cpp b/modules/gdscript/gdscript_function.cpp
+index d3d4875964fcf449270107f3546d650ced0f76bd..747542e458d068d634f701cc925076df7a09f1be 100644
+--- a/modules/gdscript/gdscript_function.cpp
++++ b/modules/gdscript/gdscript_function.cpp
+@@ -203,18 +203,25 @@ void GDScriptFunction::debug_get_stack_member_state(int p_line, List<Pair<String
+ 	}
+ }
+ 
++#ifndef DEBUG_ENABLED
++// The profiler (BOULDERCAT_PROBE, see bc_probe.h) writes down the names of functions. A release build otherwise doesn't keep a list of them.
++static const bool bc_probe_functions = getenv("BOULDERCAT_PROBE") != nullptr;
++#endif
++
+ GDScriptFunction::GDScriptFunction() {
+ 	name = "<anonymous>";
+-#ifdef DEBUG_ENABLED
++#ifndef DEBUG_ENABLED
++	if (bc_probe_functions)
++#endif
+ 	{
+ 		MutexLock lock(GDScriptLanguage::get_singleton()->mutex);
+ 		GDScriptLanguage::get_singleton()->function_list.add(&function_list);
+ 	}
+-#endif
+ }
+ 
+ GDScriptFunction::~GDScriptFunction() {
+ 	get_script()->member_functions.erase(name);
++	GDScript::bc_functions_changed();
+ 
+ 	for (int i = 0; i < lambdas.size(); i++) {
+ 		memdelete(lambdas[i]);
+@@ -226,10 +233,13 @@ GDScriptFunction::~GDScriptFunction() {
+ 
+ 	return_type.script_type_ref = Ref<Script>();
+ 
+-#ifdef DEBUG_ENABLED
+-	MutexLock lock(GDScriptLanguage::get_singleton()->mutex);
+-	GDScriptLanguage::get_singleton()->function_list.remove(&function_list);
++#ifndef DEBUG_ENABLED
++	if (bc_probe_functions)
+ #endif
++	{
++		MutexLock lock(GDScriptLanguage::get_singleton()->mutex);
++		GDScriptLanguage::get_singleton()->function_list.remove(&function_list);
++	}
+ }
+ 
+ /////////////////////
+diff --git a/modules/gdscript/gdscript_function.h b/modules/gdscript/gdscript_function.h
+index 4864112d7af9d33ddd4f391098310814f4c7af91..1bcd9037adc474a6f9ddd7706674f01648974f3f 100644
+--- a/modules/gdscript/gdscript_function.h
++++ b/modules/gdscript/gdscript_function.h
+@@ -67,6 +67,11 @@ public:
+ 	bool is_type_exact(const ContainerType &p_container_type) const;
+ 	bool is_type(const Variant &p_variant, bool p_allow_implicit_conversion = false) const;
+ 
++	// The quick part of is_type(): any type is fine, or it's exactly the right one. False means: ask is_type().
++	_FORCE_INLINE_ bool bc_fits(const Variant &p_variant) const {
++		return kind == VARIANT || (kind == BUILTIN && builtin_type == p_variant.get_type() && container_element_types.is_empty());
++	}
++
+ 	bool can_contain_object() const {
+ 		if (kind == BUILTIN) {
+ 			switch (builtin_type) {
+@@ -364,6 +369,7 @@ private:
+ 	SelfList<GDScriptFunction> function_list{ this };
+ 	mutable Variant nil;
+ 	TightLocalVector<Pair<int, Variant::Type>> temporary_slots;
++	uint32_t bc_zero_slots = 0; // This many at the start of `temporary_slots` only need their type.
+ 	List<StackDebug> stack_debug;
+ 
+ 	Vector<int> code;
 diff --git a/modules/gdscript/gdscript_vm.cpp b/modules/gdscript/gdscript_vm.cpp
-index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0320b431a 100644
+index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b1aeb8cc0 100644
 --- a/modules/gdscript/gdscript_vm.cpp
 +++ b/modules/gdscript/gdscript_vm.cpp
 @@ -34,9 +34,42 @@
@@ -1241,7 +1834,64 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
  #ifdef DEBUG_ENABLED
  
  static bool _profile_count_as_native(const Object *p_base_obj, const StringName &p_methodname) {
-@@ -733,7 +766,10 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -544,7 +577,13 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 		stack = (Variant *)aptr;
+ 
+ 		const int non_vararg_arg_count = MIN(p_argcount, _argument_count);
++		const GDScriptDataType *bc_types = argument_types.ptr();
+ 		for (int i = 0; i < non_vararg_arg_count; i++) {
++			// The usual argument: any type is fine, or exactly the right one.
++			if (likely(bc_types[i].bc_fits(*p_args[i]))) {
++				VariantInternal::bc_construct_copy(&stack[i + FIXED_ADDRESSES_MAX], p_args[i]);
++				continue;
++			}
+ 			if (!argument_types[i].has_type()) {
+ 				memnew_placement(&stack[i + FIXED_ADDRESSES_MAX], Variant(*p_args[i]));
+ 				continue;
+@@ -609,13 +648,24 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 			instruction_args = nullptr;
+ 		}
+ 
+-		for (const Pair<int, Variant::Type> &E : temporary_slots) {
+-			type_init_function_table[E.second](&stack[E.first]);
++		uint32_t bc_slot = 0;
++		if (likely(GDScript::bc_fast)) {
++			for (; bc_slot < bc_zero_slots; bc_slot++) {
++				VariantInternal::bc_set_zeros(&stack[temporary_slots[bc_slot].first], temporary_slots[bc_slot].second);
++			}
++		}
++		for (; bc_slot < temporary_slots.size(); bc_slot++) {
++			type_init_function_table[temporary_slots[bc_slot].second](&stack[temporary_slots[bc_slot].first]);
+ 		}
+ 	}
+ 
+ 	if (p_instance) {
+-		memnew_placement(&stack[ADDR_STACK_SELF], Variant(p_instance->owner));
++		if (likely(GDScript::bc_fast) && !p_instance->owner_id.is_ref_counted()) {
++			memnew_placement(&stack[ADDR_STACK_SELF], Variant);
++			VariantInternal::object_assign_without_ref_unsafe(&stack[ADDR_STACK_SELF], p_instance->owner); // Nothing to count for a node.
++		} else {
++			memnew_placement(&stack[ADDR_STACK_SELF], Variant(p_instance->owner));
++		}
+ 		script = p_instance->script.ptr();
+ 	} else {
+ 		memnew_placement(&stack[ADDR_STACK_SELF], Variant);
+@@ -693,6 +743,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 	} \
+ 	ip += 1; // Offset to skip instruction argcount.
+ 
++// The function is done after this, so a value that lives on its own stack can move out instead of being copied.
++#define BC_RETURN_VALUE(m_v) \
++	if (m_v >= &stack[FIXED_ADDRESSES_MAX] && m_v < &stack[_stack_size]) { \
++		retvalue = std::move(*m_v); \
++	} else { \
++		retvalue = *m_v; \
++	}
++
+ #define GET_INSTRUCTION_ARG(m_v, m_idx) \
+ 	Variant *m_v = instruction_args[m_idx]
+ 
+@@ -733,7 +791,10 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_VARIANT_PTR(b, 1);
  				GET_VARIANT_PTR(dst, 2);
  				// Compute signatures (types of operands) so it can be optimized when matching.
@@ -1253,7 +1903,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
  				uint32_t actual_signature = (a->get_type() << 8) | (b->get_type());
  
  #ifdef DEBUG_ENABLED
-@@ -765,11 +801,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -765,11 +826,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  						op_func(a, b, dst);
  
  						// Check again in case another thread already set it.
@@ -1267,7 +1917,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
  						}
  					}
  					initializer_mutex.unlock();
-@@ -1183,6 +1219,13 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1183,6 +1244,28 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GD_ERR_BREAK(indexname < 0 || indexname >= _global_names_count);
  				const StringName *index = &_global_names_ptr[indexname];
  
@@ -1278,10 +1928,25 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
 +					DISPATCH_OPCODE;
 +				}
 +#endif
++#ifndef DEBUG_ENABLED
++				if (likely(GDScript::bc_fast) && dst->get_type() == Variant::OBJECT) {
++					Object *bc_object = dst->get_validated_object();
++					ScriptInstance *bc_instance = bc_object ? bc_object->get_script_instance() : nullptr;
++					if (bc_instance && bc_instance->bc_is_gdscript) {
++						GDScriptInstance *bc_target = static_cast<GDScriptInstance *>(bc_instance);
++						const GDScript::MemberInfo *bc_member = bc_target->script->bc_find_member(*index);
++						if (bc_member && bc_member->data_type.bc_fits(*value)) {
++							VariantInternal::bc_assign(&bc_target->members[bc_member->index], value);
++							ip += 4;
++							DISPATCH_OPCODE;
++						}
++					}
++				}
++#endif
  				bool valid;
  				dst->set_named(*index, *value, valid);
  
-@@ -1235,6 +1278,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1235,6 +1318,30 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GD_ERR_BREAK(indexname < 0 || indexname >= _global_names_count);
  				const StringName *index = &_global_names_ptr[indexname];
  
@@ -1293,10 +1958,35 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
 +					DISPATCH_OPCODE;
 +				}
 +#endif
++#ifndef DEBUG_ENABLED
++				if (likely(GDScript::bc_fast) && src->get_type() == Variant::OBJECT) {
++					Object *bc_object = src->get_validated_object();
++					ScriptInstance *bc_instance = bc_object ? bc_object->get_script_instance() : nullptr;
++					if (bc_instance && bc_instance->bc_is_gdscript) {
++						GDScriptInstance *bc_target = static_cast<GDScriptInstance *>(bc_instance);
++						const GDScript::MemberInfo *bc_member = bc_target->script->bc_find_member(*index);
++						if (bc_member) {
++							// Not straight into `dst`: that can hold the last reference to this very object.
++							VariantInternal::bc_assign_from_unsafe(dst, &bc_target->members[bc_member->index]);
++							ip += 4;
++							DISPATCH_OPCODE;
++						}
++					}
++				}
++#endif
  				bool valid;
  #ifdef DEBUG_ENABLED
  				//allow better error message in cases where src and dst are the same stack position
-@@ -1910,6 +1961,18 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1374,7 +1481,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 				GET_VARIANT_PTR(dst, 0);
+ 				GET_VARIANT_PTR(src, 1);
+ 
+-				*dst = *src;
++				VariantInternal::bc_assign(dst, src);
+ 
+ 				ip += 3;
+ 			}
+@@ -1910,6 +2017,39 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_INSTRUCTION_ARG(base, argc);
  				Variant **argptrs = instruction_args;
  
@@ -1310,12 +2000,46 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
 +					ip += 3;
 +					DISPATCH_OPCODE;
 +				}
++
++				// A function in a script: straight there, not past Variant, Object and GDScriptInstance.
++				if (likely(GDScript::bc_fast) && base->get_type() == Variant::OBJECT) {
++					Object *bc_object = *VariantInternal::get_object(base);
++					ScriptInstance *bc_instance = bc_object ? bc_object->get_script_instance() : nullptr;
++					if (bc_instance && bc_instance->bc_is_gdscript) {
++						GDScriptInstance *bc_target = static_cast<GDScriptInstance *>(bc_instance);
++						GDScriptFunction *bc_function = bc_target->script->bc_find_function(*methodname);
++						if (bc_function) {
++							Callable::CallError bc_err;
++							if (call_ret) {
++								GET_INSTRUCTION_ARG(bc_ret, argc + 1);
++								*bc_ret = bc_function->call(bc_target, (const Variant **)argptrs, argc, bc_err);
++							} else {
++								bc_function->call(bc_target, (const Variant **)argptrs, argc, bc_err);
++							}
++							ip += 3;
++							DISPATCH_OPCODE;
++						}
++					}
++				}
 +#endif
 +
  #ifdef DEBUG_ENABLED
  				uint64_t call_time = 0;
  
-@@ -2037,6 +2100,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1925,7 +2065,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 				if (call_ret) {
+ 					GET_INSTRUCTION_ARG(ret, argc + 1);
+ 					base->callp(*methodname, (const Variant **)argptrs, argc, temp_ret, err);
+-					*ret = temp_ret;
++					if (likely(err.error == Callable::CallError::CALL_OK)) {
++						*ret = std::move(temp_ret);
++					} else {
++						*ret = temp_ret; // The error message below still needs it.
++					}
+ #ifdef DEBUG_ENABLED
+ 					if (ret->get_type() == Variant::NIL) {
+ 						if (base_type == Variant::OBJECT) {
+@@ -2037,6 +2181,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_INSTRUCTION_ARG(base, argc);
  
  #ifdef DEBUG_ENABLED
@@ -1323,7 +2047,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
  				bool freed = false;
  				Object *base_obj = base->get_validated_object_with_check(freed);
  				if (freed) {
-@@ -2048,6 +2112,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2048,6 +2193,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				}
  #else
  				Object *base_obj = base->operator Object *();
@@ -1336,7 +2060,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
  #endif
  				Variant **argptrs = instruction_args;
  
-@@ -2062,10 +2132,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2062,10 +2213,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				Callable::CallError err;
  				if (call_ret) {
  					GET_INSTRUCTION_ARG(ret, argc + 1);
@@ -1353,7 +2077,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
  				}
  
  #ifdef DEBUG_ENABLED
-@@ -2282,6 +2356,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2282,6 +2437,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_INSTRUCTION_ARG(base, argc);
  
  #ifdef DEBUG_ENABLED
@@ -1361,7 +2085,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
  				bool freed = false;
  				Object *base_obj = base->get_validated_object_with_check(freed);
  				if (freed) {
-@@ -2293,6 +2368,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2293,6 +2449,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				}
  #else
  				Object *base_obj = *VariantInternal::get_object(base);
@@ -1374,7 +2098,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
  #endif
  
  				Variant **argptrs = instruction_args;
-@@ -2305,7 +2386,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2305,7 +2467,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  #endif
  
  				GET_INSTRUCTION_ARG(ret, argc + 1);
@@ -1385,7 +2109,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
  
  #ifdef DEBUG_ENABLED
  				if (GDScriptLanguage::get_singleton()->profiling && GDScriptLanguage::get_singleton()->profile_native_calls) {
-@@ -2335,6 +2418,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2335,6 +2499,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				GET_INSTRUCTION_ARG(base, argc);
  #ifdef DEBUG_ENABLED
@@ -1393,7 +2117,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
  				bool freed = false;
  				Object *base_obj = base->get_validated_object_with_check(freed);
  				if (freed) {
-@@ -2346,6 +2430,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2346,6 +2511,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				}
  #else
  				Object *base_obj = *VariantInternal::get_object(base);
@@ -1406,7 +2130,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
  #endif
  				Variant **argptrs = instruction_args;
  #ifdef DEBUG_ENABLED
-@@ -2357,7 +2447,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2357,7 +2528,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				GET_INSTRUCTION_ARG(ret, argc + 1);
  				VariantInternal::initialize(ret, Variant::NIL);
@@ -1417,6 +2141,73 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0db7d8c45eefaa0456bbb542ea13ace0
  
  #ifdef DEBUG_ENABLED
  				if (GDScriptLanguage::get_singleton()->profiling && GDScriptLanguage::get_singleton()->profile_native_calls) {
+@@ -2750,7 +2923,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 
+ 				GET_VARIANT_PTR(test, 0);
+ 
+-				bool result = test->booleanize();
++				bool result = test->get_type() == Variant::BOOL ? *VariantInternal::get_bool(test) : test->booleanize();
+ 
+ 				if (result) {
+ 					int to = _code_ptr[ip + 2];
+@@ -2767,7 +2940,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 
+ 				GET_VARIANT_PTR(test, 0);
+ 
+-				bool result = test->booleanize();
++				bool result = test->get_type() == Variant::BOOL ? *VariantInternal::get_bool(test) : test->booleanize();
+ 
+ 				if (!result) {
+ 					int to = _code_ptr[ip + 2];
+@@ -2803,7 +2976,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 			OPCODE(OPCODE_RETURN) {
+ 				CHECK_SPACE(2);
+ 				GET_VARIANT_PTR(r, 0);
+-				retvalue = *r;
++				BC_RETURN_VALUE(r);
+ #ifdef DEBUG_ENABLED
+ 				exit_ok = true;
+ #endif
+@@ -2833,7 +3006,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 						OPCODE_BREAK;
+ 					}
+ 				} else {
+-					retvalue = *r;
++					BC_RETURN_VALUE(r);
+ 				}
+ #ifdef DEBUG_ENABLED
+ 				exit_ok = true;
+@@ -2956,7 +3129,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ #endif // DEBUG_ENABLED
+ 					OPCODE_BREAK;
+ 				}
+-				retvalue = *r;
++				BC_RETURN_VALUE(r);
+ 
+ #ifdef DEBUG_ENABLED
+ 				exit_ok = true;
+@@ -3021,7 +3194,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 						OPCODE_BREAK;
+ 					}
+ 				}
+-				retvalue = *r;
++				BC_RETURN_VALUE(r);
+ 
+ #ifdef DEBUG_ENABLED
+ 				exit_ok = true;
+@@ -4015,7 +4188,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 
+ 	// We deliberately avoid calling the destructor for `ADDR_STACK_CLASS`, since we initialized it
+ 	// without incrementing any reference count that it might have.
+-	stack[ADDR_STACK_SELF].~Variant();
++	if (stack[ADDR_STACK_SELF].get_type() == Variant::OBJECT && !VariantInternal::get_object_id(&stack[ADDR_STACK_SELF]).is_ref_counted()) {
++		// Nothing to count down for a node.
++	} else {
++		stack[ADDR_STACK_SELF].~Variant();
++	}
+ 	stack[ADDR_STACK_NIL].~Variant();
+ 
+ 	for (int i = FIXED_ADDRESSES_MAX; i < _stack_size; i++) {
 diff --git a/modules/noise/noise_texture_2d.cpp b/modules/noise/noise_texture_2d.cpp
 index 9eadeaf30e1876f766cba8b4a6df4ef9a58a7d14..90a9197850a2be66495b9b8d9285f1a1781f0f12 100644
 --- a/modules/noise/noise_texture_2d.cpp
@@ -1933,8 +2724,21 @@ index 9a0c442d8fc9ec500ade6520c758ec39315eda2f..04fc306b9bf581852e3a56b6df6fae16
  			TransformInterpolator::interpolate_transform_2d(ci->xform_prev, ci->xform_curr, self_xform, f);
  		}
  
+diff --git a/servers/rendering/renderer_geometry_instance.h b/servers/rendering/renderer_geometry_instance.h
+index 7c7991e19f3d68041178bafdf821594d8b195d42..0da30e46cbc5a893f18aa4016fbfe9ce99c9ac72 100644
+--- a/servers/rendering/renderer_geometry_instance.h
++++ b/servers/rendering/renderer_geometry_instance.h
+@@ -50,6 +50,8 @@ public:
+ 	virtual void set_mesh_instance(RID p_mesh_instance) = 0;
+ 	virtual void set_transform(const Transform3D &p_transform, const AABB &p_aabb, const AABB &p_transformed_aabb) = 0;
+ 	virtual void set_pivot_data(float p_sorting_offset, bool p_use_aabb_center) = 0;
++
++	bool own_box = false; // Has a custom AABB, so somebody thought about what the shader does with the vertices. See BcHidden.
+ 	virtual void set_lod_bias(float p_lod_bias) = 0;
+ 	virtual void set_layer_mask(uint32_t p_layer_mask) = 0;
+ 	virtual void set_fade_range(bool p_enable_near, float p_near_begin, float p_near_end, bool p_enable_far, float p_far_begin, float p_far_end) = 0;
 diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601dbacf24676 100644
+index 028f18de6bcf78d14a03805679875e15436cc616..6302831476e17999fa486de15058d6119f2fbcf4 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 +++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 @@ -31,15 +31,20 @@
@@ -2005,10 +2809,18 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  		if (p_pass_mode == PASS_MODE_COLOR && surf->color_pass_inclusion_mask && (p_color_pass_flags & surf->color_pass_inclusion_mask) == 0) {
  			// Some surfaces can be repeated in multiple render lists. We exclude them from being rendered on the color pass based on the
  			// features supported by the pass compared to the exclusion mask.
-@@ -360,6 +386,12 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
+@@ -360,6 +386,20 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
  			continue;
  		}
  
++		const uint32_t seen_draws = p_params->seen_draws != nullptr ? p_params->seen_draws[i] : 0;
++		if (seen_draws == 0 && p_params->seen_only) {
++			if (!draw_order) {
++				position += element_info.repeat - 1;
++			}
++			continue;
++		}
++
 +		const BcInstanceCulling::List &choices = group_choices[shadow_pass ? 1 : 0];
 +		const BcInstanceCulling::Choice *choice = element_info.group_choice != 0 ? &choices.choices[element_info.group_choice - 1] : nullptr;
 +		if (choice != nullptr && choice->pieces == 0) {
@@ -2018,7 +2830,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  		push_constant.base_index = i + p_params->element_offset;
  
  		RID material_uniform_set;
-@@ -406,6 +438,11 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
+@@ -406,6 +446,11 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
  		if constexpr (p_pass_mode == PASS_MODE_DEPTH_MATERIAL || p_pass_mode == PASS_MODE_SDF) {
  			cull_variant = SceneShaderForwardClustered::ShaderData::CULL_VARIANT_DOUBLE_SIDED;
  		} else {
@@ -2030,7 +2842,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  			if constexpr (p_pass_mode == PASS_MODE_SHADOW || p_pass_mode == PASS_MODE_SHADOW_DP) {
  				if (surf->flags & GeometryInstanceSurfaceDataCache::FLAG_USES_DOUBLE_SIDED_SHADOWS) {
  					cull_variant = SceneShaderForwardClustered::ShaderData::CULL_VARIANT_DOUBLE_SIDED;
-@@ -439,6 +476,9 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
+@@ -439,6 +484,9 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
  			pipeline_specialization.use_directional_soft_shadows = p_params->use_directional_soft_shadow;
  			pipeline_specialization.use_lightmap_specular = element_info.uses_lightmap_specular;
  		}
@@ -2040,7 +2852,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  
  		pipeline_key.color_pass_flags = 0;
  
-@@ -493,6 +533,12 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
+@@ -493,6 +541,12 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
  			} break;
  		}
  
@@ -2053,7 +2865,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  		pipeline_key.framebuffer_format_id = framebuffer_format;
  		pipeline_key.wireframe = p_params->force_wireframe;
  		pipeline_key.ubershader = 0;
-@@ -530,13 +576,18 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
+@@ -530,13 +584,18 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
  
  			if (shader != prev_shader || pipeline_hash != prev_pipeline_hash) {
  				RSE::PipelineSource pipeline_source = pipeline_key.ubershader ? RSE::PIPELINE_SOURCE_DRAW : RSE::PIPELINE_SOURCE_SPECIALIZATION;
@@ -2073,10 +2885,13 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  				} else {
  					pipeline_key.ubershader++;
  				}
-@@ -619,12 +670,19 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
+@@ -619,12 +678,22 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
  				RD::get_singleton()->draw_list_draw(draw_list, false, mesh_storage->mesh_surface_get_vertex_count(mesh_surface), instance_count * 6);
  			} else if (indirect) {
  				RD::get_singleton()->draw_list_draw_indirect(draw_list, index_array_rd.is_valid(), mesh_storage->_multimesh_get_command_buffer_rd_rid(surf->owner->data->base), surf->surface_index * sizeof(uint32_t) * mesh_storage->INDIRECT_MULTIMESH_COMMAND_STRIDE, 1, 0);
++			} else if (seen_draws != 0) {
++				const BcHidden::Run &draws = hidden_draws->get_run(seen_draws);
++				RD::get_singleton()->draw_list_draw_indirect(draw_list, true, p_params->seen_buffer, draws.first * BcHidden::STRIDE, draws.count, BcHidden::STRIDE);
 +			} else if (choice != nullptr) {
 +				for (uint32_t j = 0; j < choice->pieces; j++) {
 +					const BcInstanceCulling::Piece &part = choices.pieces[choice->first_piece + j];
@@ -2094,7 +2909,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  	}
  
  	// Make the actual redraw request
-@@ -689,15 +747,97 @@ void RenderForwardClustered::_render_list(RenderingDevice::DrawListID p_draw_lis
+@@ -689,15 +758,97 @@ void RenderForwardClustered::_render_list(RenderingDevice::DrawListID p_draw_lis
  	}
  }
  
@@ -2192,7 +3007,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  uint32_t RenderForwardClustered::_setup_environment(const RenderDataRD *p_render_data, bool p_no_fog, const Size2i &p_screen_size, const Size2 &p_viewport_size, const Color &p_default_bg_color, bool p_opaque_render_buffers, bool p_apply_alpha_multiplier, bool p_pancake_shadows) {
  	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
  
-@@ -814,8 +954,83 @@ void RenderForwardClustered::SceneState::grow_instance_buffer(RenderListType p_r
+@@ -814,8 +965,221 @@ void RenderForwardClustered::SceneState::grow_instance_buffer(RenderListType p_r
  	}
  }
  
@@ -2268,16 +3083,154 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
 +	return BcInstanceCulling::choose(p_view, group, rule, p_surface->material->group_values, r_choices);
 +}
 +
++// Makes a list of everything heavy with a box around it, so that the GPU can leave out what's hidden. See bc_hidden.h.
++void RenderForwardClustered::_prepare_hidden_draws(RenderListType p_render_list, uint32_t p_from) {
++	const bool shadow = p_render_list == RENDER_LIST_SECONDARY;
++	BcHidden *hidden = shadow ? hidden_shadows : hidden_draws;
++	RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
++	const RenderList &rl = render_list[p_render_list];
++	const BcInstanceCulling::List &choices = group_choices[shadow ? 1 : 0];
++	const BcHidden::Pass pass = shadow ? BcHidden::PASS_SHADOW : p_render_list == RENDER_LIST_MOTION ? BcHidden::PASS_MOTION : BcHidden::PASS_OPAQUE;
++	const uint32_t count = rl.elements.size();
++	const Vector3 eye = hidden->from();
++	hidden->begin_pass(pass, count);
++
++	for (uint32_t i = p_from; i < count; i += MAX(1u, uint32_t(rl.element_info[i].repeat))) {
++		GeometryInstanceSurfaceDataCache *surf = rl.elements[i];
++		const GeometryInstanceForwardClustered *inst = surf->owner;
++		const SceneShaderForwardClustered::ShaderData *shader = surf->shader;
++		const RenderElementInfo &info = rl.element_info[i];
++		const bool is_group = inst->base_flags & INSTANCE_DATA_FLAG_MULTIMESH;
++
++		if (is_group && surf->seen_turn == hidden->this_turn()) {
++			hidden->set(pass, i, surf->seen_draws); // The same group is in the opaque list too.
++			continue;
++		}
++
++		constexpr uint32_t OTHER_KINDS = INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT | INSTANCE_DATA_FLAG_MULTIMESH_FORMAT_2D | INSTANCE_DATA_FLAG_PARTICLES;
++		if (surf->primitive != RSE::PRIMITIVE_TRIANGLES || (inst->base_flags & OTHER_KINDS) || inst->mesh_instance.is_valid() || inst->instance_count == 0 || surf->surface == nullptr || surf->surface_shadow == nullptr) {
++			continue;
++		}
++		if ((surf->flags & (GeometryInstanceSurfaceDataCache::FLAG_USES_STENCIL | GeometryInstanceSurfaceDataCache::FLAG_USES_PARTICLE_TRAILS)) || shader->uses_z_clip_scale || shader->uses_point_size) {
++			continue;
++		}
++		const uint32_t indices = mesh_storage->bc_mesh_surface_index_count(surf->surface, info.lod_index);
++		const uint32_t indices_depth = mesh_storage->bc_mesh_surface_index_count(surf->surface_shadow, info.lod_index);
++		if (indices == 0 || indices_depth == 0) {
++			continue;
++		}
++		const uint32_t triangles = indices / 3;
++		const BcInstanceCulling::Rule &rule = shader->group_rule;
++		const uint32_t from = hidden->count();
++
++		// A shader that moves vertices may reach outside the box of the mesh, unless the shader says how far (bc_vertex_margin) or
++		// someone gave the instance a box for that.
++		const float margin = surf->material->group_values.margin;
++		const bool margin_known = rule.kind != BcInstanceCulling::Rule::NONE && rule.bounded && margin >= 0.0f && Math::is_finite(margin);
++		const bool own_box_counts = !shader->uses_position && !shader->writes_modelview_or_projection;
++		const Vector3 around = margin_known ? Vector3(margin, margin, margin) : Vector3();
++
++		if (!is_group) {
++			const uint32_t repeat = MAX(1u, uint32_t(info.repeat));
++			if (!(margin_known || (inst->own_box && own_box_counts)) || triangles < BcHidden::MIN_TRIANGLES || !hidden->fits(repeat)) {
++				continue;
++			}
++			bool all_right = true;
++			const uint32_t shape = hidden->shape(indices, indices_depth);
++			for (uint32_t j = 0; j < repeat; j++) {
++				const GeometryInstanceForwardClustered *one = rl.elements[i + j]->owner;
++				const Vector3 half = one->transformed_aabb.size * 0.5f;
++				all_right = all_right && (margin_known || one->own_box);
++				hidden->add(one->transformed_aabb.position + half - eye, half + around, j, 1, shape, BcHidden::SEPARATE);
++			}
++			if (!all_right) {
++				hidden->back_to(from);
++				continue;
++			}
++			hidden->set(pass, i, hidden->make_run(from));
++			continue;
++		}
++
++		const BcInstanceCulling::Choice *choice = info.group_choice != 0 ? &choices.choices[info.group_choice - 1] : nullptr;
++		if (choice != nullptr && choice->pieces == 0) {
++			continue;
++		}
++		const BcInstanceCulling::Piece whole = { 0, inst->instance_count };
++		const BcInstanceCulling::Piece *parts = choice != nullptr ? &choices.pieces[choice->first_piece] : &whole;
++		const uint32_t part_count = choice != nullptr ? choice->pieces : 1;
++		uint32_t instances = 0;
++		for (uint32_t j = 0; j < part_count; j++) {
++			instances += parts[j].count;
++		}
++		if (uint64_t(instances) * triangles < 1500 || !hidden->fits(MAX(instances, part_count))) {
++			continue;
++		}
++
++		BcInstanceCulling::Group group;
++		BcInstanceCulling::Box box;
++		bool per_instance = triangles >= BcHidden::MIN_TRIANGLES && BcInstanceCulling::enabled(rule);
++		if (per_instance) {
++			group.places = mesh_storage->bc_multimesh_places(inst->data->base);
++			group.bounds = mesh_storage->mesh_surface_get_aabb(surf->surface);
++			per_instance = group.places != nullptr && inst->instance_count <= group.places->count && BcInstanceCulling::instance_box(group, rule, surf->material->group_values, box);
++		}
++		if (per_instance) {
++			const Basis &basis = inst->transform.basis;
++			const bool upright = basis.get_column(1).y > 0.99999f && Math::abs(basis.get_column(0).length_squared() - 1.0f) < 0.0002f && Math::abs(basis.get_column(2).length_squared() - 1.0f) < 0.0002f;
++			const float scale = upright ? 1.0f : MAX(MAX(basis.get_column(0).length(), basis.get_column(1).length()), basis.get_column(2).length()) * 1.001f;
++			if (!upright) {
++				box.sideways = box.up = Vector2(box.sideways, box.up).length();
++			}
++			const float plus = box.plus * MAX(scale, 1.0f); // The margin is in meters, also in a group that is scaled down.
++			const Vector3 origin = inst->transform.origin - eye;
++			const BcInstancePlaces &places = *group.places;
++			const float *x = places.x();
++			const float *y = places.y();
++			const float *z = places.z();
++			const float *size = places.scale();
++			const float *height = places.height();
++			const uint32_t shape = hidden->shape(indices, indices_depth);
++			for (uint32_t j = 0; j < part_count; j++) {
++				const uint32_t end = parts[j].first + parts[j].count;
++				for (uint32_t k = parts[j].first; k < end; k++) {
++					if (size[k] == 0.0f) {
++						continue;
++					}
++					const float side = (box.sideways * size[k]) * scale + plus;
++					hidden->add(origin + basis.xform(Vector3(x[k], y[k] + box.middle * height[k], z[k])), Vector3(side, (box.up * size[k]) * scale + plus, side), k, 1, shape, BcHidden::IN_GROUP);
++				}
++			}
++		} else {
++			// The group as a whole.
++			if (!margin_known && !(inst->own_box && own_box_counts)) {
++				continue;
++			}
++			const uint32_t shape = hidden->shape(indices, indices_depth);
++			const Vector3 half = inst->transformed_aabb.size * 0.5f;
++			for (uint32_t j = 0; j < part_count; j++) {
++				hidden->add(inst->transformed_aabb.position + half - eye, half + around, parts[j].first, parts[j].count, shape, BcHidden::IN_GROUP);
++			}
++		}
++		if (hidden->count() == from) {
++			continue;
++		}
++		surf->seen_turn = hidden->this_turn();
++		surf->seen_draws = hidden->make_run(from);
++		hidden->set(pass, i, surf->seen_draws);
++	}
++}
++
 +void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, int *p_render_info, uint32_t p_offset, int32_t p_max_elements, bool p_update_buffer, bool p_merge_shadows, const BcInstanceCulling::View *p_view) {
  	RenderList *rl = &render_list[p_render_list];
 +	BcInstanceCulling::List &choices = group_choices[p_render_list == RENDER_LIST_SECONDARY ? 1 : 0];
 +	if (p_render_list == RENDER_LIST_OPAQUE || (p_render_list == RENDER_LIST_SECONDARY && p_offset == 0)) {
 +		choices.clear(); // The motion and alpha lists are filled right after the opaque list.
++		group_choice_turn++;
 +	}
  	uint32_t element_total = p_max_elements >= 0 ? uint32_t(p_max_elements) : rl->elements.size();
  
  	rl->element_info.resize(p_offset + element_total);
-@@ -834,9 +1049,28 @@ void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, i
+@@ -834,9 +1198,28 @@ void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, i
  		p_render_info[RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME] += element_total;
  	}
  
@@ -2306,7 +3259,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  		GeometryInstanceSurfaceDataCache *surface = rl->elements[i + p_offset];
  		GeometryInstanceForwardClustered *inst = surface->owner;
  
-@@ -895,7 +1129,16 @@ void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, i
+@@ -895,7 +1278,16 @@ void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, i
  
  		const bool cant_repeat = instance_data.flags & INSTANCE_DATA_FLAG_MULTIMESH || inst->mesh_instance.is_valid();
  
@@ -2324,7 +3277,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  			//this element is the same as the previous one, count repeats to draw it using instancing
  			repeats++;
  		} else {
-@@ -910,10 +1153,26 @@ void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, i
+@@ -910,10 +1302,34 @@ void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, i
  			}
  		}
  
@@ -2345,13 +3298,21 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  		// Manually bit shift and OR the "uses_lightmap_specular" value to avoid redundant memory stores generated by the compiler.
  		element_info.value = uint32_t(surface->sort.sort_key1 & 0xFFF) | (uint32_t(surface->uses_lightmap_specular) << 12);
 +		if (p_view != nullptr && (inst->base_flags & INSTANCE_DATA_FLAG_MULTIMESH)) {
-+			element_info.group_choice = _choose_from_group(surface, *p_view, choices);
++			if (p_render_list == RENDER_LIST_SECONDARY) {
++				element_info.group_choice = _choose_from_group(surface, *p_view, choices);
++			} else {
++				if (surface->choice_turn != group_choice_turn) {
++					surface->choice_turn = group_choice_turn;
++					surface->choice = _choose_from_group(surface, *p_view, choices);
++				}
++				element_info.group_choice = surface->choice;
++			}
 +		}
 +		element_info.fading_shadow = p_render_list == RENDER_LIST_SECONDARY && inst->fading_shadow;
  
  		if (cant_repeat) {
  			prev_surface = nullptr;
-@@ -959,6 +1218,22 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
+@@ -959,6 +1375,22 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
  	RenderList *rl = &render_list[p_render_list];
  	_update_dirty_geometry_instances();
  
@@ -2374,7 +3335,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  	if (!p_append) {
  		rl->clear();
  		if (p_render_list == RENDER_LIST_OPAQUE) {
-@@ -971,6 +1246,15 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
+@@ -971,6 +1403,15 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
  	//fill list
  
  	for (int i = 0; i < (int)p_render_data->instances->size(); i++) {
@@ -2390,7 +3351,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  		GeometryInstanceForwardClustered *inst = static_cast<GeometryInstanceForwardClustered *>((*p_render_data->instances)[i]);
  
  		Vector3 center = inst->transform.origin;
-@@ -997,20 +1281,35 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
+@@ -997,20 +1438,35 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
  		bool uses_gi = false;
  		bool uses_motion = false;
  		float fade_alpha = 1.0;
@@ -2430,7 +3391,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  
  		if (p_render_list == RENDER_LIST_OPAQUE) {
  			// Setup GI
-@@ -1093,6 +1392,9 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
+@@ -1093,6 +1549,9 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
  				bool is_dynamic = transform_changed || has_mesh_instance || uses_particles || is_multimesh_with_motion;
  				if (p_pass_mode == PASS_MODE_COLOR && p_using_motion_pass) {
  					uses_motion = is_dynamic;
@@ -2440,7 +3401,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  				} else if (is_dynamic) {
  					flags |= INSTANCE_DATA_FLAGS_DYNAMIC;
  				}
-@@ -1164,12 +1466,21 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
+@@ -1164,12 +1623,21 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
  					force_alpha = true;
  				}
  
@@ -2463,7 +3424,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  					render_list[RENDER_LIST_ALPHA].add_element(surf);
  					if (uses_gi) {
  						surf->sort.uses_forward_gi = 1;
-@@ -1203,7 +1514,7 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
+@@ -1203,7 +1671,7 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
  					scene_state.used_opaque_stencil = true;
  				}
  			} else if (p_pass_mode == PASS_MODE_SHADOW || p_pass_mode == PASS_MODE_SHADOW_DP) {
@@ -2472,7 +3433,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  					rl->add_element(surf);
  				}
  			} else if (p_pass_mode == PASS_MODE_DEPTH_MATERIAL) {
-@@ -1642,9 +1953,14 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
+@@ -1642,9 +2110,14 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
  
  		if (p_render_data->directional_shadows.size()) {
  			//open the pass for directional shadows
@@ -2490,13 +3451,14 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  		}
  	}
  
-@@ -1664,10 +1980,15 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
+@@ -1664,10 +2137,16 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
  	//prepare shadow rendering
  	if (render_shadows) {
  		_render_shadow_begin();
 +		// Not the frame of the jitter: that starts again after 8 frames, too few to become an even gray.
 +		current_shadow_frame = p_render_data->scene_data->taa_jitter != Vector2() ? float(RSG::rasterizer->get_frame_number() % 1024) : 0.0f;
 +		fading_shadows_switch.refresh();
++		find_hidden_shadows = rb_data.is_valid() && RendererRD::BcShadowTiles::enabled() && hidden_shadows->begin_shadow();
  
  		//render directional shadows
  		for (uint32_t i = 0; i < p_render_data->directional_shadows.size(); i++) {
@@ -2507,7 +3469,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  		}
  		//render positional shadows
  		for (uint32_t i = 0; i < p_render_data->shadows.size(); i++) {
-@@ -2001,9 +2322,13 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -2001,9 +2480,27 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
  	render_list[RENDER_LIST_ALPHA].sort_by_reverse_depth_and_priority();
  
  	int *render_info = p_render_data->render_info ? p_render_data->render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE] : (int *)nullptr;
@@ -2521,20 +3483,75 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
 +	_sort_near_to_far();
 +	_fill_instance_data(RENDER_LIST_MOTION, render_info, 0, -1, true, false, &view);
 +	_fill_instance_data(RENDER_LIST_ALPHA, render_info, 0, -1, true, false, &view);
++
++	bool find_hidden = false;
++	if (!is_reflection_probe && rb_data.is_valid()) {
++		// The same matrix as in RenderSceneDataRD::update_ubo().
++		Projection correction;
++		correction.set_depth_correction(p_render_data->scene_data->flip_y);
++		correction.add_jitter_offset(p_render_data->scene_data->taa_jitter);
++		const bool possible = p_render_data->scene_data->view_count == 1 && rb->get_msaa_3d() == RSE::VIEWPORT_MSAA_DISABLED && get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED && !p_render_data->render_region.has_area();
++		find_hidden = hidden_draws->begin(rb, correction * p_render_data->scene_data->cam_projection, p_render_data->scene_data->cam_transform, possible);
++		if (find_hidden) {
++			_prepare_hidden_draws(RENDER_LIST_OPAQUE);
++			_prepare_hidden_draws(RENDER_LIST_MOTION);
++		}
++	}
  
  	RD::get_singleton()->draw_command_end_label();
  
-@@ -2222,6 +2547,9 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -2222,8 +2719,28 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
  
  		bool finish_depth = using_ssao || using_ssil || using_sdfgi || using_voxelgi || ce_pre_opaque_resolved_depth || ce_post_opaque_resolved_depth;
  		RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, depth_pass_mode, 0, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);
 +		if (!near_to_far_order.is_empty()) {
 +			render_list_params.draw_order = &near_to_far_order;
 +		}
++		const bool two_rounds = find_hidden && hidden_draws->first_round(rb);
++		if (two_rounds) {
++			render_list_params.seen_draws = hidden_draws->get_runs(BcHidden::PASS_OPAQUE);
++			render_list_params.seen_buffer = hidden_draws->get_depth_draws();
++		}
  		_render_list_with_draw_list(&render_list_params, depth_framebuffer, RD::DrawFlags(needs_pre_resolve ? RD::DRAW_DEFAULT_ALL : RD::DRAW_CLEAR_ALL), depth_pass_clear, 0.0f, 0u, p_render_data->render_region);
  
++		if (find_hidden) {
++			RENDER_TIMESTAMP("Find Hidden Objects");
++			hidden_draws->test(rb);
++			if (two_rounds) {
++				// What wasn't visible in the previous frame, but is now.
++				RENDER_TIMESTAMP("Render Depth Pre-Pass, Second Round");
++				render_list_params.seen_buffer = hidden_draws->get_late_depth_draws();
++				render_list_params.seen_only = true;
++				_render_list_with_draw_list(&render_list_params, depth_framebuffer);
++			}
++		}
++
  		RD::get_singleton()->draw_command_end_label();
-@@ -2516,6 +2844,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 
+ 		if (use_msaa) {
+@@ -2313,6 +2830,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 			uint32_t opaque_color_pass_flags = using_motion_pass ? (color_pass_flags & ~uint32_t(COLOR_PASS_FLAG_MOTION_VECTORS)) : color_pass_flags;
+ 			RID opaque_framebuffer = using_motion_pass ? rb_data->get_color_pass_fb(opaque_color_pass_flags) : color_framebuffer;
+ 			RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, PASS_MODE_COLOR, opaque_color_pass_flags, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);
++			if (find_hidden && depth_pre_pass) {
++				render_list_params.seen_draws = hidden_draws->get_runs(BcHidden::PASS_OPAQUE);
++				render_list_params.seen_buffer = hidden_draws->get_color_draws();
++			}
+ 			_render_list_with_draw_list(&render_list_params, opaque_framebuffer, RD::DrawFlags(load_color ? RD::DRAW_DEFAULT_ALL : RD::DRAW_CLEAR_COLOR_ALL) | (depth_pre_pass ? RD::DRAW_DEFAULT_ALL : RD::DRAW_CLEAR_DEPTH), c, 0.0f, 0u, p_render_data->render_region);
+ 		}
+ 
+@@ -2339,6 +2860,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 			rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_MOTION, p_render_data, is_multiview, radiance_texture, samplers, opaque_pass_uniform_buffer_index, true);
+ 
+ 			RenderListParameters render_list_params(render_list[RENDER_LIST_MOTION].elements.ptr(), render_list[RENDER_LIST_MOTION].element_info.ptr(), render_list[RENDER_LIST_MOTION].elements.size(), reverse_cull, PASS_MODE_COLOR, color_pass_flags, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);
++			if (find_hidden && depth_pre_pass) {
++				render_list_params.seen_draws = hidden_draws->get_runs(BcHidden::PASS_MOTION);
++				render_list_params.seen_buffer = hidden_draws->get_color_draws();
++			}
+ 			_render_list_with_draw_list(&render_list_params, color_framebuffer);
+ 
+ 			RD::get_singleton()->draw_command_end_label();
+@@ -2516,6 +3041,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
  		RID alpha_framebuffer = rb_data.is_valid() ? rb_data->get_color_pass_fb(transparent_color_pass_flags) : color_only_framebuffer;
  		RenderListParameters render_list_params(render_list[RENDER_LIST_ALPHA].elements.ptr(), render_list[RENDER_LIST_ALPHA].element_info.ptr(), render_list[RENDER_LIST_ALPHA].elements.size(), reverse_cull, PASS_MODE_COLOR, transparent_color_pass_flags, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);
  		_render_list_with_draw_list(&render_list_params, alpha_framebuffer, RD::DRAW_DEFAULT_ALL, Vector<Color>(), 0.0f, 0u, p_render_data->render_region);
@@ -2545,7 +3562,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  	}
  
  	RD::get_singleton()->draw_command_end_label();
-@@ -2563,7 +2895,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -2563,7 +3092,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
  	}
  
  	if (rb_data.is_valid() && (using_upscaling || using_taa)) {
@@ -2557,7 +3574,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  			rb_data->ensure_fsr2(fsr2_effect);
  
  			RID exposure;
-@@ -2892,6 +3227,9 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
+@@ -2892,6 +3424,9 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
  	} else {
  		//render shadow
  		_render_shadow_append(render_fb, p_instances, light_projection, light_transform, zfar, 0, 0, reverse_cull_face, using_dual_paraboloid, using_dual_paraboloid_flip, use_pancake, p_lod_distance_multiplier, p_screen_mesh_lod_threshold, atlas_rect, flip_y, p_clear_region, p_open_pass, p_close_pass, p_render_info, p_viewport_size, p_main_cam_transform);
@@ -2567,7 +3584,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  	}
  }
  
-@@ -2922,6 +3260,7 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer, const Page
+@@ -2922,6 +3457,7 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer, const Page
  	scene_data.time_step = time_step;
  	scene_data.main_cam_transform = p_main_cam_transform;
  	scene_data.shadow_pass = true;
@@ -2575,7 +3592,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  
  	RenderDataRD render_data;
  	render_data.scene_data = &scene_data;
-@@ -2948,8 +3287,18 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer, const Page
+@@ -2948,8 +3484,24 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer, const Page
  	uint32_t render_list_from = render_list[RENDER_LIST_SECONDARY].elements.size();
  	_fill_render_list(RENDER_LIST_SECONDARY, &render_data, pass_mode, false, false, false, true);
  	uint32_t render_list_size = render_list[RENDER_LIST_SECONDARY].elements.size() - render_list_from;
@@ -2593,10 +3610,16 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
 +		view.add(current_shadow->region, current_shadow->region_planes);
 +	}
 +	_fill_instance_data(RENDER_LIST_SECONDARY, p_render_info ? p_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW] : (int *)nullptr, render_list_from, render_list_size, false, merge_shadows, &view);
++	if (current_shadow != nullptr && find_hidden_shadows) {
++		Projection correction;
++		correction.set_depth_correction(scene_data.flip_y);
++		hidden_shadows->split(correction * p_projection, p_transform, p_rect);
++		_prepare_hidden_draws(RENDER_LIST_SECONDARY, render_list_from);
++	}
  
  	{
  		//regular forward for now
-@@ -3000,12 +3349,35 @@ void RenderForwardClustered::_render_shadow_process() {
+@@ -3000,12 +3552,38 @@ void RenderForwardClustered::_render_shadow_process() {
  void RenderForwardClustered::_render_shadow_end() {
  	RD::get_singleton()->draw_command_begin_label("Shadow Render");
  
@@ -2627,12 +3650,15 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
 +		}
 +		if (!first) {
 +			RD::get_singleton()->draw_command_end_label();
++			if (find_hidden_shadows) {
++				hidden_shadows->count_shadow(shadow_tiles->give(RendererRD::LightStorage::get_singleton()->directional_shadow_get_texture()));
++			}
 +		}
 +	}
  }
  
  void RenderForwardClustered::_render_particle_collider_heightfield(RID p_fb, const Transform3D &p_cam_transform, const Projection &p_cam_projection, const PagedArray<RenderGeometryInstance *> &p_instances) {
-@@ -3579,6 +3951,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
+@@ -3579,6 +4157,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
  		}
  		uniforms.push_back(u);
  	}
@@ -2642,7 +3668,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  	{
  		Vector<RID> textures;
  		textures.resize(scene_state.max_lightmaps * 2);
-@@ -3966,6 +4341,9 @@ RID RenderForwardClustered::_setup_sdfgi_render_pass_uniform_set(RID p_albedo_te
+@@ -3966,6 +4547,9 @@ RID RenderForwardClustered::_setup_sdfgi_render_pass_uniform_set(RID p_albedo_te
  		u.append_id(texture);
  		uniforms.push_back(u);
  	}
@@ -2652,7 +3678,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  
  	{
  		// No Lightmaps
-@@ -4358,7 +4736,11 @@ void RenderForwardClustered::_geometry_instance_add_surface_with_material(Geomet
+@@ -4358,7 +4942,11 @@ void RenderForwardClustered::_geometry_instance_add_surface_with_material(Geomet
  
  	SceneShaderForwardClustered::MaterialData *material_shadow = nullptr;
  	void *surface_shadow = nullptr;
@@ -2665,7 +3691,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  		flags |= GeometryInstanceSurfaceDataCache::FLAG_USES_SHARED_SHADOW_MATERIAL;
  		material_shadow = static_cast<SceneShaderForwardClustered::MaterialData *>(RendererRD::MaterialStorage::get_singleton()->material_get_data(scene_shader.default_material, RendererRD::MaterialStorage::SHADER_TYPE_3D));
  
-@@ -4650,6 +5032,27 @@ void RenderForwardClustered::_geometry_instance_update(RenderGeometryInstance *p
+@@ -4650,6 +5238,27 @@ void RenderForwardClustered::_geometry_instance_update(RenderGeometryInstance *p
  	ginstance->dirty_list_element.remove_from_list();
  }
  
@@ -2693,7 +3719,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  static RD::FramebufferFormatID _get_color_framebuffer_format_for_pipeline(RD::DataFormat p_color_format, bool p_can_be_storage, RD::TextureSamples p_samples, bool p_specular, bool p_velocity, uint32_t p_view_count) {
  	const bool multisampling = p_samples > RD::TEXTURE_SAMPLES_1;
  	RD::AttachmentFormat attachment;
-@@ -4864,6 +5267,12 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
+@@ -4864,6 +5473,12 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
  							continue;
  						}
  
@@ -2706,7 +3732,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  						pipeline_key.color_pass_flags = base_color_pass_flags;
  
  						if (separate_specular) {
-@@ -4874,7 +5283,11 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
+@@ -4874,7 +5489,11 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
  							pipeline_key.color_pass_flags |= SceneShaderForwardClustered::PIPELINE_COLOR_PASS_FLAG_MOTION_VECTORS;
  						}
  
@@ -2719,7 +3745,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  						_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
  					}
  				}
-@@ -5051,7 +5464,10 @@ RenderGeometryInstance *RenderForwardClustered::geometry_instance_create(RID p_b
+@@ -5051,7 +5670,10 @@ RenderGeometryInstance *RenderForwardClustered::geometry_instance_create(RID p_b
  }
  
  void RenderForwardClustered::GeometryInstanceForwardClustered::set_transform(const Transform3D &p_transform, const AABB &p_aabb, const AABB &p_transformed_aabb) {
@@ -2731,7 +3757,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  	if (frame != prev_transform_change_frame) {
  		prev_transform = transform;
  		prev_transform_change_frame = frame;
-@@ -5133,7 +5549,7 @@ void RenderForwardClustered::mesh_generate_pipelines(RID p_mesh, bool p_backgrou
+@@ -5133,7 +5755,7 @@ void RenderForwardClustered::mesh_generate_pipelines(RID p_mesh, bool p_backgrou
  
  		SceneShaderForwardClustered::ShaderData *shader = material->shader_data;
  		SceneShaderForwardClustered::ShaderData *shader_shadow = shader;
@@ -2740,7 +3766,7 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  			SceneShaderForwardClustered::MaterialData *material_shadow = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(scene_shader.default_material, RendererRD::MaterialStorage::SHADER_TYPE_3D));
  			if (material_shadow != nullptr) {
  				shader_shadow = material_shadow->shader_data;
-@@ -5246,6 +5662,22 @@ RenderForwardClustered::RenderForwardClustered() {
+@@ -5246,6 +5868,22 @@ RenderForwardClustered::RenderForwardClustered() {
  		}
  		defines += "\n#define SDFGI_OCT_SIZE " + itos(gi.sdfgi_get_lightprobe_octahedron_size()) + "\n";
  		defines += "\n#define MAX_DIRECTIONAL_LIGHT_DATA_STRUCTS " + itos(MAX_DIRECTIONAL_LIGHTS) + "\n";
@@ -2763,16 +3789,18 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
  
  		bool force_vertex_shading = GLOBAL_GET("rendering/shading/overrides/force_vertex_shading");
  		if (force_vertex_shading) {
-@@ -5388,6 +5820,8 @@ RenderForwardClustered::RenderForwardClustered() {
+@@ -5388,6 +6026,10 @@ RenderForwardClustered::RenderForwardClustered() {
  
  	taa = memnew(RendererRD::TAA);
  	fsr2_effect = memnew(RendererRD::FSR2Effect);
 +	bc_dlss = memnew(RendererRD::BcDlssInputs);
 +	shadow_tiles = memnew(RendererRD::BcShadowTiles);
++	hidden_draws = memnew(BcHidden);
++	hidden_shadows = memnew(BcHidden);
  	ss_effects = memnew(RendererRD::SSEffects);
  #ifdef METAL_MFXTEMPORAL_ENABLED
  	motion_vectors_store = memnew(RendererRD::MotionVectorsStore);
-@@ -5406,6 +5840,16 @@ RenderForwardClustered::~RenderForwardClustered() {
+@@ -5406,6 +6048,22 @@ RenderForwardClustered::~RenderForwardClustered() {
  		taa = nullptr;
  	}
  
@@ -2785,15 +3813,21 @@ index 028f18de6bcf78d14a03805679875e15436cc616..8e340a9dfa1f5726be0dc4ba98c601db
 +		memdelete(shadow_tiles);
 +		shadow_tiles = nullptr;
 +	}
++	if (hidden_draws) {
++		memdelete(hidden_draws);
++		hidden_draws = nullptr;
++		memdelete(hidden_shadows);
++		hidden_shadows = nullptr;
++	}
 +
  	if (fsr2_effect) {
  		memdelete(fsr2_effect);
  		fsr2_effect = nullptr;
 diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
-index aff29be18d2fa48de3f1711fe2fa5149fee6c427..158ed50d610ad650e9568e95958532aa378a827d 100644
+index aff29be18d2fa48de3f1711fe2fa5149fee6c427..33ba5e66ad2e349f6f84ab19bcbd83c6e00ae2ee 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
 +++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
-@@ -34,6 +34,8 @@
+@@ -34,9 +34,12 @@
  #include "servers/rendering/multi_uma_buffer.h"
  #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
  #include "servers/rendering/renderer_rd/effects/fsr2.h"
@@ -2802,7 +3836,11 @@ index aff29be18d2fa48de3f1711fe2fa5149fee6c427..158ed50d610ad650e9568e95958532aa
  #include "servers/rendering/renderer_rd/effects/motion_vectors_store.h"
  #include "servers/rendering/renderer_rd/effects/ss_effects.h"
  #include "servers/rendering/renderer_rd/effects/taa.h"
-@@ -46,6 +48,8 @@
++#include "servers/rendering/renderer_rd/forward_clustered/bc_hidden.h"
+ #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
+ #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
+ #include "servers/rendering/renderer_rd/shaders/forward_clustered/best_fit_normal.glsl.gen.h"
+@@ -46,6 +49,8 @@
  #include "servers/rendering/renderer_rd/effects/metal_fx.h"
  #endif
  
@@ -2811,15 +3849,18 @@ index aff29be18d2fa48de3f1711fe2fa5149fee6c427..158ed50d610ad650e9568e95958532aa
  #define RB_SCOPE_FORWARD_CLUSTERED SNAME("forward_clustered")
  
  #define RB_TEX_SPECULAR SNAME("specular")
-@@ -239,6 +243,7 @@ private:
+@@ -239,6 +244,10 @@ private:
  		bool use_directional_soft_shadow = false;
  		SceneShaderForwardClustered::ShaderSpecialization base_specialization = {};
  		bool use_material_feedback = false;
 +		const LocalVector<uint32_t> *draw_order = nullptr; // First element of each draw call, when not drawn in the order of the list.
++		const uint32_t *seen_draws = nullptr; // Per element a number for BcHidden::get_run(), or 0 to draw it as usual.
++		RID seen_buffer; // The draw calls, with a count of zero for what's hidden behind something else.
++		bool seen_only = false; // Skip the elements that have no number.
  
  		RenderListParameters(GeometryInstanceSurfaceDataCache **p_elements, RenderElementInfo *p_element_info, int p_element_count, bool p_reverse_cull, PassMode p_pass_mode, uint32_t p_color_pass_flags, bool p_no_gi, bool p_use_directional_soft_shadows, RID p_render_pass_uniform_set, bool p_force_wireframe = false, const Vector2 &p_uv_offset = Vector2(), float p_lod_distance_multiplier = 0.0, float p_screen_mesh_lod_threshold = 0.0, uint32_t p_view_count = 1, uint32_t p_element_offset = 0, SceneShaderForwardClustered::ShaderSpecialization p_base_specialization = {}, bool p_use_material_feedback = false) {
  			elements = p_elements;
-@@ -452,6 +457,7 @@ private:
+@@ -452,6 +461,7 @@ private:
  			bool flip_cull;
  
  			uint32_t uniform_buffer_index;
@@ -2827,7 +3868,7 @@ index aff29be18d2fa48de3f1711fe2fa5149fee6c427..158ed50d610ad650e9568e95958532aa
  		};
  
  		LocalVector<ShadowPass> shadow_passes;
-@@ -477,6 +483,11 @@ private:
+@@ -477,6 +487,11 @@ private:
  
  				// This value is not part of the sort key as there are no more available bits.
  				uint32_t uses_lightmap_specular : 1;
@@ -2839,7 +3880,7 @@ index aff29be18d2fa48de3f1711fe2fa5149fee6c427..158ed50d610ad650e9568e95958532aa
  			};
  			uint32_t value;
  		};
-@@ -489,9 +500,32 @@ private:
+@@ -489,9 +504,33 @@ private:
  	template <PassMode p_pass_mode, uint32_t p_color_pass_flags = 0>
  	_FORCE_INLINE_ void _render_list_template(RenderingDevice::DrawListID p_draw_list, RenderingDevice::FramebufferFormatID p_framebuffer_Format, RenderListParameters *p_params, uint32_t p_from_element, uint32_t p_to_element);
  	void _render_list(RenderingDevice::DrawListID p_draw_list, RenderingDevice::FramebufferFormatID p_framebuffer_Format, RenderListParameters *p_params, uint32_t p_from_element, uint32_t p_to_element);
@@ -2866,6 +3907,7 @@ index aff29be18d2fa48de3f1711fe2fa5149fee6c427..158ed50d610ad650e9568e95958532aa
 +	BcInstanceCulling::List group_choices[2];
 +	float current_shadow_frame = 0.0f; // Changes the pattern of a dissolving shadow, 0 without a temporal filter.
 +	BcGlass::Lamps glass_lamps;
++	uint32_t group_choice_turn = 0;
 +	const RenderShadowData *current_shadow = nullptr; // While a part of the sun shadow is being prepared.
 +	uint32_t _choose_from_group(const GeometryInstanceSurfaceDataCache *p_surface, const BcInstanceCulling::View &p_view, BcInstanceCulling::List &r_choices) const;
 +
@@ -2873,7 +3915,7 @@ index aff29be18d2fa48de3f1711fe2fa5149fee6c427..158ed50d610ad650e9568e95958532aa
  	void _fill_render_list(RenderListType p_render_list, const RenderDataRD *p_render_data, PassMode p_pass_mode, bool p_using_sdfgi = false, bool p_using_opaque_gi = false, bool p_using_motion_pass = false, bool p_append = false);
  
  	HashMap<Size2i, RID> sdfgi_framebuffer_size_cache;
-@@ -519,6 +553,7 @@ private:
+@@ -519,6 +558,7 @@ private:
  			FLAG_USES_PARTICLE_TRAILS = 65536,
  			FLAG_USES_MOTION_VECTOR = 131072,
  			FLAG_USES_STENCIL = 262144,
@@ -2881,16 +3923,20 @@ index aff29be18d2fa48de3f1711fe2fa5149fee6c427..158ed50d610ad650e9568e95958532aa
  		};
  
  		union {
-@@ -553,6 +588,8 @@ private:
+@@ -553,6 +593,12 @@ private:
  		uint32_t flags = 0;
  		uint32_t surface_index = 0;
  		bool uses_lightmap_specular = false;
 +		bool coarse_shading = false; // One color for each 2x2 pixels, see bc_glass.h.
++		uint32_t choice_turn = 0; // The choice from a group that was made for the opaque list, is used for the other lists of this view too.
++		uint32_t choice = 0;
++		uint32_t seen_turn = 0; // BcHidden: for this turn the draw calls below are already in the list.
++		uint32_t seen_draws = 0;
 +		bool alpha_motion = false; // Drawn once more after the transparent pass for its motion, see _render_alpha_motion().
  		uint32_t color_pass_inclusion_mask = 0;
  
  		void *surface = nullptr;
-@@ -600,6 +637,9 @@ private:
+@@ -600,6 +646,9 @@ private:
  			TELEPORTED,
  		} transform_status = TransformStatus::MOVED;
  		Transform3D prev_transform;
@@ -2900,7 +3946,7 @@ index aff29be18d2fa48de3f1711fe2fa5149fee6c427..158ed50d610ad650e9568e95958532aa
  		RID voxel_gi_instances[MAX_VOXEL_GI_INSTANCESS_PER_INSTANCE];
  		GeometryInstanceSurfaceDataCache *surface_caches = nullptr;
  		SelfList<GeometryInstanceForwardClustered> dirty_list_element;
-@@ -716,14 +756,66 @@ private:
+@@ -716,14 +765,66 @@ private:
  			}
  		};
  
@@ -2971,12 +4017,16 @@ index aff29be18d2fa48de3f1711fe2fa5149fee6c427..158ed50d610ad650e9568e95958532aa
  		}
  
  		struct SortByDepth {
-@@ -763,6 +855,8 @@ private:
+@@ -763,6 +864,12 @@ private:
  
  	RendererRD::TAA *taa = nullptr;
  	RendererRD::FSR2Effect *fsr2_effect = nullptr;
 +	RendererRD::BcDlssInputs *bc_dlss = nullptr;
 +	RendererRD::BcShadowTiles *shadow_tiles = nullptr;
++	BcHidden *hidden_draws = nullptr;
++	BcHidden *hidden_shadows = nullptr;
++	bool find_hidden_shadows = false;
++	void _prepare_hidden_draws(RenderListType p_render_list, uint32_t p_from = 0);
  	RendererRD::SSEffects *ss_effects = nullptr;
  
  #ifdef METAL_MFXTEMPORAL_ENABLED
@@ -4108,7 +5158,7 @@ index 8577ffb718e485128d8b5c7bfdade07d8ee2a6a0..8942beedfdbc8e9f8926d9e2daebe12b
  	MultiMesh *multimesh = multimesh_owner.get_or_null(p_multimesh);
  	ERR_FAIL_NULL(multimesh);
 diff --git a/servers/rendering/renderer_rd/storage_rd/mesh_storage.h b/servers/rendering/renderer_rd/storage_rd/mesh_storage.h
-index 7d161772cb072200324de0c18d8e9ea935db3ae4..7ffb0a54b0b493bb80bfe192c5f1aae526d0f2df 100644
+index 7d161772cb072200324de0c18d8e9ea935db3ae4..49a0bc4f8dd0ec3734456749166e2104110ee2af 100644
 --- a/servers/rendering/renderer_rd/storage_rd/mesh_storage.h
 +++ b/servers/rendering/renderer_rd/storage_rd/mesh_storage.h
 @@ -38,6 +38,7 @@
@@ -4138,7 +5188,20 @@ index 7d161772cb072200324de0c18d8e9ea935db3ae4..7ffb0a54b0b493bb80bfe192c5f1aae5
  	MultiMesh *multimesh_dirty_list = nullptr;
  
  	_FORCE_INLINE_ void _multimesh_make_local(MultiMesh *multimesh) const;
-@@ -683,7 +691,11 @@ public:
+@@ -468,6 +476,12 @@ public:
+ 		return s->index_count ? s->index_count : s->vertex_count;
+ 	}
+ 
++	// For BcHidden. The number of indices that a draw of this LOD uses, 0 without an index buffer.
++	_FORCE_INLINE_ uint32_t bc_mesh_surface_index_count(void *p_surface, uint32_t p_lod) const {
++		const Mesh::Surface *s = reinterpret_cast<const Mesh::Surface *>(p_surface);
++		return p_lod == 0 ? s->index_count : s->lods[p_lod - 1].index_count;
++	}
++
+ 	_FORCE_INLINE_ AABB mesh_surface_get_aabb(void *p_surface) {
+ 		Mesh::Surface *s = reinterpret_cast<Mesh::Surface *>(p_surface);
+ 		return s->aabb;
+@@ -683,7 +697,11 @@ public:
  	virtual void _multimesh_set_buffer(RID p_multimesh, const Vector<float> &p_buffer) override;
  	virtual RID _multimesh_get_command_buffer_rd_rid(RID p_multimesh) const override;
  	virtual RID _multimesh_get_buffer_rd_rid(RID p_multimesh) const override;
@@ -4258,7 +5321,7 @@ index e02777b511f84a408a0e9113233a5375d8c4e60f..40379e81a1928a2a2c83e88b72c5ca4d
  		float ambient_color_sky_mix;
  		float fog_density;
 diff --git a/servers/rendering/renderer_scene_cull.cpp b/servers/rendering/renderer_scene_cull.cpp
-index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf999340364527d681 100644
+index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbeecb96a1b8 100644
 --- a/servers/rendering/renderer_scene_cull.cpp
 +++ b/servers/rendering/renderer_scene_cull.cpp
 @@ -32,21 +32,26 @@
@@ -4291,7 +5354,26 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  
  /* HALTON SEQUENCE */
  
-@@ -2178,6 +2183,16 @@ void RendererSceneCull::_update_instance_lightmap_captures(Instance *p_instance)
+@@ -765,6 +770,7 @@ void RendererSceneCull::instance_set_base(RID p_instance, RID p_base) {
+ 				geom->geometry_instance->set_transform(instance->transform, instance->aabb, instance->transformed_aabb);
+ 				geom->geometry_instance->set_layer_mask(instance->layer_mask);
+ 				geom->geometry_instance->set_pivot_data(instance->sorting_offset, instance->use_aabb_center);
++				geom->geometry_instance->own_box = instance->custom_aabb != nullptr;
+ 				geom->geometry_instance->set_lod_bias(instance->lod_bias);
+ 				geom->geometry_instance->set_transparency(instance->transparency);
+ 				geom->geometry_instance->set_use_baked_light(instance->baked_light);
+@@ -1146,6 +1152,10 @@ void RendererSceneCull::instance_set_custom_aabb(RID p_instance, AABB p_aabb) {
+ 		}
+ 	}
+ 
++	if (instance->base_type != RSE::INSTANCE_NONE && (((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK)) && instance->base_data) {
++		static_cast<InstanceGeometryData *>(instance->base_data)->geometry_instance->own_box = instance->custom_aabb != nullptr;
++	}
++
+ 	if (instance->scenario) {
+ 		_instance_queue_update(instance, true, false);
+ 	}
+@@ -2178,6 +2188,16 @@ void RendererSceneCull::_update_instance_lightmap_captures(Instance *p_instance)
  void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_index, Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect) {
  	// For later tight culling, the light culler needs to know the details of the directional light.
  	light_culler->prepare_directional_light_begin(p_instance, p_shadow_index);
@@ -4308,7 +5390,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  
  	InstanceLightData *light = static_cast<InstanceLightData *>(p_instance->base_data);
  
-@@ -2227,9 +2242,25 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
+@@ -2227,9 +2247,25 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
  	cull.shadows[p_shadow_index].light_instance = light->instance;
  	cull.shadows[p_shadow_index].caster_mask = RSG::light_storage->light_get_shadow_caster_mask(p_instance->base);
  
@@ -4334,7 +5416,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  		// setup a camera matrix for that range!
  		Projection camera_matrix;
  
-@@ -2241,7 +2272,38 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
+@@ -2241,7 +2277,38 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
  			camera_matrix.set_orthogonal(vp_he.y * 2.0, aspect, distances[(i == 0 || !overlap) ? i : i - 1], distances[i + 1], false);
  		} else {
  			real_t fov = p_cam_projection.get_fov(); //this is actually yfov, because set aspect tries to keep it
@@ -4374,7 +5456,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  		}
  
  		Vector<Plane> receiver_frustum_planes = camera_matrix.get_projection_planes(p_cam_transform);
-@@ -2252,6 +2314,19 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
+@@ -2252,6 +2319,19 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
  		ERR_CONTINUE(!res);
  
  		light_culler->prepare_directional_light_cascade(p_shadow_index, i, receiver_frustum_planes, endpoints);
@@ -4394,7 +5476,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  
  		// obtain the light frustum ranges (given endpoints)
  
-@@ -2392,9 +2467,22 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
+@@ -2392,9 +2472,22 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
  			cull.shadows[p_shadow_index].cascades[i].zfar = z_max - z_min_cam;
  			cull.shadows[p_shadow_index].cascades[i].split = distances[i + 1];
  			cull.shadows[p_shadow_index].cascades[i].shadow_texel_size = radius * 2.0 / texture_size;
@@ -4417,7 +5499,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  		}
  	}
  }
-@@ -2957,6 +3045,9 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
+@@ -2957,6 +3050,9 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
  			if ((LAYER_CHECK && IN_FRUSTUM(cull_data.cull->frustum) && VIS_CHECK && !OCCLUSION_CULLED) || (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_ALL_CULLING)) {
  				uint32_t base_type = idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
  				if (base_type == RSE::INSTANCE_LIGHT) {
@@ -4427,7 +5509,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  					cull_result.lights.push_back(idata.instance);
  					cull_result.light_instances.push_back(RID::from_uint64(idata.instance_data_rid));
  					if (cull_data.shadow_atlas.is_valid() && RSG::light_storage->light_has_shadow(idata.base_rid)) {
-@@ -3259,6 +3350,9 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
+@@ -3259,6 +3355,9 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
  					}
  
  					if (keep) {
@@ -4437,7 +5519,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  						cull_result.geometry_instances.push_back(idata.instance_geometry);
  					}
  				}
-@@ -3266,6 +3360,9 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
+@@ -3266,6 +3365,9 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
  
  			for (uint32_t j = 0; j < cull_data.cull->shadow_count; j++) {
  				for (uint32_t k = 0; k < cull_data.cull->shadows[j].cascade_count; k++) {
@@ -4447,7 +5529,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  					if (!light_culler->cull_directional_light(cull_data.scenario->instance_aabbs[i], j, k)) { // pass the cascade index
  						continue;
  					}
-@@ -3318,6 +3415,37 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
+@@ -3318,6 +3420,37 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
  	}
  }
  
@@ -4485,7 +5567,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  void RendererSceneCull::_scene_particles_set_view_axis(RID p_particles, const Vector3 &p_axis, const Vector3 &p_up_axis) {
  	RSG::particles_storage->particles_set_view_axis(p_particles, p_axis, p_up_axis);
  }
-@@ -3380,6 +3508,9 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+@@ -3380,6 +3513,9 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
  	Vector<Plane> planes = p_camera_data->main_projection.get_projection_planes(p_camera_data->main_transform);
  	cull.frustum = Frustum(planes);
  
@@ -4495,7 +5577,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  	Vector<RID> directional_lights;
  	// directional lights
  	{
-@@ -3411,6 +3542,24 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+@@ -3411,6 +3547,24 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
  
  		RSG::light_storage->set_directional_shadow_count(lights_with_shadow.size());
  
@@ -4520,7 +5602,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  		for (int i = 0; i < lights_with_shadow.size(); i++) {
  			_light_instance_setup_directional_shadow(i, lights_with_shadow[i], p_camera_data->main_transform, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_camera_data->vaspect);
  		}
-@@ -3481,6 +3630,21 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+@@ -3481,6 +3635,21 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
  			_scene_cull(cull_data, scene_cull_result, cull_from, cull_to);
  		}
  
@@ -4542,7 +5624,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  #ifdef DEBUG_CULL_TIME
  		static float time_avg = 0;
  		static uint32_t time_count = 0;
-@@ -3510,11 +3674,16 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+@@ -3510,11 +3679,16 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
  				const Cull::Shadow::Cascade &c = cull.shadows[i].cascades[j];
  				//			print_line("shadow " + itos(i) + " cascade " + itos(j) + " elements: " + itos(c.cull_result.size()));
  				RSG::light_storage->light_instance_set_shadow_transform(cull.shadows[i].light_instance, c.projection, c.transform, c.zfar, c.split, j, c.shadow_texel_size, c.bias_scale, c.range_begin, c.uv_scale);
@@ -4560,7 +5642,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  				render_shadow_data[max_shadows_used].instances.merge_unordered(scene_cull_result.directional_shadows[i].cascade_geometry_instances[j]);
  				max_shadows_used++;
  			}
-@@ -3663,6 +3832,11 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+@@ -3663,6 +3837,11 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
  				if (_light_instance_update_shadow(ins, p_camera_data->main_transform, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_camera_data->vaspect, p_shadow_atlas, scenario, p_screen_mesh_lod_threshold, p_visible_layers)) {
  					light->make_shadow_dirty();
  				}
@@ -4572,7 +5654,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..abaa3304c49d8e21c31e6ebf99934036
  				RENDER_TIMESTAMP("< Render Light3D " + itos(i));
  			} else {
  				if (redraw) {
-@@ -3739,6 +3913,8 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+@@ -3739,6 +3918,8 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
  
  	for (uint32_t i = 0; i < max_shadows_used; i++) {
  		render_shadow_data[i].instances.clear();
@@ -5747,7 +6829,7 @@ index 3c0215f14ea1a0e7b5493311df824c98ab525394..6fd46e73b38a2abbb5b374a0af71f37c
  	void add_draw_list_draw_indexed_indirect(RDD::BufferID p_buffer, uint32_t p_offset, uint32_t p_draw_count, uint32_t p_stride);
  	void add_draw_list_execute_commands(RDD::CommandBufferID p_command_buffer);
 diff --git a/servers/rendering/rendering_server_default.cpp b/servers/rendering/rendering_server_default.cpp
-index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..b1d8984347b12a27c105ae4d3be3a779996f0158 100644
+index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..966b70cca0104534db0e505d6af9cfb3391a0f25 100644
 --- a/servers/rendering/rendering_server_default.cpp
 +++ b/servers/rendering/rendering_server_default.cpp
 @@ -30,8 +30,13 @@
@@ -5764,18 +6846,19 @@ index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..b1d8984347b12a27c105ae4d3be3a779
  #include "core/profiling/profiling.h"
  #include "servers/display/display_server.h"
  #include "servers/rendering/renderer_canvas_cull.h"
-@@ -39,6 +44,10 @@
+@@ -39,6 +44,11 @@
  #include "servers/rendering/rendering_device.h"
  #include "servers/rendering/rendering_server_globals.h"
  
 +#ifdef RD_ENABLED
 +#include "servers/rendering/renderer_rd/forward_clustered/bc_instance_culling.h"
++#include "servers/rendering/renderer_rd/forward_clustered/bc_hidden.h"
 +#endif
 +
  #ifndef XR_DISABLED
  #include "servers/xr/xr_server.h"
  #endif
-@@ -73,11 +82,17 @@ void RenderingServerDefault::request_frame_drawn_callback(const Callable &p_call
+@@ -73,11 +83,17 @@ void RenderingServerDefault::request_frame_drawn_callback(const Callable &p_call
  	frame_drawn_callbacks.push_back(p_callable);
  }
  
@@ -5794,7 +6877,7 @@ index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..b1d8984347b12a27c105ae4d3be3a779
  
  	uint64_t time_usec = OS::get_singleton()->get_ticks_usec();
  
-@@ -107,12 +122,20 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
+@@ -107,12 +123,20 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
  
  	GodotProfileZoneGrouped(_profile_zone, "viewport->draw_viewports");
  	RSG::viewport->draw_viewports(p_swap_buffers);
@@ -5815,7 +6898,7 @@ index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..b1d8984347b12a27c105ae4d3be3a779
  
  #ifndef XR_DISABLED
  	if (xr_server != nullptr) {
-@@ -142,6 +165,7 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
+@@ -142,6 +166,7 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
  
  		uint64_t base_cpu = RSG::utilities->get_captured_timestamp_cpu_time(0);
  		uint64_t base_gpu = RSG::utilities->get_captured_timestamp_gpu_time(0);
@@ -5823,7 +6906,7 @@ index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..b1d8984347b12a27c105ae4d3be3a779
  		for (uint32_t i = 0; i < RSG::utilities->get_captured_timestamps_count(); i++) {
  			uint64_t time_cpu = RSG::utilities->get_captured_timestamp_cpu_time(i);
  			uint64_t time_gpu = RSG::utilities->get_captured_timestamp_gpu_time(i);
-@@ -150,6 +174,10 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
+@@ -150,6 +175,10 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
  
  			if (name.begins_with("vp_")) {
  				RSG::viewport->handle_timestamp(name, time_cpu, time_gpu);
@@ -5834,7 +6917,7 @@ index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..b1d8984347b12a27c105ae4d3be3a779
  			}
  
  			if (RSG::utilities->capturing_timestamps) {
-@@ -164,44 +192,72 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
+@@ -164,44 +193,80 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
  
  	frame_profile_frame = RSG::utilities->get_captured_timestamps_frame();
  
@@ -5915,13 +6998,21 @@ index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..b1d8984347b12a27c105ae4d3be3a779
  			}
 +#ifdef RD_ENABLED
 +			print_line("\t(" + BcInstanceCulling::summary(print_frame_profile_frame_count) + ")");
++			print_line("\t(" + BcHidden::summary() + ")");
 +#endif
++			if (create_thread) {
++				CommandQueueMT::Waits waits;
++				CommandQueueMT::Waits waits_sync;
++				command_queue.take_waits(waits, waits_sync);
++				const double part = 1.0 / double(print_frame_profile_frame_count);
++				print_line(vformat("\t(own render thread: other threads asked it something %.1f times per frame and waited %.3f ms for that, plus %.3f ms for the frame itself)", waits.count * part, waits.usec * part / 1000.0, waits_sync.usec * part / 1000.0));
++			}
 +			print_line("\t(outside the frame: " + rtos(print_gpu_profile_gap_time / double(print_frame_profile_frame_count)) + "ms)");
 +			print_gpu_profile_gap_time = 0.0;
  			print_gpu_profile_task_time.clear();
  			print_frame_profile_ticks_from = OS::get_singleton()->get_ticks_usec();
  			print_frame_profile_frame_count = 0;
-@@ -415,6 +471,7 @@ void RenderingServerDefault::_thread_exit() {
+@@ -415,6 +480,7 @@ void RenderingServerDefault::_thread_exit() {
  }
  
  void RenderingServerDefault::_thread_loop() {
@@ -5929,7 +7020,7 @@ index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..b1d8984347b12a27c105ae4d3be3a779
  	DisplayServer::get_singleton()->gl_window_make_current(DisplayServerEnums::MAIN_WINDOW_ID); // Move GL to this thread.
  
  	while (!exit) {
-@@ -447,22 +504,43 @@ void RenderingServerDefault::draw(bool p_present, double frame_step) {
+@@ -447,22 +513,43 @@ void RenderingServerDefault::draw(bool p_present, double frame_step) {
  	// Needs to be done before changes is reset to 0, to not force the editor to redraw.
  	RS::get_singleton()->emit_signal(SNAME("frame_pre_draw"));
  	changes = 0;

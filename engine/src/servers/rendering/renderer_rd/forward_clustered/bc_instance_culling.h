@@ -109,6 +109,17 @@ public:
 
 	static void refresh();
 
+	// For BcHidden: how large is the box around each instance, in the measures of the group? Generous, like in choose(). For
+	// instance i the middle is at place(i) + (0, middle * height(i), 0), and it reaches sideways * scale(i) + plus and
+	// up * scale(i) + plus. False if it isn't known how far the shader moves vertices.
+	struct Box {
+		float middle = 0.0f;
+		float sideways = 0.0f;
+		float up = 0.0f;
+		float plus = 0.0f;
+	};
+	static bool instance_box(const Group &p_group, const Rule &p_rule, const Range &p_range, Box &r_box);
+
 	// For --gpu-profile.
 	static String summary(uint32_t p_frames);
 

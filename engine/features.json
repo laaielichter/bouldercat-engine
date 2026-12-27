@@ -20,6 +20,24 @@
    "what": "Draws only the instances of a MultiMesh that are on screen, or that cast a shadow on it, when the shader moves no vertices."
   },
   {
+   "name": "hidden",
+   "default": true,
+   "group": "instances",
+   "platform": "vulkan",
+   "startup_only": false,
+   "image": "same",
+   "what": "Skips objects and instances that are completely hidden behind something else. The GPU decides, from the depth of the same frame. See docs/engine/hidden-objects.md."
+  },
+  {
+   "name": "hidden_depth",
+   "default": true,
+   "group": "instances",
+   "platform": "vulkan",
+   "startup_only": false,
+   "image": "same",
+   "what": "Does the same for the depth pass, in two rounds: first what was visible in the previous frame, then the rest. Needs hidden."
+  },
+  {
    "name": "multimesh_copy",
    "default": true,
    "group": "instances",
@@ -272,6 +290,15 @@
    "what": "Turns Frame Generation on only once frames come steadily, so that it doesn't slow down loading."
   },
   {
+   "name": "framegen_fill",
+   "default": true,
+   "group": "nvidia",
+   "platform": "windows, NVIDIA",
+   "startup_only": false,
+   "image": "extra frames",
+   "what": "Automatic Frame Generation goes from 2x to 3x as soon as 2x shows less than 80% of the target. Off: only when 3x stays below the target."
+  },
+  {
    "name": "reflex",
    "default": true,
    "group": "nvidia",
@@ -414,6 +441,15 @@
    "startup_only": true,
    "image": "same",
    "what": "Pausing resets physics interpolation once per branch of the tree instead of once per node."
+  },
+  {
+   "name": "fast_scripts",
+   "default": true,
+   "group": "processor",
+   "platform": "all",
+   "startup_only": true,
+   "image": "same",
+   "what": "GDScript remembers per thread where it found a function or variable of a script, instead of looking it up by name at every call. The shortcut for variables of other objects is only in release templates."
   },
   {
    "name": "quit_wait",

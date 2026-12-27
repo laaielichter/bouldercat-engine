@@ -62,6 +62,8 @@ On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an a
 changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
 
 - Shadows of the sun, large groups of objects, and shaders cost less work, mostly with exactly the same image.
+- What is completely hidden behind something else is skipped by the graphics card.
+- Calls between scripts take a shorter way.
 - Shaders are built beside the game and remembered, against stutter.
 - On Windows with an NVIDIA RTX card: DLSS, DLAA, Frame Generation and Reflex, with
   [files you download yourself](docs/engine/nvidia.md).
@@ -76,8 +78,8 @@ changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
 |---|---|
 | The commands, templates and examples in the documentation | by the tests in this repository, on Linux and Windows with the official Godot 4.8 |
 | Learning | the `balance` example learned in 33 seconds on 4 processor cores, then 20 of 20 new attempts succeeded |
-| Bouldercat Engine on Linux | builds; a test scene with 5,500 instances gives the same picture, bit for bit, with the speed switches on and off, while 14 instead of 80 million triangles are drawn (without a graphics card) |
-| Bouldercat Engine on Windows | builds, and draws the test scene under Wine; DLSS, Frame Generation and Reflex only against a stand-in for NVIDIA's files, not on a real card |
+| Bouldercat Engine on Linux | builds; a test scene with 5,500 instances gives the same picture, bit for bit, with the speed switches on and off, while 14 instead of 80 million triangles are drawn (without a graphics card). A second scene, with much behind walls: the same picture, with about a third of the triangles skipped. The 1,452 tests of Godot itself pass, except one that needs the internet |
+| Bouldercat Engine on Windows | builds, draws the test scenes under Wine, and gives the same results for scripts as Godot; DLSS, Frame Generation and Reflex only against a stand-in for NVIDIA's files, not on a real card |
 | Frame rate on real graphics cards | not published yet |
 | A new agent with only this repository | Claude wrote a small game by hand that passed `check`, `run` and its tests at the first attempt, and trained a network to play it; what it stumbled over is repaired |
 | Other models than Claude, small local models | not tested yet; tell us how it goes |

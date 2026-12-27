@@ -361,3 +361,24 @@ uint32_t BcInstanceCulling::choose(const View &p_view, const Group &p_group, con
 	}
 	return outcome;
 }
+
+bool BcInstanceCulling::instance_box(const Group &p_group, const Rule &p_rule, const Range &p_range, Box &r_box) {
+	if (p_rule.kind == Rule::NONE || !p_rule.bounded || !(p_range.margin >= 0.0f)) {
+		return false;
+	}
+	// The same space as in choose(), but separate for the sides and for up and down.
+	const Vector3 half = p_group.bounds.size * 0.5f;
+	const Vector3 center = p_group.bounds.position + half;
+	r_box.sideways = Vector2(half.x + Math::abs(center.x), half.z + Math::abs(center.z)).length();
+	if (p_group.places->upright) {
+		r_box.middle = center.y;
+		r_box.up = half.y;
+	} else {
+		r_box.middle = 0.0f;
+		r_box.sideways = r_box.up = Vector2(r_box.sideways, half.y + Math::abs(center.y)).length();
+	}
+	r_box.sideways *= 1.001f;
+	r_box.up *= 1.001f;
+	r_box.plus = 0.1f + p_range.margin;
+	return Math::is_finite(r_box.sideways) && Math::is_finite(r_box.up) && Math::is_finite(r_box.plus);
+}

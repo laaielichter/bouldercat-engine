@@ -10,8 +10,10 @@ game depends on what it draws, so measure it (`docs/measuring.md`).
 
 - **Shadows of the sun**: objects that can't cast a shadow on anything visible are left out, soft shadows read less.
 - **MultiMesh**: only instances on screen are drawn, when the shader allows it. See `docs/engine/instance-culling.md`.
+- **Hidden objects**: the GPU skips what is completely behind something else. See `docs/engine/hidden-objects.md`.
 - **Order of drawing**: near before far, solid before leaves.
 - **Shaders**: built on their own threads, and remembered. See `docs/engine/shaders.md`.
+- **Scripts**: calls from one script to another take a shorter way, with the same results.
 - **Repairs**: a hang when all worker threads wait for each other, a hang when quitting with tasks still in line, crashes
   when quitting (also while scripts still run on other threads), soft shadows that disappear close to the camera, shadows
   that disappear in one frame, objects that smear with temporal antialiasing.
@@ -22,7 +24,8 @@ game depends on what it draws, so measure it (`docs/measuring.md`).
 - **NVIDIA RTX on Windows**: DLSS, DLAA, Frame Generation and Reflex, with files you download yourself. See
   `docs/engine/nvidia.md`.
 - **AMD X3D with two core groups on Windows**: the game stays on the cores with the large cache.
-- **Windows**: mimalloc as memory manager. `BOULDERCAT_MEMORY=0` turns it off.
+- **Windows**: mimalloc as memory manager. `BOULDERCAT_MEMORY=0` turns it off, `BOULDERCAT_MEMORY_CALM=0` only our setting
+  against slow frames in games with much in memory. These two work as environment variables only.
 
 ## Turning something on or off
 

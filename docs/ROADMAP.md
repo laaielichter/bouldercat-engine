@@ -30,5 +30,6 @@ What works is in `README.md`. This is what comes next, in this order. Nothing he
 
 - [ ] Measurements on ordinary computers, not only on the fastest
 - [ ] Ready-made downloads for Windows and Linux
-- [ ] Skipping what is hidden behind something else, on the graphics card
+- [x] Skipping what is hidden behind something else, on the graphics card
+- [ ] The same for the shadow maps, and for parts of one heavy mesh
 - [ ] Automatic guarding of speed with `bench --baseline`

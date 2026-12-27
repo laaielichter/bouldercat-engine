@@ -265,6 +265,30 @@ func _ready() -> void:
         answer = run("bench", path, "--headless", "--seconds", "1", "--warmup", "0.2", "--baseline", str(saved.with_name("before.json")))
         self.assertIn("slower", codes(answer))
 
+    def test_scripts_do_what_they_do_in_godot(self) -> None:
+        path = self.folder / "scripts"
+        shutil.copytree(REPO / "tests" / "projects" / "scripts", path)
+        subprocess.run([engine.find()["path"], "--headless", "--path", str(path), "--import"], capture_output=True, timeout=120)
+        expected = (path / "expected.txt").read_text(encoding="utf-8").splitlines()
+        for switch in ("1", "0"):
+            done = subprocess.run([engine.find()["path"], "--headless", "--path", str(path)], env={**os.environ, "BOULDERCAT_FAST_SCRIPTS": switch}, capture_output=True, text=True, timeout=120)
+            self.assertEqual([line for line in done.stdout.splitlines() if line.startswith("R ")], expected, f"fast_scripts={switch}")
+            self.assertNotIn("SCRIPT ERROR", done.stdout + done.stderr)
+            self.assertEqual(done.returncode, 0)
+
+    @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only in Bouldercat Engine")
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("xvfb-run"), "no virtual screen")
+    def test_skipping_hidden_objects_gives_the_same_picture(self) -> None:
+        path = self.folder / "hidden"
+        shutil.copytree(REPO / "tests" / "projects" / "hidden", path)
+        pictures = {}
+        for switch in ("1", "0"):
+            with unittest.mock.patch.dict(os.environ, {"BOULDERCAT_HIDDEN": switch}):
+                answer = run("shot", str(path), "--at", "0.05,0.19", "--size", "256x144", "--timeout", "400", "--output", str(self.folder / f"{switch}_%d.png"))
+            pictures[switch] = [Path(p["path"]).read_bytes() for p in answer["data"]["pictures"]]
+        self.assertEqual(len(pictures["1"]), 2)
+        self.assertEqual(pictures["1"], pictures["0"])
+
     @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
     def test_quitting_while_scripts_run_on_other_threads(self) -> None:
         path = self.write({"main.gd": """extends Node2D

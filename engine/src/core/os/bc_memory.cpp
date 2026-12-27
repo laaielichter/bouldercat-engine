@@ -22,12 +22,12 @@ namespace BcMemory {
 uint8_t choice = 0;
 
 // This runs for every allocation, so without any help from the engine itself.
-static bool disabled() {
+static bool disabled(const wchar_t *p_name_wide, const char *p_name) {
 #ifdef WINDOWS_ENABLED
 	wchar_t value[4] = {};
-	return GetEnvironmentVariableW(L"BOULDERCAT_MEMORY", value, 4) > 0 && value[0] == L'0';
+	return GetEnvironmentVariableW(p_name_wide, value, 4) > 0 && value[0] == L'0';
 #else
-	const char *value = getenv("BOULDERCAT_MEMORY");
+	const char *value = getenv(p_name);
 	return value && value[0] == '0';
 #endif
 }
@@ -60,7 +60,7 @@ static void report(const char *p_text, void *p_arg) {
 }
 
 void choose() {
-	const bool fast_memory = !disabled();
+	const bool fast_memory = !disabled(L"BOULDERCAT_MEMORY", "BOULDERCAT_MEMORY");
 	if (fast_memory) {
 		if (mi_option_is_enabled(mi_option_show_errors)) {
 			mi_register_output(report, nullptr);
@@ -68,6 +68,12 @@ void choose() {
 		}
 		// Free memory is returned to the system after one second: asking for it again within that time then costs nothing.
 		mi_option_set(mi_option_purge_delay, 1000);
+		// After every 10,000 requests that didn't succeed right away, mimalloc looked for empty places in all pages of the thread.
+		// With a large world in memory that took 2 to 3 ms in one frame. Empty pages also become free without that round, as soon
+		// as something of the same size is asked for. So now once per million, the most that mimalloc allows.
+		if (!disabled(L"BOULDERCAT_MEMORY_CALM", "BOULDERCAT_MEMORY_CALM")) {
+			mi_option_set(mi_option_generic_collect, 1000000);
+		}
 	}
 	choice = fast_memory ? 2 : 1;
 }

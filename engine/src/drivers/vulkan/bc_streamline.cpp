@@ -501,12 +501,21 @@ static void _mark(sl::PCLMarker p_mark, sl::FrameToken *p_token) {
 
 // Chooses how many frames are generated in between. NVIDIA's own dynamic mode only exists for DirectX 12.
 //
-// As many as needed to reach the target and no more: each extra generated frame lowers the number of real frames, and
+// As many as needed to fill the screen and no more: each extra generated frame lowers the number of real frames, and
 // that decides how direct the controls feel. The calculation uses what the computer would reach without a limit, so
 // without the time the processor waits for the limit, the GPU or the screen. Otherwise the limit lowers the real frame
 // rate, a frame is added because of that, and the limit lowers it further.
 static constexpr int AUTO_MOST = 3; // At most 4x by itself. More is only possible by hand: with so few real frames the mistakes become visible.
 static constexpr double AUTO_MIN_REAL = 24.0; // Below this (loading, a long hitch) nothing is added.
+
+// Between about 30% and 40% of the target as real frames, 3x used to be avoided because it would overshoot the target. Then 2x
+// showed only 60 to 80% of what the screen can do, while 3x costs few real frames there: measured on one high-end card 65
+// became 63, and at the limit 80 became 75. So now it goes to 3x as soon as 2x stays below AUTO_ADD of the target, and back only
+// when 2x almost fills the screen. The space in between prevents going back and forth. For 4x the stricter rule remains: there
+// the mistakes in the generated frames are easier to see.
+static BcSwitch switch_fill("framegen_fill", true);
+static constexpr double AUTO_ADD = 0.80;
+static constexpr double AUTO_BACK = 0.90;
 
 // What Frame Generation costs the GPU per real frame, in ms. Isn't part of the time the engine measures. Measured on one
 // high-end card at 2560x1440: 3x 4.1 ms, 4x 5 to 7 ms. If that is wrong on another card, the check afterwards notices.
@@ -520,6 +529,8 @@ static void _choose_generated_frames(double p_real, double p_presented, double p
 		generated_frames = MIN(choice, framegen_limit);
 		return;
 	}
+	switch_fill.refresh();
+	const bool fill = switch_fill.enabled();
 	const int target = target_fps;
 	if (target <= 0 || p_real <= 0.0) {
 		generated_frames = 1;
@@ -553,7 +564,8 @@ static void _choose_generated_frames(double p_real, double p_presented, double p
 
 	if (came_from > 0) {
 		// Did the step back give more real frames? If not, those generated frames were free and they come back.
-		const bool good = p_real >= real_before * 1.05;
+		// And is the screen still full enough with 2x? Otherwise one is added again right away, and it goes back and forth.
+		const bool good = p_real >= real_before * 1.05 && (!fill || now > 1 || p_presented >= target * AUTO_ADD);
 		const int back = came_from;
 		came_from = 0;
 		if (good) {
@@ -576,9 +588,10 @@ static void _choose_generated_frames(double p_real, double p_presented, double p
 		wish = most;
 	} else if (on_limit && p_cpu_ms > 0.1) {
 		// The limit holds back the real frames. With fewer in between there will be more real ones, as long as the screen stays
-		// full enough: at least 71% of the target. Real frames go first, because they decide how direct the controls feel.
+		// full enough. Without switch_fill, and from 4x to 3x, 71% of the target is enough.
 		for (int n = 1; n < now; n++) {
-			const double needed = MAX(target * 0.71 / (n + 1), target * 1.07 / (now + 1));
+			const bool to_2x = fill && n == 1;
+			const double needed = MAX(target * (to_2x ? AUTO_BACK : 0.71) / (n + 1), target * 1.07 / (now + 1));
 			const double gpu = p_gpu_ms > 0.1 ? 1000.0 / (p_gpu_ms + _framegen_ms(n)) : needed * 0.9; // Without a measurement, only try.
 			if (1000.0 / p_cpu_ms < needed) {
 				continue;
@@ -588,9 +601,9 @@ static void _choose_generated_frames(double p_real, double p_presented, double p
 				break;
 			}
 			// If the limit keeps the GPU calm, it lowers its clock and looks slower than it is. Then try now and then.
-			maybe = maybe || (n == now - 1 && gpu >= needed * 0.8);
+			maybe = maybe || (n == now - 1 && gpu >= needed * (to_2x ? 0.88 : 0.8));
 		}
-	} else if (now < most && p_real >= AUTO_MIN_REAL && p_presented < target * 0.8 && p_real * (now + 2) < target * 0.92) {
+	} else if (now < most && p_real >= AUTO_MIN_REAL && p_presented < target * AUTO_ADD && ((fill && now == 1) || p_real * (now + 2) < target * 0.92)) {
 		// Far below the target. Only when the computer is busy, not when something else holds the frame rate.
 		if (1000.0 / MAX(p_cpu_ms, p_gpu_ms + _framegen_ms(now)) < p_real * 1.4) {
 			wish = now + 1;
