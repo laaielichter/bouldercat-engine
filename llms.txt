@@ -12,6 +12,7 @@ Start with AGENTS.md. Then search with `./bouldercat docs <words>` instead of re
 - [Playing](docs/playing.md): step by step control, observations, agent functions
 - [Neural networks](docs/neural-networks.md): learning, Env, networks inside a game
 - [Measuring](docs/measuring.md): frame times, baselines, comparing switches
+- [Every computer](docs/every-computer.md): adapting to the processor and graphics card of the player
 - [MCP](docs/mcp.md): server on standard input and output
 
 ## Engine

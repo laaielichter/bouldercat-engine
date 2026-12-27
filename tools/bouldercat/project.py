@@ -411,14 +411,31 @@ def summarize(frame_ms: list[float]) -> dict[str, Any]:
     }
 
 
-def _measure(result: Result, engine: str, project: Path, *, seconds: float, warmup: float, scene: str, size: str, renderer: str, window: bool, seed: int, environment: dict[str, str], timeout: float) -> dict[str, Any]:
+def _measure(result: Result, engine: str, project: Path, *, seconds: float, warmup: float, scene: str, size: str, renderer: str, window: bool, seed: int, adapt: bool, environment: dict[str, str], timeout: float) -> dict[str, Any]:
     job = {"mode": "bench", "seconds": seconds, "warmup": warmup, "scene": scene, "seed": seed}
-    answer = Game(engine, project, job, result, window=window, size=size, renderer=renderer, fixed=False, environment=environment).finish(timeout + seconds + warmup)
+    answer = Game(engine, project, job, result, window=window, size=size, renderer=renderer, fixed=False, environment={**environment, "BOULDERCAT_ADAPT": "1" if adapt else "0"}).finish(timeout + seconds + warmup)
     times = answer.pop("frame_ms", [])
     if not times:
         raise Stop("no_measurement", "No frames were measured.", "Try './bouldercat run' first; its problems tell why.", 1)
     answer["measured"] = summarize(times)
+    _find_limit(answer, window)
+    if not adapt:
+        del answer["adapt"]
+    elif not answer["adapt"].get("active"):
+        raise Stop("no_adapt", "Nothing in this game adapts to the computer.", "Make res://addons/bouldercat/adapt.gd an autoload, see docs/every-computer.md. It does nothing with --headless.", 2)
     return answer
+
+
+def _find_limit(answer: dict[str, Any], window: bool) -> None:
+    """Which of the two takes longest for a frame: the processor or the graphics card."""
+    cpu, gpu = (sorted(answer.pop(name, [])) for name in ("cpu_ms", "gpu_ms"))
+    kind = answer.pop("gpu_type", 0)
+    if not window or not cpu:
+        return
+    middle = {"cpu": round(cpu[len(cpu) // 2], 3), "gpu": round(gpu[len(gpu) // 2], 3)}
+    answer["measured"].update({"cpu_ms_median": middle["cpu"], "gpu_ms_median": middle["gpu"] or None})
+    # 4 is a processor that imitates a graphics card. Then both are the same thing, and there is nothing to say.
+    answer["limited_by"] = None if not middle["gpu"] or kind == 4 else max(middle, key=lambda name: middle[name])
 
 
 def bench(result: Result, engine: str, project: Path, *, rounds: int, compare: str, output: str, baseline: str, tolerance: float, **options: Any) -> None:

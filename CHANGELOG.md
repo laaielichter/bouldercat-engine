@@ -9,6 +9,13 @@ First version, experimental.
 - `./bouldercat`: doctor, setup, build, new, check, run, test, shot, bench, play, train, features, docs and mcp.
 - Templates: 2d, 3d and balance.
 
+Added for every computer:
+
+- `addons/bouldercat/adapt.gd` fits a 3D game to the processor and graphics card of the player: `docs/every-computer.md`.
+- `bench` tells whether the processor or the graphics card is the slow one. `bench --adapt` measures with adapting on.
+- `train` runs each game with a Python process of its own, and by default one per processor thread. On 4 threads the
+  `balance` example took 9 seconds instead of 16, for 8 generations.
+
 Repaired after a new agent built a game with only this repository:
 
 - A click in `play` lands where `texts` says, whatever the size of the window. Without a window the game has its own size.

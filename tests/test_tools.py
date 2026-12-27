@@ -265,6 +265,56 @@ func _ready() -> void:
         answer = run("bench", path, "--headless", "--seconds", "1", "--warmup", "0.2", "--baseline", str(saved.with_name("before.json")))
         self.assertIn("slower", codes(answer))
 
+    def test_adapting_finds_what_fits_and_stays_there(self) -> None:
+        path = self.write({"main.gd": "extends Node2D\n", "tests/test_adapt.gd": """extends RefCounted
+
+const COSTS: Array[float] = [1.0, 0.75, 0.6, 0.45, 0.34, 0.25]
+
+
+# A computer that needs full_ms at the best level. Half a second per step, as in the game.
+func settle(side: BcAdapt.Half, full_ms: float, seconds := 120) -> int:
+	var changes := 0
+	for step in seconds * 2:
+		changes += int(side.judge(full_ms * COSTS[side.level], 16.0, step * 0.5))
+	return changes
+
+
+func test_strong_and_weak(t) -> void:
+	for full_ms: float in [2.0, 15.0, 17.0, 24.0, 40.0, 60.0, 500.0]:
+		var side := BcAdapt.Half.new(COSTS)
+		t.ok(settle(side, full_ms) <= 3, "it stays put with %s ms" % full_ms)
+		t.ok(full_ms * COSTS[side.level] <= 16.0 or side.level == 5, "%s ms fits" % full_ms)
+		t.ok(side.level == 0 or full_ms * COSTS[side.level - 1] > 16.0 * 0.8, "no more is given up than needed with %s ms" % full_ms)
+		settle(side, 2.0)
+		t.eq(side.level, 0, "back to the best once there is time")
+
+
+func test_a_level_that_was_too_heavy_waits(t) -> void:
+	var side := BcAdapt.Half.new(COSTS)
+	side.level = 1
+	var changes := 0
+	for step in 1200: # Level 0 is far heavier than its cost says.
+		changes += int(side.judge(30.0 if side.level == 0 else 8.0, 16.0, step * 0.5))
+	t.ok(changes <= 12, "%d changes in ten minutes" % changes)
+"""})
+        shutil.copytree(REPO / "addons", Path(path) / "addons")
+        answer = run("test", path)
+        self.assertEqual((answer["problems"], answer["data"]["passed"]), ([], 2))
+
+    @unittest.skipUnless(has_screen() or shutil.which("xvfb-run"), "no screen")
+    def test_adapting_in_a_real_game(self) -> None:
+        path = Path(self.new("3d"))
+        options = ("--seconds", "6", "--warmup", "1", "--size", "640x360", "--renderer", "gl_compatibility")
+        self.assertNotIn("adapt", run("bench", str(path), *options[:1], "1", *options[2:])["data"])
+        main = path / "main.gd"
+        text = main.read_text(encoding="utf-8")
+        main.write_text(text.replace("func _ready() -> void:\n", "func _ready() -> void:\n\tAdapt.target_fps = 5000.0\n"), encoding="utf-8")
+        answer = run("bench", str(path), *options, "--adapt")
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(answer["data"]["adapt"]["detail"], 0.25)  # No processor makes 5,000 frames per second here.
+        self.assertIn("cpu_ms_median", answer["data"]["measured"])
+        self.assertIn("no_adapt", codes(run("bench", self.new("2d"), *options, "--adapt")))
+
     def test_scripts_do_what_they_do_in_godot(self) -> None:
         path = self.folder / "scripts"
         shutil.copytree(REPO / "tests" / "projects" / "scripts", path)

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, docs, engine, project
-from .result import EXIT_USAGE, REPO, Result, Stop
+from .result import EXIT_USAGE, REPO, Result, Stop, usable_cores
 
 
 class Parser(argparse.ArgumentParser):
@@ -38,7 +38,7 @@ def parser() -> Parser:
     add("setup", "Download the official Godot 4.8 editor, checked by checksum. Enough for every command except build and bench --compare.")
     p = add("build", "Build Bouldercat Engine from source. 30 to 90 minutes the first time.")
     p.add_argument("--target", choices=["editor", "template_debug", "template_release"], default="editor")
-    p.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
+    p.add_argument("--jobs", type=int, default=usable_cores())
     p.add_argument("--march", default="", help="build for one kind of processor, for example native or x86-64-v3; the result may not start on others")
     p.add_argument("--reset", action="store_true", help="throw away changes in .bouldercat/source")
     p.add_argument("--prepare-only", action="store_true", help="only make the source tree")
@@ -67,6 +67,7 @@ def parser() -> Parser:
     p.add_argument("--output", default="", help="where to save (default <project>/.bouldercat/bench.json)")
     p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
     p.add_argument("--headless", action="store_true", help="without drawing: scripts and physics only")
+    p.add_argument("--adapt", action="store_true", help="let addons/bouldercat/adapt.gd fit the game to this computer while measuring")
     p = add("play", "Play the game step by step: the game stands still between steps.", True)
     p.add_argument("--steps", default="", help='JSON list, for example [{"frames":30,"actions":["move_right"],"image":true}]')
     p.add_argument("--stdio", action="store_true", help="one JSON step per line on stdin, one observation per line on stdout")
@@ -83,7 +84,7 @@ def parser() -> Parser:
     p.add_argument("--goal", type=float, default=0.0, help="stop when the mean reward of a generation reaches this")
     p.add_argument("--frames", type=int, default=1, help="frames of 1/60 s per decision (default 1)")
     p.add_argument("--max-steps", type=int, default=1000, help="decisions in one attempt (default 1000)")
-    p.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 1), help="games next to each other")
+    p.add_argument("--workers", type=int, default=0, help="games next to each other (default: one per processor thread that may be used)")
     p.add_argument("--output", default="", help="default: <project>/policy.json")
     for name in ("run", "shot", "bench", "play", "train"):
         commands.choices[name].add_argument("--scene", default="", help="res:// path (default: the main scene)")
@@ -117,6 +118,7 @@ def doctor(result: Result) -> None:
     result.data["screen"] = "yes" if screen else "virtual" if shutil.which("xvfb-run") else "no"
     if result.data["screen"] == "no":
         result.problem("no_screen", "Without a screen or xvfb there are no pictures: shot, bench and play --window don't work.", severity="warning", hint="Debian and Ubuntu: apt-get install xvfb mesa-vulkan-drivers")
+    result.data["processor"] = {"threads": os.cpu_count() or 1, "usable": usable_cores()}
     result.data["build_tools"] = {name: bool(shutil.which(name)) for name in ("git", "scons", "ccache")}
 
 
@@ -160,7 +162,7 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         elif a.command == "shot":
             project.shot(result, path, folder, moments=numbers(a.at), output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
         elif a.command == "bench":
-            project.bench(result, path, folder, rounds=max(1, a.rounds), compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, seed=a.seed, timeout=a.timeout)
+            project.bench(result, path, folder, rounds=max(1, a.rounds), compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":
             project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, timeout=a.timeout)
         elif a.command == "train":

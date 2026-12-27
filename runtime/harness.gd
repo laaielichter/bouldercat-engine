@@ -16,7 +16,10 @@ var failed := false
 
 # bench
 var last_usec := 0
+var work_began := 0
 var frame_times := PackedFloat32Array()
+var cpu_times := PackedFloat32Array()
+var gpu_times := PackedFloat32Array()
 var peaks := {}
 
 # play
@@ -68,6 +71,10 @@ func _start() -> void:
 		Engine.max_fps = 0
 		OS.low_processor_usage_mode = false
 		OS.low_processor_usage_mode_sleep_usec = 1
+		RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
+		physics_frame.connect(_bench_begins)
+		process_frame.connect(_bench_begins)
+		RenderingServer.frame_pre_draw.connect(_bench_draws)
 	if mode == "play" and job.get("virtual_screen", false):
 		var filter := OnlyOurMouse.new()
 		filter.harness = self
@@ -335,6 +342,29 @@ func _shot() -> void:
 #endregion
 #region bench
 
+func _bench_begins() -> void:
+	if work_began == 0:
+		work_began = Time.get_ticks_usec()
+
+
+# What the processor did for this frame, without waiting for the graphics card. That one's time is of a few frames ago.
+func _bench_draws() -> void:
+	var viewport := root.get_viewport_rid()
+	if work_began and not frame_times.is_empty():
+		cpu_times.append((Time.get_ticks_usec() - work_began) / 1000.0 + RenderingServer.viewport_get_measured_render_time_cpu(viewport) + RenderingServer.get_frame_setup_time_cpu())
+		gpu_times.append(RenderingServer.viewport_get_measured_render_time_gpu(viewport))
+	work_began = 0
+
+
+# The state of addons/bouldercat/adapt.gd, when the game has it.
+func _adapted() -> Dictionary:
+	for node in root.get_children():
+		var script := node.get_script() as Script
+		if script and script.resource_path == "res://addons/bouldercat/adapt.gd":
+			return node.call("describe")
+	return {}
+
+
 func _bench_frame() -> void:
 	var now := Time.get_ticks_usec()
 	var elapsed := (now - last_usec) / 1000.0
@@ -355,7 +385,7 @@ func _bench_frame() -> void:
 			value /= 1048576.0
 		peaks[item[0]] = maxf(peaks.get(item[0], 0.0), value)
 	if clock >= warmup + seconds:
-		_finish({"frame_ms": Array(frame_times), "peaks": peaks, "renderer": RenderingServer.get_current_rendering_method(), "driver": RenderingServer.get_current_rendering_driver_name(), "gpu": RenderingServer.get_video_adapter_name(), "size": [root.size.x, root.size.y]})
+		_finish({"frame_ms": Array(frame_times), "peaks": peaks, "renderer": RenderingServer.get_current_rendering_method(), "driver": RenderingServer.get_current_rendering_driver_name(), "gpu": RenderingServer.get_video_adapter_name(), "size": [root.size.x, root.size.y], "gpu_type": RenderingServer.get_video_adapter_type(), "processor": OS.get_processor_name(), "threads": OS.get_processor_count(), "cpu_ms": Array(cpu_times), "gpu_ms": Array(gpu_times), "adapt": _adapted()})
 
 #endregion
 #region play

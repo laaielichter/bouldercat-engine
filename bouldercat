@@ -9,4 +9,5 @@ if sys.version_info < (3, 10):
 sys.path.insert(0, str(Path(__file__).resolve().parent / "tools"))
 from bouldercat.cli import main  # noqa: E402
 
-sys.exit(main())
+if __name__ == "__main__":  # The processes of train load this file too.
+    sys.exit(main())

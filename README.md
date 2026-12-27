@@ -49,7 +49,7 @@ On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an a
 | `shot` | make pictures |
 | `play` | control the game step by step |
 | `train` | let a small neural network learn to play |
-| `bench` | measure frame times, compare with an earlier measurement |
+| `bench` | measure frame times, tell whether the processor or the graphics card is the slow one, compare with an earlier measurement |
 | `docs` | search the documentation |
 | `features` | list the switches of the engine |
 | `mcp` | start the MCP server |
@@ -72,12 +72,18 @@ changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
 [What is different](docs/engine/overview.md) · [Building](docs/engine/building.md) · [Changing it](docs/engine/changing.md)
 · [Measuring](docs/measuring.md) · [Roadmap](docs/ROADMAP.md)
 
+## Games for every computer
+
+A 3D game made with `new` measures the processor and the graphics card of the player while it runs, and fits resolution and
+shadows to the refresh rate of the screen. It works in the official Godot too. [More](docs/every-computer.md)
+
 ## What was tested
 
 | | |
 |---|---|
 | The commands, templates and examples in the documentation | by the tests in this repository, on Linux and Windows with the official Godot 4.8 |
 | Learning | the `balance` example learned in 33 seconds on 4 processor cores, then 20 of 20 new attempts succeeded |
+| Adapting to the computer | the choices with made-up computers from fast to very slow, and in a real game on a processor that imitates a graphics card; not yet on real graphics cards |
 | Bouldercat Engine on Linux | builds; a test scene with 5,500 instances gives the same picture, bit for bit, with the speed switches on and off, while 14 instead of 80 million triangles are drawn (without a graphics card). A second scene, with much behind walls: the same picture, with about a third of the triangles skipped. The 1,452 tests of Godot itself pass, except one that needs the internet |
 | Bouldercat Engine on Windows | builds, draws the test scenes under Wine, and gives the same results for scripts as Godot; DLSS, Frame Generation and Reflex only against a stand-in for NVIDIA's files, not on a real card |
 | Frame rate on real graphics cards | not published yet |
