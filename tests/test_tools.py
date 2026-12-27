@@ -322,6 +322,25 @@ func _ready() -> void:
             self.assertEqual("BCQUIT" in text, case != "nothing", (case, text[-2000:]))
             self.assertNotIn("SCRIPT ERROR", text)
 
+    @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
+    def test_quitting_with_low_priority_tasks_in_line(self) -> None:
+        path = self.write({"main.gd": """extends Node2D
+
+
+func _ready() -> void:
+	for i in 40:
+		WorkerThreadPool.add_task(func() -> void: OS.delay_msec(5 + i % 7))
+	get_tree().quit(7)
+"""})
+        # Without quit_wait, because that empties the line before the threads are stopped. Godot 4.8 hangs here forever.
+        games = [subprocess.Popen([engine.find()["path"], "--headless", "--path", path], env={**os.environ, "BOULDERCAT_QUIT_WAIT": "0"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(4)]
+        try:
+            self.assertEqual([game.wait(timeout=30) for game in games], [7] * 4)
+        finally:
+            for game in games:
+                game.kill()
+                game.wait()
+
     @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only in Bouldercat Engine")
     @unittest.skipUnless(sys.platform == "linux" and shutil.which("xvfb-run"), "no virtual screen")
     def test_quitting_while_the_gpu_still_has_to_answer(self) -> None:

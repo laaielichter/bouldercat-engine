@@ -21,3 +21,4 @@ Repaired in the engine:
 
 - A rare crash when quitting, when the graphics card answered a question about a MultiMesh after it had been cleaned up.
 - A crash when quitting while scripts still run on other threads. The switch is `quit_wait`.
+- A hang of Godot 4.8 when quitting while tasks of low priority are still in line.

@@ -72,7 +72,7 @@ index b4223bbd522f23ad960725441910065c6db72ecd..9bb4f4de486b79d15d0ecb70681e82ab
  
  	return OK;
 diff --git a/core/object/worker_thread_pool.cpp b/core/object/worker_thread_pool.cpp
-index 87be597b89ffb42f6481e80c6d71e1866f3deca6..17c0bf041ff7ca32e9c11e3f20f2bf28f3d4137c 100644
+index 87be597b89ffb42f6481e80c6d71e1866f3deca6..01bc5894b2a741511373b303e76ce03f22a80acb 100644
 --- a/core/object/worker_thread_pool.cpp
 +++ b/core/object/worker_thread_pool.cpp
 @@ -30,10 +30,13 @@
@@ -289,7 +289,22 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..17c0bf041ff7ca32e9c11e3f20f2bf28
  					task_to_process = nullptr;
  					_notify_threads(p_caller_pool_thread, 1, 0);
  				} else {
-@@ -686,6 +815,9 @@ WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_ca
+@@ -593,6 +722,14 @@ bool WorkerThreadPool::_handle_runlevel(ThreadData *p_thread_data, MutexLock<Bin
+ 					p_thread_data->pre_exited_languages = true;
+ 					runlevel_data.pre_exit_languages.num_idle_threads++;
+ 					control_cond_var.notify_all();
++					// Threads that looked while the last low priority tasks were still in line went to sleep without being counted.
++					// Nothing else would ever wake them, and exit_languages_threads() would wait forever.
++					for (ThreadData &other : threads) {
++						if (!other.pre_exited_languages) {
++							other.cond_var.notify_one();
++							other.signaled = true;
++						}
++					}
+ 				}
+ 			}
+ 		} break;
+@@ -686,6 +823,9 @@ WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_ca
  			task->callable = p_callable;
  			task->template_userdata = p_template_userdata;
  			tasks_posted[i] = task;
@@ -299,7 +314,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..17c0bf041ff7ca32e9c11e3f20f2bf28
  			// No task ID is used.
  		}
  	}
-@@ -737,6 +869,14 @@ void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
+@@ -737,6 +877,14 @@ void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
  		if (this == singleton) {
  			_unlock_unlockable_mutexes();
  		}
@@ -314,7 +329,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..17c0bf041ff7ca32e9c11e3f20f2bf28
  		group->done_semaphore.wait();
  		if (this == singleton) {
  			_lock_unlockable_mutexes();
-@@ -812,11 +952,17 @@ void WorkerThreadPool::init(int p_thread_count, float p_low_priority_task_ratio)
+@@ -812,11 +960,17 @@ void WorkerThreadPool::init(int p_thread_count, float p_low_priority_task_ratio)
  	runlevel = RUNLEVEL_NORMAL;
  
  	if (p_thread_count < 0) {
