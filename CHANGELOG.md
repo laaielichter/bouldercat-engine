@@ -17,20 +17,6 @@ Repaired after a new agent built a game with only this repository:
 - Errors in shaders and missing files have the right file and line, once.
 - `play` begins with the start screen. A misspelled field in a step is an error. A test that never ends is named.
 
-Repaired in the tools:
-
-- A game that keeps printing in an endless loop is stopped after `--timeout`. Before, the command never ended.
-- When a command is stopped, with Ctrl+C or by another program, the game stops too. Before, it went on in the background.
-- `play --stdio` ends after `quit`. With MCP a game that has ended no longer counts as one that runs.
-- A wrong value in a step, such as `"limit": null`, is an error. Before, `play` waited until the timeout.
-- New classes, pictures and sounds are imported by every command, not only by `check`.
-- A test with a script error counts as failed. Input in tests reaches `_input()`. A test no longer passes on a pause or a
-  changed `Engine.time_scale` to the next one.
-- A game that quits by itself is told apart from an engine that crashed.
-- `texts` leaves out what is on a hidden `CanvasLayer` or `Window`.
-- `play` can hold a mouse button: `"mouse": {"hold": "left"}`.
-- No network, a wrong engine, an unknown switch, an unreadable baseline: each gives an answer in JSON instead of a Python error.
-
 Added to the engine:
 
 - Objects that are completely hidden behind something else are skipped by the GPU: `docs/engine/hidden-objects.md`.
@@ -46,3 +32,17 @@ Repaired in the engine:
 - With a render thread of its own, Godot 4.8 refused to clean up the graphics device when quitting. It didn't wait for the
   GPU and didn't save the pipelines, so the next start had to build them again.
 - A native task that yields takes other work again. Our own change had stopped that, so everything could wait forever.
+
+Repaired in the tools:
+
+- A game that keeps printing in an endless loop is stopped after `--timeout`. Before, the command never ended.
+- When a command is stopped, with Ctrl+C or by another program, the game stops too. Before, it went on in the background.
+- `play --stdio` ends after `quit`. With MCP a game that has ended no longer counts as one that runs.
+- A wrong value in a step, such as `"limit": null`, is an error. Before, `play` waited until the timeout.
+- New classes, pictures and sounds are imported by every command, not only by `check`.
+- A test with a script error counts as failed. Input in tests reaches `_input()`. A test no longer passes on a pause or a
+  changed `Engine.time_scale` to the next one.
+- A game that quits by itself is told apart from an engine that crashed.
+- `texts` leaves out what is on a hidden `CanvasLayer` or `Window`.
+- `play` can hold a mouse button: `"mouse": {"hold": "left"}`.
+- No network, a wrong engine, an unknown switch, an unreadable baseline: each gives an answer in JSON instead of a Python error.
