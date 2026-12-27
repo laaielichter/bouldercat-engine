@@ -18,7 +18,8 @@ What works is in `README.md`. This is what comes next, in this order. Nothing he
 - [x] `AGENTS.md`, `llms.txt`, and documentation in sections that can be searched
 - [x] Every example in the documentation is loaded by a test
 - [x] Looking up classes and methods of Godot 4.8 offline
-- [ ] A measurement of how well small local models do, with the results in this repository
+- [x] Tasks with a score that any agent can do: `docs/tasks.md`
+- [ ] A measurement of how well models do, small local ones too, with the results in this repository
 
 ## 3. Neural networks: in the game and learning from it
 

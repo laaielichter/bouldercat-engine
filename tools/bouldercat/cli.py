@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import __version__, api, docs, engine, project
+from . import __version__, api, docs, engine, project, tasks
 from .result import EXIT_USAGE, REPO, Result, Stop
 
 
@@ -91,6 +91,15 @@ def parser() -> Parser:
         commands.choices[name].add_argument("--seed", type=int, default=1, help="seed of the random numbers (default 1)")
     for name, size in (("shot", "1280x720"), ("bench", "1920x1080"), ("play", "")):
         commands.choices[name].add_argument("--size", default=size, help=f"of the window (default {size or 'the size in project.godot'})")
+    p = add("task", "Small jobs of making a game, with a score, to compare agents, models and people.")
+    p.add_argument("action", nargs="?", default="list", choices=["list", "start", "score", "run"])
+    p.add_argument("name", nargs="?", default="", help="of the task; for run: one or more separated by commas, or none for all")
+    p.add_argument("folder", nargs="?", default="", help="for start and score: where the project is")
+    p.add_argument("--agent", default="", help="for run: a command that gets the assignment as its last argument, such as 'claude -p'")
+    p.add_argument("--output", default="bouldercat_tasks", help="for run: a new folder for the projects, logs and result.json")
+    p.add_argument("--limit", type=float, default=1800.0, help="for run: seconds the agent gets for each task (default 1800)")
+    p.add_argument("--timeout", type=float, default=120.0, help="seconds before the scoring of a task is stopped (default 120)")
+    p.add_argument("--engine", help="path of the engine")
     p = add("features", "The switches of the engine: what each does, its default, and whether it changes the image.")
     p.add_argument("name", nargs="?", default="")
     p = add("docs", "Search the documentation. Without words: the list of sections.")
@@ -152,6 +161,17 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         features(result, a.name)
     elif a.command == "docs":
         docs.docs(result, " ".join(a.words), a.limit)
+    elif a.command == "task":
+        if a.action == "list":
+            tasks.overview(result)
+        elif a.action == "run":
+            tasks.run(result, engine.find(a.engine)["path"], agent=a.agent, chosen=words(a.name), output=a.output, limit=a.limit, timeout=a.timeout)
+        elif not a.name or not a.folder:
+            raise Stop("usage", f"task {a.action} needs the name of a task and a folder.", f"./bouldercat task {a.action} <name> <folder>", EXIT_USAGE)
+        elif a.action == "start":
+            tasks.start(result, a.name, a.folder)
+        else:
+            tasks.score_one(result, engine.find(a.engine)["path"], a.name, a.folder, a.timeout)
     elif a.command == "api":
         api.api(result, engine.find(a.engine)["path"], " ".join(a.words), max(1, a.limit))
     else:

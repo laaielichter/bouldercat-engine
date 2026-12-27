@@ -30,7 +30,7 @@ func test_scene_opens(t) -> void:
 | `await t.scene(path)` | opens a scene, removed again after the test |
 | `await t.frames(count, actions)` | lets the game run for that many frames of 1/60 s while these input actions are held |
 
-A script error during a test counts as a problem too, even if all checks pass. A test without checks gives a warning.
+A test with a script error has failed, even if all checks before it pass. A test without checks gives a warning.
 
 ## Saved games
 

@@ -13,11 +13,12 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-from bouldercat import api, engine  # noqa: E402
+from bouldercat import api, engine, tasks  # noqa: E402
 from bouldercat.cli import call, parser  # noqa: E402
 from bouldercat.env import Env  # noqa: E402
 from bouldercat.mcp import Server  # noqa: E402
@@ -225,6 +226,37 @@ func _ready() -> void:
         problems = run("check", self.write({}))["problems"]
         self.assertEqual((problems[0].get("file"), problems[0].get("line")), ("res://main.tscn", 6), problems)
         self.assertEqual(len(problems), 1, problems)
+
+    def test_a_script_error_fails_the_test(self) -> None:
+        path = self.write({"main.gd": "extends Node2D\n", "test_a.gd": "extends RefCounted\n\n\nfunc test_good(t) -> void:\n\tt.ok(true)\n\n\nfunc test_ends(t) -> void:\n\tt.ok(true)\n\tvar nothing: Variant = null\n\tnothing.call_it()\n\tt.ok(false)\n"})
+        data = run("test", path)["data"]
+        self.assertEqual(([t["ok"] for t in data["tests"]], data["passed"], data["failed"]), ([True, False], 1, 1))
+
+    def test_tasks_can_be_done_and_not_by_doing_nothing(self) -> None:
+        def both(name: str) -> tuple[dict, dict]:
+            path = self.folder / name
+            run("task", "start", name, str(path))
+            before = run("task", "score", name, str(path))["data"]
+            shutil.copytree(REPO / "tasks" / name / "solution", path, dirs_exist_ok=True)
+            return before, run("task", "score", name, str(path))
+
+        with ThreadPoolExecutor(3) as pool:
+            for name, (before, after) in zip(tasks.names(), pool.map(both, tasks.names())):
+                self.assertFalse(before["solved"], name)
+                self.assertLess(before["passed"], before["tests"] / 2, name)
+                self.assertTrue(after["data"]["solved"], (name, after))
+
+    def test_an_agent_does_a_task(self) -> None:
+        agent = self.folder / "agent.py"
+        agent.write_text("import pathlib, sys\nassert 'TASK.md' in sys.argv[-1] and pathlib.Path('TASK.md').is_file()\n"
+                         f"pathlib.Path('inventory.gd').write_text(pathlib.Path({str(REPO / 'tasks/inventory/solution/inventory.gd')!r}).read_text())\n", encoding="utf-8")
+        output = self.folder / "out"
+        answer = run("task", "run", "inventory", "--agent", shlex.join([sys.executable, str(agent)]), "--output", str(output))
+        self.assertEqual((answer["data"]["solved"], answer["data"]["of"]), (1, 1), answer)
+        self.assertEqual(answer["data"]["results"][0]["ended"], "by itself")
+        self.assertTrue((output / "result.json").is_file())
+        self.assertFalse((output / "tools" / "tasks").exists())
+        self.assertEqual(codes(run("task", "run", "--agent", "no_such_program")), ["agent_not_found"])
 
     def test_looking_up_the_engine(self) -> None:
         def first(*words: str) -> dict:

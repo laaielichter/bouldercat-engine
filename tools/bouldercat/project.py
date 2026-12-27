@@ -279,20 +279,26 @@ class Game:
         answer: dict[str, Any] = {}
         tests: list[dict[str, Any]] = []
         running: dict[str, Any] = {}
+        errors = 0
+
+        def script_errors() -> int:
+            return sum(problem.get("count", 1) for problem in self.result.problems if problem["code"] == "script_error")
+
         for message in self.messages(timeout):
             if message.get("event") == "result":
                 answer = message
             elif message.get("event") == "test":
-                running = message
+                running, errors = message, script_errors()
             elif message.get("event") == "tested":
-                tests.append(message["test"])
+                # A script error ends the function there, so the checks after it were never done.
+                tests.append({**message["test"], "ok": message["test"]["ok"] and script_errors() == errors})
                 running = {}
             elif message.get("event") == "fatal":
                 raise Stop("harness_failed", message["message"])
         self._ended(bool(answer))
         if running and not answer:  # The one that never ended.
             self.result.problems[-1].update({"message": f"{running['name']}: {self.result.problems[-1]['message']}", "file": running["file"]})
-        if tests and not answer:
+        if tests:
             answer = {"tests": tests, "passed": sum(t["ok"] for t in tests), "failed": sum(not t["ok"] for t in tests)}
         answer.pop("event", None)
         return answer

@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://ball.gd" id="1"]
+
+[node name="Main" type="Node2D"]
+
+[node name="Ball" type="Node2D" parent="."]
+position = Vector2(50, 180)
+script = ExtResource("1")

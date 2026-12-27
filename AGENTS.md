@@ -47,6 +47,7 @@ For people there is `--text`.
 | Tests | `docs/testing.md` |
 | Seeing and controlling a game | `docs/playing.md` |
 | Neural networks in a game, learning | `docs/neural-networks.md` |
+| Tasks with a score, to compare agents | `docs/tasks.md` |
 | Measuring speed | `docs/measuring.md` |
 | MCP | `docs/mcp.md` |
 | What the engine adds to Godot | `docs/engine/overview.md` |
