@@ -6829,7 +6829,7 @@ index 3c0215f14ea1a0e7b5493311df824c98ab525394..6fd46e73b38a2abbb5b374a0af71f37c
  	void add_draw_list_draw_indexed_indirect(RDD::BufferID p_buffer, uint32_t p_offset, uint32_t p_draw_count, uint32_t p_stride);
  	void add_draw_list_execute_commands(RDD::CommandBufferID p_command_buffer);
 diff --git a/servers/rendering/rendering_server_default.cpp b/servers/rendering/rendering_server_default.cpp
-index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..966b70cca0104534db0e505d6af9cfb3391a0f25 100644
+index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..4f00ac7ca36a46bf5c1736a61c2cb271a6dcef44 100644
 --- a/servers/rendering/rendering_server_default.cpp
 +++ b/servers/rendering/rendering_server_default.cpp
 @@ -30,8 +30,13 @@
@@ -7012,7 +7012,21 @@ index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..966b70cca0104534db0e505d6af9cfb3
  			print_gpu_profile_task_time.clear();
  			print_frame_profile_ticks_from = OS::get_singleton()->get_ticks_usec();
  			print_frame_profile_frame_count = 0;
-@@ -415,6 +480,7 @@ void RenderingServerDefault::_thread_exit() {
+@@ -297,6 +362,13 @@ void RenderingServerDefault::finish() {
+ 			server_task_id = WorkerThreadPool::INVALID_TASK_ID;
+ 		}
+ 		server_thread = Thread::MAIN_ID;
++#ifdef RD_ENABLED
++		// The thread that owned the device is gone. Without this RenderingDevice::finalize() refuses the main thread: it doesn't wait
++		// for the GPU, doesn't save the pipeline cache, and leaves the cleaning up to the driver.
++		if (RenderingDevice *rd = RenderingDevice::get_singleton()) {
++			rd->make_current();
++		}
++#endif
+ 	} else {
+ 		_finish();
+ 	}
+@@ -415,6 +487,7 @@ void RenderingServerDefault::_thread_exit() {
  }
  
  void RenderingServerDefault::_thread_loop() {
@@ -7020,7 +7034,7 @@ index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..966b70cca0104534db0e505d6af9cfb3
  	DisplayServer::get_singleton()->gl_window_make_current(DisplayServerEnums::MAIN_WINDOW_ID); // Move GL to this thread.
  
  	while (!exit) {
-@@ -447,22 +513,43 @@ void RenderingServerDefault::draw(bool p_present, double frame_step) {
+@@ -447,22 +520,43 @@ void RenderingServerDefault::draw(bool p_present, double frame_step) {
  	// Needs to be done before changes is reset to 0, to not force the editor to redraw.
  	RS::get_singleton()->emit_signal(SNAME("frame_pre_draw"));
  	changes = 0;

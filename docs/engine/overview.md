@@ -15,8 +15,9 @@ game depends on what it draws, so measure it (`docs/measuring.md`).
 - **Shaders**: built on their own threads, and remembered. See `docs/engine/shaders.md`.
 - **Scripts**: calls from one script to another take a shorter way, with the same results.
 - **Repairs**: a hang when all worker threads wait for each other, a hang when quitting with tasks still in line, crashes
-  when quitting (also while scripts still run on other threads), soft shadows that disappear close to the camera, shadows
-  that disappear in one frame, objects that smear with temporal antialiasing.
+  when quitting (also while scripts still run on other threads), pipelines that aren't saved when drawing has its own
+  thread, soft shadows that disappear close to the camera, shadows that disappear in one frame, objects that smear with
+  temporal antialiasing.
 - **Errors**: calling a method on null in a script says which one.
 
 ## Only on some computers

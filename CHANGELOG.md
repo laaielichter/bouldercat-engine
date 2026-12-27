@@ -29,4 +29,6 @@ Repaired in the engine:
 - A rare crash when quitting, when the graphics card answered a question about a MultiMesh after it had been cleaned up.
 - A crash when quitting while scripts still run on other threads. The switch is `quit_wait`.
 - A hang of Godot 4.8 when quitting while tasks of low priority are still in line.
+- With a render thread of its own, Godot 4.8 refused to clean up the graphics device when quitting. It didn't wait for the
+  GPU and didn't save the pipelines, so the next start had to build them again.
 - A native task that yields takes other work again. Our own change had stopped that, so everything could wait forever.

@@ -396,8 +396,12 @@ func _process(_delta: float) -> void:
 	instance.multimesh = group
 	add_child(instance)
 """, "main.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node3D"]\nscript = ExtResource("1")\n'})
-        done = subprocess.run(["xvfb-run", "-a", engine.find()["path"], "--path", path, "--resolution", "320x180", "--audio-driver", "Dummy"], capture_output=True, text=True, timeout=60)
-        self.assertEqual(done.returncode, 7, (done.stdout + done.stderr)[-2000:])
+        for thread in ("safe", "separate"):
+            done = subprocess.run(["xvfb-run", "-a", engine.find()["path"], "--path", path, "--resolution", "320x180", "--audio-driver", "Dummy", "--render-thread", thread], capture_output=True, text=True, timeout=60)
+            text = done.stdout + done.stderr
+            self.assertEqual(done.returncode, 7, (thread, text[-2000:]))
+            # Godot 4.8 refuses to clean up the device after a render thread of its own, and then doesn't save the pipelines.
+            self.assertNotIn("(finalize)", text, thread)
 
     def test_env(self) -> None:
         env = Env(self.new("balance"), axes=["move_left:move_right"], observe=["x", "speed", "angle", "spin"])
