@@ -4,6 +4,7 @@ They use whatever engine `./bouldercat doctor` finds and are skipped when there 
 """
 
 import json
+import os
 import re
 import shlex
 import shutil
@@ -263,6 +264,97 @@ func _ready() -> void:
         saved.with_name("before.json").write_text(json.dumps(before), encoding="utf-8")
         answer = run("bench", path, "--headless", "--seconds", "1", "--warmup", "0.2", "--baseline", str(saved.with_name("before.json")))
         self.assertIn("slower", codes(answer))
+
+    @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
+    def test_quitting_while_scripts_run_on_other_threads(self) -> None:
+        path = self.write({"main.gd": """extends Node2D
+
+var numbers := {}
+var lock := Mutex.new()
+var mesh := RenderingServer.mesh_create()
+var thread := Thread.new()
+
+
+func work(milliseconds: int) -> void:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < milliseconds:
+		var own := {}
+		for i in 200:
+			own[get_instance_id() + i] = name.length() # Uses the node.
+		lock.lock()
+		numbers = own
+		lock.unlock()
+
+
+func ask() -> void:
+	for i in 100:
+		RenderingServer.mesh_get_surface_count(mesh)
+		OS.delay_msec(4)
+
+
+func _ready() -> void:
+	for i in 5:
+		await get_tree().process_frame
+	match OS.get_environment("QUIT_WHILE"):
+		"task":
+			WorkerThreadPool.add_task(work.bind(600))
+		"group":
+			WorkerThreadPool.add_group_task(func(_i: int) -> void: work(300), 8)
+		"queue":
+			for i in 60:
+				WorkerThreadPool.add_task(work.bind(30))
+		"thread":
+			thread.start(work.bind(600))
+		"server":
+			WorkerThreadPool.add_task(ask)
+		"forever":
+			WorkerThreadPool.add_task(work.bind(60000))
+	for i in 3:
+		await get_tree().process_frame
+	get_tree().quit(7)
+"""})
+        started = {}
+        for case in ("nothing", "task", "group", "queue", "thread", "server", "forever"):
+            started[case] = subprocess.Popen([engine.find()["path"], "--headless", "--path", path], env={**os.environ, "QUIT_WHILE": case}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        for case, process in started.items():
+            text = process.communicate(timeout=60)[0]
+            self.assertEqual(process.returncode, 7, (case, text[-2000:]))
+            self.assertEqual("BCQUIT" in text, case != "nothing", (case, text[-2000:]))
+            self.assertNotIn("SCRIPT ERROR", text)
+
+    @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only in Bouldercat Engine")
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("xvfb-run"), "no virtual screen")
+    def test_quitting_while_the_gpu_still_has_to_answer(self) -> None:
+        path = self.write({"main.gd": """extends Node3D
+
+var mesh := SphereMesh.new()
+var count := 0
+
+
+func _ready() -> void:
+	var camera := Camera3D.new()
+	camera.position.z = 30.0
+	add_child(camera)
+
+
+func _process(_delta: float) -> void:
+	count += 1
+	if count > 6:
+		get_tree().quit(7) # In this last frame another group is added, and the engine asks the GPU where its instances are.
+	var group := MultiMesh.new()
+	group.transform_format = MultiMesh.TRANSFORM_3D
+	group.mesh = mesh
+	group.instance_count = 40
+	var places := PackedFloat32Array()
+	for i in 40:
+		places.append_array([1.0, 0.0, 0.0, i % 8 * 3.0 - 10.0, 0.0, 1.0, 0.0, i / 8 * 3.0 - 6.0, 0.0, 0.0, 1.0, -count])
+	group.buffer = places
+	var instance := MultiMeshInstance3D.new()
+	instance.multimesh = group
+	add_child(instance)
+""", "main.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node3D"]\nscript = ExtResource("1")\n'})
+        done = subprocess.run(["xvfb-run", "-a", engine.find()["path"], "--path", path, "--resolution", "320x180", "--audio-driver", "Dummy"], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 7, (done.stdout + done.stderr)[-2000:])
 
     def test_env(self) -> None:
         env = Env(self.new("balance"), axes=["move_left:move_right"], observe=["x", "speed", "angle", "spin"])

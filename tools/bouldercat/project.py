@@ -300,6 +300,8 @@ class Game:
         code = self.process.wait()
         self._close_input()
         self.saves.close()
+        if answered and code not in (0, 1):  # The two that the harness gives.
+            self.result.problem("crash_when_quitting", f"All work was done, but then the engine crashed while quitting (exit code {code}).", severity="warning", hint="Often a script that still runs on a thread. End it in _exit_tree(), with wait_to_finish().")
         if not answered and not any(p["code"] == "timeout" for p in self.result.problems):
             self.result.problem("engine_stopped", f"The engine stopped early (exit code {code}).", hint="The last lines of the log are in data.log_tail.")
             self.result.data["log_tail"] = self.log.tail[-20:]

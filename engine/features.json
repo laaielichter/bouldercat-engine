@@ -416,6 +416,15 @@
    "what": "Pausing resets physics interpolation once per branch of the tree instead of once per node."
   },
   {
+   "name": "quit_wait",
+   "default": true,
+   "group": "processor",
+   "platform": "all",
+   "startup_only": true,
+   "image": "same",
+   "what": "When a game is closed, waits for scripts that still run on worker threads or a Thread before their scene is deleted. After 3 seconds the program stops without cleaning up. Without this it can crash."
+  },
+  {
    "name": "gpu_detail",
    "default": false,
    "group": "measuring",

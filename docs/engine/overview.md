@@ -12,8 +12,9 @@ game depends on what it draws, so measure it (`docs/measuring.md`).
 - **MultiMesh**: only instances on screen are drawn, when the shader allows it. See `docs/engine/instance-culling.md`.
 - **Order of drawing**: near before far, solid before leaves.
 - **Shaders**: built on their own threads, and remembered. See `docs/engine/shaders.md`.
-- **Repairs**: a hang when all worker threads wait for each other, a crash when quitting, soft shadows that disappear close
-  to the camera, shadows that disappear in one frame, objects that smear with temporal antialiasing.
+- **Repairs**: a hang when all worker threads wait for each other, crashes when quitting (also while scripts still run on
+  other threads), soft shadows that disappear close to the camera, shadows that disappear in one frame, objects that smear
+  with temporal antialiasing.
 - **Errors**: calling a method on null in a script says which one.
 
 ## Only on some computers

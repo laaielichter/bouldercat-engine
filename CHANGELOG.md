@@ -16,3 +16,8 @@ Repaired after a new agent built a game with only this repository:
 - No false errors on a computer without a graphics card or sound; `play` has `--renderer`.
 - Errors in shaders and missing files have the right file and line, once.
 - `play` begins with the start screen. A misspelled field in a step is an error. A test that never ends is named.
+
+Repaired in the engine:
+
+- A rare crash when quitting, when the graphics card answered a question about a MultiMesh after it had been cleaned up.
+- A crash when quitting while scripts still run on other threads. The switch is `quit_wait`.

@@ -124,6 +124,7 @@ Tests, `play` and learning use the names of the actions, not the keys.
 
 - Many copies of the same thing: one `MultiMeshInstance3D`, not thousands of nodes.
 - No `find_child()` or `get_nodes_in_group()` in `_process`. Look it up once and keep it.
-- Heavy work doesn't belong in one frame. Spread it out, or use `WorkerThreadPool`.
+- Heavy work doesn't belong in one frame. Spread it out, or use `WorkerThreadPool`. End what still runs there in
+  `_exit_tree()`. Otherwise the official Godot can crash when the game is closed; Bouldercat Engine waits up to 3 seconds.
 - Few lamps with shadows. Give every lamp a range.
 - `visibility_range_end` on whatever is too small to see far away.
