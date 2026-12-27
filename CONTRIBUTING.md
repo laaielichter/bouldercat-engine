@@ -1,6 +1,7 @@
 # Contributing
 
-Contributions are welcome, from people and from agents.
+Contributions are welcome, from people and from agents. A good first one: let a model do the [tasks](docs/tasks.md) and share the
+result.
 
 1. For something large, open an issue first.
 2. Read [AGENTS.md](AGENTS.md); it is short and also meant for people. For the engine itself:

@@ -96,6 +96,7 @@ def parser() -> Parser:
     p.add_argument("name", nargs="?", default="", help="of the task; for run: one or more separated by commas, or none for all")
     p.add_argument("folder", nargs="?", default="", help="for start and score: where the project is")
     p.add_argument("--agent", default="", help="for run: a command that gets the assignment as its last argument, such as 'claude -p'")
+    p.add_argument("--model", default="", help="for run: name and version of the model, kept with the result")
     p.add_argument("--output", default="bouldercat_tasks", help="for run: a new folder for the projects, logs and result.json")
     p.add_argument("--limit", type=float, default=1800.0, help="for run: seconds the agent gets for each task (default 1800)")
     p.add_argument("--timeout", type=float, default=120.0, help="seconds before the scoring of a task is stopped (default 120)")
@@ -165,7 +166,7 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         if a.action == "list":
             tasks.overview(result)
         elif a.action == "run":
-            tasks.run(result, engine.find(a.engine)["path"], agent=a.agent, chosen=words(a.name), output=a.output, limit=a.limit, timeout=a.timeout)
+            tasks.run(result, engine.find(a.engine)["path"], agent=a.agent, model=a.model, chosen=words(a.name), output=a.output, limit=a.limit, timeout=a.timeout)
         elif not a.name or not a.folder:
             raise Stop("usage", f"task {a.action} needs the name of a task and a folder.", f"./bouldercat task {a.action} <name> <folder>", EXIT_USAGE)
         elif a.action == "start":

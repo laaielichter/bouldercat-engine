@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import shlex
 import shutil
 import subprocess
@@ -16,7 +17,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import project
+from . import __version__, project
+from .engine import version
 from .result import REPO, Result, Stop
 
 TASKS = REPO / "tasks"
@@ -75,7 +77,7 @@ def score_one(result: Result, engine: str, name: str, folder: str, timeout: floa
     result.data.update(found)
 
 
-def run(result: Result, engine: str, *, agent: str, chosen: list[str], output: str, limit: float, timeout: float) -> None:
+def run(result: Result, engine: str, *, agent: str, model: str, chosen: list[str], output: str, limit: float, timeout: float) -> None:
     """Lets an agent do the tasks, each in a folder of its own, and scores them. The agent is any command that takes the
     assignment as its last argument. It is not started through a shell."""
     try:
@@ -110,5 +112,10 @@ def run(result: Result, engine: str, *, agent: str, chosen: list[str], output: s
             found = {"task": name, "solved": False, "passed": 0, "tests": 0, "problems": [{"code": stop.code, "message": stop.message}]}
         found["problems"] = [f"{p.get('file', '')}: {p['message']}".lstrip(": ")[:300] for p in found["problems"][:10]]
         done.append({**found, "seconds": seconds, "ended": ended})
-    result.data.update({"agent": agent, "solved": sum(d["solved"] for d in done), "of": len(done), "results": done, "folder": str(top)})
-    (top / "result.json").write_text(json.dumps(result.data, ensure_ascii=False, indent=1), encoding="utf-8")
+    # Made to be shared, so without the folders and the whole command of whoever ran it.
+    outcome = {
+        "model": model, "agent": Path(command[0]).stem, "date": time.strftime("%Y-%m-%d"), "bouldercat": __version__, "engine": version(engine), "system": platform.system(),
+        "limit": limit, "solved": sum(d["solved"] for d in done), "of": len(done), "results": done,
+    }
+    (top / "result.json").write_text(json.dumps(outcome, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    result.data.update({**outcome, "folder": str(top)})

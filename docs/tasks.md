@@ -25,7 +25,7 @@ A task is `solved` when every test passes and `check` finds no errors. `passed` 
 `--agent` is any command that gets the assignment as its last argument and works in the current folder:
 
 ```sh
-./bouldercat task run --agent 'claude -p' --output results
+./bouldercat task run --agent 'claude -p --permission-mode acceptEdits' --model claude-opus-5-6 --output my_results
 ./bouldercat task run platform_jump,guard_3d --agent 'python3 my_agent.py'
 ```
 
@@ -40,6 +40,17 @@ Each task gets a new folder and at most `--limit` seconds. The projects, the out
 - One try says little. Do several, and give the model, its version, the date and the limit with the result.
 - A claim about people needs people who did the same tasks, with the same time.
 - Six small tasks say something about these tasks, not about making games as a whole.
+
+## Sharing a result
+
+Every model is welcome, large or small, local or not, and so are people. Copy `result.json` to `results/<model>-<date>.json` and
+open a pull request. It holds no folders and not the whole command, but read it before you share it. Say in the pull request:
+
+- the exact model and version, the agent program, and the switches you used;
+- how many tries you did. Share all of them, also the bad ones;
+- whether the agent looked at `tasks/`, on the internet or elsewhere for a solution.
+
+A failed task is as useful as a solved one: it shows what the engine or its documentation has to do better.
 
 ## Adding a task
 

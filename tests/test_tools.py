@@ -251,10 +251,10 @@ func _ready() -> void:
         agent.write_text("import pathlib, sys\nassert 'TASK.md' in sys.argv[-1] and pathlib.Path('TASK.md').is_file()\n"
                          f"pathlib.Path('inventory.gd').write_text(pathlib.Path({str(REPO / 'tasks/inventory/solution/inventory.gd')!r}).read_text())\n", encoding="utf-8")
         output = self.folder / "out"
-        answer = run("task", "run", "inventory", "--agent", shlex.join([sys.executable, str(agent)]), "--output", str(output))
+        answer = run("task", "run", "inventory", "--agent", shlex.join([sys.executable, str(agent)]), "--model", "none", "--output", str(output))
         self.assertEqual((answer["data"]["solved"], answer["data"]["of"]), (1, 1), answer)
         self.assertEqual(answer["data"]["results"][0]["ended"], "by itself")
-        self.assertTrue((output / "result.json").is_file())
+        self.assertNotIn(str(self.folder), (output / "result.json").read_text(encoding="utf-8"))
         self.assertFalse((output / "tools" / "tasks").exists())
         self.assertEqual(codes(run("task", "run", "--agent", "no_such_program")), ["agent_not_found"])
 
