@@ -190,6 +190,8 @@ def build(result: Result, *, target: str, jobs: int, reset: bool, optimize_for: 
         done = run(command, cwd=SOURCE, stdout=output, stderr=subprocess.STDOUT, env={**os.environ, "BUILD_NAME": "bouldercat"})
     result.data["log"] = str(log_file)
     if done.returncode != 0:
+        if "Python `zstandard` module is needed" in log_file.read_text(encoding="utf-8", errors="replace"):
+            raise Stop("zstandard_missing", "The Python package zstandard is not installed.", "python -m pip install zstandard")
         for number, line in enumerate(log_file.read_text(encoding="utf-8", errors="replace").splitlines()):
             if ": error" in line or line.startswith("ERROR:") or "fatal error" in line or line.startswith("scons: ***"):
                 parts = line.split(":")

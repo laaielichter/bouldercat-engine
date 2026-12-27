@@ -446,6 +446,57 @@ func agent_state() -> Dictionary:
         self.assertEqual(len(pictures["1"]), 2)
         self.assertEqual(pictures["1"], pictures["0"])
 
+    @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only in Bouldercat Engine")
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("xvfb-run"), "no virtual screen")
+    def test_large_uploads_give_the_same_picture(self) -> None:
+        path = self.write({"main.gd": """extends Node3D
+
+var thread := Thread.new()
+
+
+func make() -> Array: # A picture with mipmaps and a mesh, both far above 1 MB, and small ones in between.
+	var result := []
+	for size: int in [1024, 16, 1500, 8]:
+		var bytes := PackedByteArray()
+		bytes.resize(size * size * 4)
+		for i in size * size:
+			bytes.encode_u32(i * 4, 0xff000000 | (i * 2654435 & 0xffffff))
+		var image := Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, bytes)
+		image.generate_mipmaps()
+		result.append(ImageTexture.create_from_image(image))
+		var sphere := SphereMesh.new()
+		sphere.radial_segments = mini(size, 300)
+		sphere.rings = mini(size, 200)
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sphere.get_mesh_arrays())
+		result.append(mesh)
+	return result
+
+
+func _ready() -> void:
+	var camera := Camera3D.new()
+	camera.position.z = 3.0
+	add_child(camera)
+	thread.start(make)
+	var made: Array = make() + (thread.wait_to_finish() as Array)
+	for i in made.size() / 2:
+		var ball := MeshInstance3D.new()
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.albedo_texture = made[i * 2]
+		ball.mesh = made[i * 2 + 1]
+		ball.material_override = material
+		ball.position = Vector3(i % 4 - 1.5, i / 4 - 0.5, 0.0)
+		add_child(ball)
+""", "main.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node3D"]\nscript = ExtResource("1")\n'})
+        pictures = []
+        for switch in ("1", "0"):
+            with unittest.mock.patch.dict(os.environ, {"BOULDERCAT_LARGE_UPLOADS": switch}):
+                answer = run("shot", path, "--at", "0.1", "--size", "256x144", "--output", str(self.folder / f"{switch}.png"))
+            self.assertEqual(answer["problems"], [])
+            pictures.append(Path(answer["data"]["pictures"][0]["path"]).read_bytes())
+        self.assertEqual(*pictures)
+
     @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
     def test_quitting_while_scripts_run_on_other_threads(self) -> None:
         path = self.write({"main.gd": """extends Node2D

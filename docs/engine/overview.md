@@ -18,7 +18,9 @@ game depends on what it draws, so measure it (`docs/measuring.md`).
   when quitting (also while scripts still run on other threads), pipelines that aren't saved when drawing has its own
   thread, soft shadows that disappear close to the camera, shadows that disappear in one frame, objects that smear with
   temporal antialiasing.
-- **Errors**: calling a method on null in a script says which one.
+- **Loading**: drawing doesn't wait for a large picture or model that a loading thread is copying.
+- **Errors**: calling a method on null in a script says which one. In a release build the script then goes on with an empty
+  value, instead of closing the game without a message.
 
 ## Only on some computers
 
