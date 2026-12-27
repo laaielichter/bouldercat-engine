@@ -21,16 +21,18 @@ each line. This works from any language. With MCP: `play_start`, `play_step`, `p
 
 | Field | Meaning |
 |---|---|
-| `frames` | how many frames of 1/60 s pass (default 1) |
+| `frames` | how many frames of 1/60 s pass (default 1, at most 36000) |
 | `actions` | input actions held during this step: `["jump"]`, or with a strength: `{"steer_left": 0.4}` |
 | `keys` | keys held during this step: `["A", "Space"]` |
-| `mouse` | `{"x": 100, "y": 40, "click": "left"}`; click is `left`, `right` or `middle`, and optional |
+| `mouse` | `{"x": 100, "y": 40, "click": "left"}`; click is `left`, `right` or `middle`, and optional. `"hold": "left"` keeps the button down during this step, to drag or to keep firing. |
 | `image` | `true`: also make a picture. The answer has its path. |
 | `nodes` | `false`: leave out nodes and texts, for speed |
 | `limit` | the most nodes and texts to list (default 40) |
 
 Whatever isn't named in a step is let go. A field that doesn't exist is an error, and then nothing happens. Other commands:
 `{"cmd": "reset", "seed": 3}`, `{"cmd": "state"}` and `{"cmd": "quit"}`. With MCP: `play_step` with `"reset": 3`.
+
+The last answer has the event `ended`, with the `reason`: you asked for it, or the game quit by itself.
 
 To press a button, pass on what `texts` says: `"click": {"x": 320, "y": 214}` becomes
 `"mouse": {"x": 320, "y": 214, "click": "left"}`. These are the coordinates of the game, as in `size`, whatever the size of

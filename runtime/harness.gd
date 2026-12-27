@@ -13,6 +13,7 @@ var mode := ""
 var frame := 0 # Since the scene is there.
 var ready_to_go := false
 var failed := false
+var answered := false
 
 # bench
 var last_usec := 0
@@ -24,6 +25,7 @@ var frames_left := 0
 var held := {}
 var pending_image := ""
 var mouse_position := Vector2.ZERO
+var mouse_held := "" # left, right, middle or nothing
 var sending := false
 
 ## On a virtual screen the pointer moves along, for games that ask where it is. The events that gives would be double.
@@ -40,6 +42,7 @@ func _initialize() -> void:
 	var parsed: Variant = JSON.parse_string(OS.get_environment("BOULDERCAT_JOB"))
 	if not parsed is Dictionary:
 		_send({"event": "fatal", "message": "BOULDERCAT_JOB is missing or is not a JSON object"})
+		answered = true
 		quit(3)
 		return
 	job = parsed
@@ -93,12 +96,19 @@ func _process(_delta: float) -> bool:
 	return false
 
 
+# The engine is about to stop. Without a result it was the game that asked for it.
+func _finalize() -> void:
+	if not answered:
+		_send({"event": "quit", "mode": mode, "frames": frame})
+
+
 func _send(message: Dictionary) -> void:
 	printerr(MARK + JSON.stringify(_plain(message)))
 
 
 func _finish(data: Dictionary, code := 0) -> void:
 	ready_to_go = false
+	answered = true
 	data["event"] = "result"
 	_send(data)
 	quit(code)
@@ -208,6 +218,9 @@ class Tester:
 
 	func eq(actual: Variant, expected: Variant, message := "") -> bool:
 		checks += 1
+		if actual is StringName and expected is String or actual is String and expected is StringName:
+			actual = str(actual) # The names of nodes and actions, compared with a text.
+			expected = str(expected)
 		if typeof(actual) == typeof(expected) or (actual is float or actual is int) and (expected is float or expected is int):
 			if actual == expected:
 				return true
@@ -231,7 +244,12 @@ class Tester:
 
 	## Opens a scene for this test. It is removed again when the test is done.
 	func scene(path: String) -> Node:
-		var node: Node = (load(path) as PackedScene).instantiate()
+		var packed := load(path) as PackedScene if ResourceLoader.exists(path) else null
+		if packed == null:
+			checks += 1
+			fail("the scene %s could not be loaded" % path)
+			return null
+		var node: Node = packed.instantiate()
 		opened.append(node)
 		tree.root.add_child(node)
 		await tree.process_frame
@@ -240,12 +258,25 @@ class Tester:
 	## Lets the game run for a number of physics frames, optionally while input actions are held.
 	func frames(count: int, actions := []) -> void:
 		for action: String in actions:
-			Input.action_press(action)
+			_press(action, true)
 		for i in count:
 			await tree.physics_frame
 		for action: String in actions:
-			Input.action_release(action)
+			_press(action, false)
 		await tree.process_frame
+
+	# As an event, so that _input() and _unhandled_input() of the game get it too.
+	func _press(action: String, pressed: bool) -> void:
+		if not InputMap.has_action(action):
+			if pressed:
+				fail("there is no input action '%s'" % action)
+			return
+		var event := InputEventAction.new()
+		event.action = action
+		event.pressed = pressed
+		event.strength = 1.0 if pressed else 0.0
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
 
 
 func _test() -> void:
@@ -254,6 +285,7 @@ func _test() -> void:
 	var filter := str(job.get("filter", ""))
 	var passed := 0
 	var tests := []
+	var normal_speed := Engine.time_scale
 	for path in files:
 		if not path.get_file().begins_with("test_"):
 			continue
@@ -280,6 +312,11 @@ func _test() -> void:
 				object.queue_free()
 			elif not object is RefCounted:
 				object.free()
+			# What a test leaves behind must not change the next one.
+			if current_scene:
+				unload_current_scene()
+			paused = false
+			Engine.time_scale = normal_speed
 			await process_frame
 			for failure: Dictionary in tester.failures:
 				_send({"event": "problem", "code": "test_failed", "message": "%s: %s" % [name, failure.message], "file": failure.file if failure.file else path, "line": failure.line})
@@ -322,7 +359,7 @@ func _shot() -> void:
 		while frame < int(moment * 60.0):
 			await process_frame
 		await RenderingServer.frame_post_draw
-		var picture := _picture(str(job.output) % pictures.size() if str(job.output).contains("%d") else str(job.output))
+		var picture := _picture(str(job.output).replace("%d", str(pictures.size())))
 		if picture.is_empty():
 			_fail("no_picture", "No picture could be made.")
 			return
@@ -419,6 +456,10 @@ func _apply_input(command: Dictionary) -> void:
 	held = wanted
 
 	var mouse: Variant = command.get("mouse")
+	var hold := str(mouse.get("hold", "")) if mouse is Dictionary else ""
+	if mouse_held and mouse_held != hold:
+		_mouse_button(mouse_held, false)
+		mouse_held = ""
 	if mouse is Dictionary:
 		# The step has the coordinates of the game, the engine expects those of the window.
 		var to_window := root.get_final_transform()
@@ -427,21 +468,34 @@ func _apply_input(command: Dictionary) -> void:
 		motion.position = to_window * place
 		motion.global_position = motion.position
 		motion.relative = to_window.basis_xform(place - mouse_position)
+		motion.button_mask = _mouse_mask()
 		if job.get("virtual_screen", false):
 			Input.warp_mouse(motion.position)
 		_event(motion)
 		mouse_position = place
 		if mouse.has("click"):
 			for pressed: bool in [true, false]:
-				var button := InputEventMouseButton.new()
-				button.button_index = {"left": MOUSE_BUTTON_LEFT, "right": MOUSE_BUTTON_RIGHT, "middle": MOUSE_BUTTON_MIDDLE}.get(str(mouse.click), MOUSE_BUTTON_LEFT)
-				button.pressed = pressed
-				button.position = motion.position
-				button.global_position = motion.position
-				_event(button)
+				_mouse_button(str(mouse.click), pressed)
+		if hold and mouse_held != hold:
+			mouse_held = hold
+			_mouse_button(hold, true)
 	sending = true
 	Input.flush_buffered_events()
 	sending = false
+
+
+func _mouse_mask() -> int:
+	return {"left": MOUSE_BUTTON_MASK_LEFT, "right": MOUSE_BUTTON_MASK_RIGHT, "middle": MOUSE_BUTTON_MASK_MIDDLE}.get(mouse_held, 0)
+
+
+func _mouse_button(name: String, pressed: bool) -> void:
+	var button := InputEventMouseButton.new()
+	button.button_index = {"left": MOUSE_BUTTON_LEFT, "right": MOUSE_BUTTON_RIGHT, "middle": MOUSE_BUTTON_MIDDLE}[name]
+	button.pressed = pressed
+	button.button_mask = _mouse_mask() if pressed else 0
+	button.position = root.get_final_transform() * mouse_position
+	button.global_position = button.position
+	_event(button)
 
 
 # False when there is no such action or key.
@@ -461,7 +515,7 @@ func _hold(entry: String, strength: float) -> bool:
 
 
 func _describe(node: Node, result: Array, texts: Array, limit: int) -> void:
-	if node is CanvasItem and not node.visible or node is Node3D and not node.visible:
+	if (node is CanvasItem or node is CanvasLayer or node is Node3D or node is Window) and not node.visible:
 		return
 	if (node is Label or node is Button or node is RichTextLabel) and str(node.text).strip_edges() and texts.size() < limit:
 		var entry := {"text": str(node.text).left(200), "path": str(root.get_path_to(node))}
@@ -571,7 +625,7 @@ func _answer(command: Dictionary) -> void:
 			_send({"event": "problem", "code": "no_picture", "message": "There are no pictures without a window.", "hint": "Start play with --window."})
 		else:
 			RenderingServer.force_draw(false)
-			observation["image"] = _picture(str(job.output) % frame)
+			observation["image"] = _picture(str(job.output).replace("%d", str(frame)))
 	_send(observation)
 
 #endregion

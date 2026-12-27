@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import platform
@@ -65,8 +66,7 @@ def find(explicit: str | None = None) -> dict[str, str]:
 
 
 def kind_of(path: Path) -> str:
-    done = run([str(path), "--headless", "--version"], capture_output=True, timeout=60)
-    return "bouldercat" if ".bouldercat." in done.stdout else "godot"
+    return "bouldercat" if ".bouldercat." in version(path) else "godot"
 
 
 def setup(result: Result) -> None:
@@ -80,8 +80,12 @@ def setup(result: Result) -> None:
         folder.mkdir(parents=True, exist_ok=True)
         archive = folder / "download.zip"
         log(f"Downloading {pin['url']}")
-        with urllib.request.urlopen(pin["url"], timeout=60) as source, archive.open("wb") as file:
-            shutil.copyfileobj(source, file)
+        try:
+            with urllib.request.urlopen(pin["url"], timeout=60) as source, archive.open("wb") as file:
+                shutil.copyfileobj(source, file)
+        except (OSError, http.client.HTTPException) as e:
+            archive.unlink(missing_ok=True)
+            raise Stop("download_failed", f"The download of Godot failed: {e}", "Is there a network, and may it reach github.com? Or install Godot 4.8 yourself and set BOULDERCAT_ENGINE to its path.") from None
         checksum = hashlib.sha512(archive.read_bytes()).hexdigest()
         if checksum != pin["sha512"]:
             archive.unlink()
@@ -90,13 +94,20 @@ def setup(result: Result) -> None:
             z.extract(pin["executable"], folder)
         archive.unlink()
         target.chmod(target.stat().st_mode | stat.S_IXUSR)
-    remember("godot", target)
     result.data["engine"] = {"path": str(target), "kind": "godot", "version": version(target)}
+    remember("godot", target)
     result.next.append("./bouldercat new my_game")
 
 
 def version(path: str | Path) -> str:
-    return run([str(path), "--headless", "--version"], capture_output=True, timeout=60).stdout.strip().splitlines()[-1]
+    try:
+        done = run([str(path), "--headless", "--version"], capture_output=True, timeout=60)
+        lines, why = done.stdout.strip().splitlines(), done.stderr.strip()[-300:] or f"exit code {done.returncode}"
+    except (OSError, subprocess.TimeoutExpired) as e:
+        lines, why = [], str(e)
+    if not lines:
+        raise Stop("engine_not_working", f"{path} doesn't start as an engine: {why}", "Is it the right file for this computer? On Linux a library may be missing.")
+    return lines[-1]
 
 
 # --------------------------------------------------------------------------------------------------------------------------

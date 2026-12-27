@@ -53,6 +53,8 @@ def attempt(env: Env, network: list[dict[str, Any]], seed: int) -> float:
 def train(result: Result, engine_path: str | None, project: str, *, axes: list[str], observe: list[str], hidden: list[int], population: int, generations: int, episodes: int, goal: float, frames: int, max_steps: int, workers: int, seed: int, scene: str, output: str, timeout: float) -> None:
     if not axes:
         raise Stop("usage", "Name what the network controls with --axes.", "For example --axes move_left:move_right,jump", 2)
+    path = Path(output).expanduser().resolve() if output else Path(project).expanduser().resolve() / "policy.json"
+    path.parent.mkdir(parents=True, exist_ok=True)  # Now, and not after all the work is done.
     chance = random.Random(seed)
     envs: list[Env] = []
     began = time.monotonic()
@@ -91,7 +93,6 @@ def train(result: Result, engine_path: str | None, project: str, *, axes: list[s
     finally:
         for env in envs:
             env.close()
-    path = Path(output).expanduser().resolve() if output else Path(project).expanduser().resolve() / "policy.json"
     network = [{"weights": [[round(w, 6) for w in row] for row in layer["weights"]], "bias": [round(b, 6) for b in layer["bias"]]} for layer in layers(middle, sizes)]
     path.write_text(json.dumps({"activation": "tanh", "inputs": observe, "outputs": axes, "frames": frames, "layers": network}), encoding="utf-8")
     result.data.update({"policy": str(path), "sizes": sizes, "weights": count, "generations": len(history), "history": history, "trial_scores": {"attempts": trials, "mean": round(sum(final) / trials, 3), "worst": round(min(final), 3)}, "seconds": round(time.monotonic() - began, 1)})

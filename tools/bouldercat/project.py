@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import os
 import queue
 import re
@@ -77,6 +79,7 @@ class Log:
         self.seen: dict[tuple[Any, ...], dict[str, Any]] = {}
         self.current_file = ""
         self.tail: list[str] = []
+        self.script_errors = 0
 
     def feed(self, line: str) -> dict[str, Any] | None:
         """Returns the message if this line comes from the harness."""
@@ -87,6 +90,8 @@ class Log:
             try:
                 message = json.loads(line[at + len(MARK):])
             except ValueError:
+                return None
+            if not isinstance(message, dict):
                 return None
             if message.get("event") == "file":
                 self.current_file = message["path"]
@@ -131,6 +136,7 @@ class Log:
             self.add("warning", "engine_warning", message, "", 0, "")
 
     def add(self, severity: str, code: str, message: str, file: str, line: int, hint: str) -> None:
+        self.script_errors += code == "script_error"
         inside = _PLACE_IN_TEXT.match(message)
         if inside:
             file, line, message = inside["file"], int(inside["line"]), inside["message"]
@@ -216,8 +222,10 @@ class Game:
         self.result, self.log = result, Log(result, project)
         self.saves = Saves(project, window)
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, **(environment or {}), Saves.VARIABLE: self.saves.folder.name, "BOULDERCAT_JOB": json.dumps(job)}, start_new_session=os.name != "nt")
-        self.lines: queue.Queue[str | None] = queue.Queue()
-        threading.Thread(target=self._read, daemon=True).start()
+        # With a limit, so that a game that never stops printing waits for us instead of filling the memory.
+        self.lines: queue.Queue[str | None] = queue.Queue(maxsize=10000)
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
 
     def _read(self) -> None:
         assert self.process.stdout
@@ -229,8 +237,11 @@ class Game:
     def messages(self, timeout: float) -> Iterator[dict[str, Any]]:
         end = time.monotonic() + timeout
         while True:
+            left = end - time.monotonic()
             try:
-                line = self.lines.get(timeout=max(0.01, end - time.monotonic()))
+                if left <= 0:  # Also when lines keep coming.
+                    raise queue.Empty
+                line = self.lines.get(timeout=left)
             except queue.Empty:
                 self.stop()
                 self.log.close()
@@ -269,12 +280,25 @@ class Game:
                     os.killpg(self.process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+        until = time.monotonic() + 2
+        while self.reader.is_alive() and time.monotonic() < until:  # It may be waiting for room.
+            try:
+                self.lines.get(timeout=0.05)
+            except queue.Empty:
+                pass
         self.process.wait()
         self._close_input()
         self.saves.close()
 
     def finish(self, timeout: float) -> dict[str, Any]:
-        """Waits for the result."""
+        """Waits for the result. The game never outlives this, whatever ends it: an error, Ctrl+C or a signal."""
+        try:
+            return self._finish(timeout)
+        except BaseException:
+            self.stop()
+            raise
+
+    def _finish(self, timeout: float) -> dict[str, Any]:
         answer: dict[str, Any] = {}
         tests: list[dict[str, Any]] = []
         running: dict[str, Any] = {}
@@ -282,16 +306,21 @@ class Game:
             if message.get("event") == "result":
                 answer = message
             elif message.get("event") == "test":
-                running = message
+                running, errors = message, self.log.script_errors
             elif message.get("event") == "tested":
-                tests.append(message["test"])
+                # A script error ends a test halfway, so the checks after it were never made.
+                tests.append({**message["test"], "ok": message["test"]["ok"] and self.log.script_errors == errors})
                 running = {}
+            elif message.get("event") == "quit":
+                if message["mode"] == "run":  # Nothing wrong with that, but the rest was not seen.
+                    answer = {"frames": message["frames"], "quit": True}
+                self.result.problem("game_quit", f"The game quit by itself after {message['frames']} frames.", severity="warning" if answer else "error", hint="Something in it calls get_tree().quit().")
             elif message.get("event") == "fatal":
                 raise Stop("harness_failed", message["message"])
         self._ended(bool(answer))
         if running and not answer:  # The one that never ended.
             self.result.problems[-1].update({"message": f"{running['name']}: {self.result.problems[-1]['message']}", "file": running["file"]})
-        if tests and not answer:
+        if tests:
             answer = {"tests": tests, "passed": sum(t["ok"] for t in tests), "failed": sum(not t["ok"] for t in tests)}
         answer.pop("event", None)
         return answer
@@ -302,7 +331,7 @@ class Game:
         self.saves.close()
         if answered and code not in (0, 1):  # The two that the harness gives.
             self.result.problem("crash_when_quitting", f"All work was done, but then the engine crashed while quitting (exit code {code}).", severity="warning", hint="Often a script that still runs on a thread. End it in _exit_tree(), with wait_to_finish().")
-        if not answered and not any(p["code"] == "timeout" for p in self.result.problems):
+        if not answered and not any(p["code"] in ("timeout", "game_quit") for p in self.result.problems):
             self.result.problem("engine_stopped", f"The engine stopped early (exit code {code}).", hint="The last lines of the log are in data.log_tail.")
             self.result.data["log_tail"] = self.log.tail[-20:]
 
@@ -320,11 +349,36 @@ def import_project(engine: str, project: Path, result: Result, timeout: float) -
     for line in (done.stdout + done.stderr).decode("utf-8", "replace").splitlines():
         log.feed(line)
     log.close()
+    (output_folder(project) / "imported").write_text(import_state(project), encoding="utf-8")
+
+
+_NOT_IMPORTED = {".tscn", ".tres", ".gdshader", ".gdshaderinc", ".godot", ".uid", ".cfg", ".json", ".md", ".txt"}
+
+
+def import_state(project: Path) -> str:
+    """A checksum that changes when something has to be imported: a picture, sound or model, or the name of a class."""
+    state = hashlib.sha256()
+    for folder, folders, names in os.walk(project):
+        folders[:] = sorted(f for f in folders if not f.startswith(".") and not Path(folder, f, ".gdignore").exists())
+        for name in sorted(names):
+            path = Path(folder, name)
+            if name.startswith(".") or path.suffix in _NOT_IMPORTED:
+                continue
+            try:
+                if path.suffix == ".gd":
+                    what = "\n".join(re.findall(r"^(?:class_name|extends|@tool|@icon|@abstract)\b.*", path.read_text(encoding="utf-8", errors="replace"), re.M))
+                else:
+                    what = f"{path.stat().st_size} {path.stat().st_mtime_ns}"
+            except OSError:
+                continue  # Removed in the meantime, or a link to nothing.
+            state.update(f"{path.relative_to(project).as_posix()}\0{what}\0".encode())
+    return state.hexdigest()
 
 
 def ensure_imported(engine: str, project: Path, timeout: float) -> None:
     """For commands where problems with the import would show up again anyway."""
-    if not (project / ".godot" / "global_script_class_cache.cfg").is_file():
+    known = project / ".bouldercat" / "imported"
+    if not (project / ".godot" / "global_script_class_cache.cfg").is_file() or not known.is_file() or known.read_text(encoding="utf-8") != import_state(project):
         import_project(engine, project, Result("import"), timeout)
 
 
@@ -338,6 +392,8 @@ def new(result: Result, folder: str, template: str) -> None:
     if template not in names:
         raise Stop("template_unknown", f"There is no template '{template}'.", f"There are: {', '.join(names)}.", 2)
     target = Path(folder).expanduser().resolve()
+    if target.exists() and not target.is_dir():
+        raise Stop("folder_not_empty", f"{target} is a file.", "Choose another folder.", 2)
     if target.exists() and any(target.iterdir()):
         raise Stop("folder_not_empty", f"{target} is not empty.", "Choose another folder.", 2)
     shutil.copytree(source, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".godot", ".bouldercat"))
@@ -389,6 +445,8 @@ def test(result: Result, engine: str, project: Path, *, filter: str, seed: int, 
 def shot(result: Result, engine: str, project: Path, *, moments: list[float], output: str, size: str, scene: str, seed: int, renderer: str, timeout: float) -> None:
     ensure_imported(engine, project, timeout)
     path = Path(output).expanduser().resolve() if output else output_folder(project) / "shot_%d.png"
+    if len(moments) > 1 and "%d" not in path.name:  # Otherwise each picture would replace the one before.
+        path = path.with_name(f"{path.stem}_%d{path.suffix}")
     result.data.update(Game(engine, project, {"mode": "shot", "moments": moments, "output": str(path), "scene": scene, "seed": seed}, result, window=True, size=size, renderer=renderer).finish(timeout))
 
 
@@ -423,6 +481,13 @@ def _measure(result: Result, engine: str, project: Path, *, seconds: float, warm
 
 def bench(result: Result, engine: str, project: Path, *, rounds: int, compare: str, output: str, baseline: str, tolerance: float, **options: Any) -> None:
     """Measures frame times. With --compare, one switch of the engine is measured on and off in turns."""
+    if compare and baseline:
+        raise Stop("usage", "--compare and --baseline don't go together.", exit_code=2)
+    before = read_baseline(baseline) if baseline else None
+    if compare:
+        switches = [f["name"] for f in json.loads((REPO / "engine" / "features.json").read_text(encoding="utf-8"))["features"]]
+        if compare not in switches:
+            raise Stop("feature_unknown", f"There is no switch '{compare}'.", "./bouldercat features", 2)
     ensure_imported(engine, project, options["timeout"])
     if options["window"] is False:
         result.problem("not_drawn", "Measured without drawing: this only says something about scripts and physics.", severity="warning", hint="Leave out --headless on a computer with a graphics card.")
@@ -449,10 +514,27 @@ def bench(result: Result, engine: str, project: Path, *, rounds: int, compare: s
     if rounds > 1:
         result.data["runs"] = [r["measured"] for r in runs]
     path = Path(output).expanduser().resolve() if output else output_folder(project) / ("bench.json" if options["window"] else "bench_headless.json")
-    if baseline:
-        compare_with(result, json.loads(Path(baseline).read_text(encoding="utf-8")), tolerance)
+    if before:
+        compare_with(result, before, tolerance)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result.data, indent=1), encoding="utf-8")
     result.data["saved"] = str(path)
+
+
+_TIMES = ("frame_ms_median", "frame_ms_p99")
+_PEAKS = ("draw_calls", "primitives", "video_memory_mb", "memory_mb")
+
+
+def read_baseline(name: str) -> dict[str, Any]:
+    """Before measuring, so that a wrong name doesn't cost the whole measurement."""
+    try:
+        before = json.loads(Path(name).expanduser().read_text(encoding="utf-8"))
+        for part, keys in (("measured", _TIMES), ("peaks", _PEAKS)):
+            for key in keys:
+                float(before[part][key])
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise Stop("baseline_unreadable", f"{name} is not an earlier measurement: {type(e).__name__}: {e}", "Use the file that bench names in data.saved.", 2) from None
+    return before
 
 
 def compare_with(result: Result, before: dict[str, Any], tolerance: float) -> None:
@@ -462,7 +544,7 @@ def compare_with(result: Result, before: dict[str, Any], tolerance: float) -> No
         if before.get(name) != now.get(name):
             result.problem("not_comparable", f"The baseline was measured with another {name}: {before.get(name)}, now {now.get(name)}.", severity="warning")
     changes = {}
-    for name, old, new in [(n, before["measured"][n], now["measured"][n]) for n in ("frame_ms_median", "frame_ms_p99")] + [(n, before["peaks"][n], now["peaks"][n]) for n in ("draw_calls", "primitives", "video_memory_mb", "memory_mb")]:
+    for name, old, new in [(n, before["measured"][n], now["measured"][n]) for n in _TIMES] + [(n, before["peaks"][n], now["peaks"][n]) for n in _PEAKS]:
         change = 100.0 * (new - old) / old if old else (100.0 if new else 0.0)
         changes[name] = {"before": old, "now": new, "percent": round(change, 1)}
         if change > tolerance:
@@ -474,21 +556,33 @@ _LOOK = ("image", "nodes", "limit")
 _FIELDS = {"step": ("frames", "actions", "keys", "mouse", *_LOOK), "state": _LOOK, "reset": ("seed", "reload", *_LOOK), "quit": ()}
 
 
+MOST_FRAMES = 36000  # Ten minutes of game time.
+
+
+def _number(value: Any, kind: Any = (int, float)) -> bool:
+    return isinstance(value, kind) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def wrong_step(command: dict[str, Any]) -> str:
     """What is wrong with a step, or nothing. A field that is misspelled must not go by in silence."""
-    known = _FIELDS.get(command.get("cmd", "step"))
+    known = _FIELDS.get(str(command.get("cmd", "step")))
     if known is None:
         return f"Unknown cmd {command['cmd']!r}. Known: {', '.join(_FIELDS)}."
     unknown = [k for k in command if k != "cmd" and k not in known]
     if unknown:
         return f"Unknown: {', '.join(unknown)}. Known for {command.get('cmd', 'step')}: {', '.join(known) or 'nothing'}."
-    if not isinstance(command.get("actions", []), (list, dict)) or not isinstance(command.get("keys", []), list):
+    actions, keys = command.get("actions", []), command.get("keys", [])
+    if not isinstance(actions, (list, dict)) or not isinstance(keys, list) or not all(isinstance(name, str) for name in [*actions, *keys]) or isinstance(actions, dict) and not all(isinstance(s, bool) or _number(s) for s in actions.values()):
         return 'actions and keys are lists, such as ["jump"]; actions can also be an object with strengths, such as {"jump": 0.5}.'
-    if not isinstance(command.get("frames", 1), int) or command.get("frames", 1) < 1:
-        return "frames is a whole number from 1."
+    if not _number(command.get("frames", 1), int) or not 1 <= command.get("frames", 1) <= MOST_FRAMES:
+        return f"frames is a whole number from 1 to {MOST_FRAMES}."
+    if not _number(command.get("limit", 0), int) or command.get("limit", 0) < 0 or not _number(command.get("seed", 0), int):
+        return "limit is a whole number from 0, and seed is a whole number."
+    if not all(isinstance(command.get(name, True), bool) for name in ("image", "nodes", "reload")):
+        return "image, nodes and reload are true or false."
     mouse = command.get("mouse", {})
-    if not isinstance(mouse, dict) or set(mouse) - {"x", "y", "click"} or mouse.get("click", "left") not in ("left", "right", "middle"):
-        return 'mouse is an object such as {"x": 100, "y": 40, "click": "left"}; click is left, right or middle.'
+    if not isinstance(mouse, dict) or set(mouse) - {"x", "y", "click", "hold"} or not all(_number(mouse.get(name, 0)) for name in ("x", "y")) or not all(mouse.get(name, "left") in ("left", "right", "middle") for name in ("click", "hold")):
+        return 'mouse is an object such as {"x": 100, "y": 40, "click": "left"}; click and hold are left, right or middle.'
     return ""
 
 
@@ -500,14 +594,18 @@ class Session:
         self.result, self.timeout = Result("play"), timeout
         job = {"mode": "play", "scene": scene, "seed": seed, "output": str(output_folder(project) / "play_%d.png"), "image_width": image_width}
         self.game = Game(engine, project, job, self.result, window=window, size=size, renderer=renderer, environment=environment)
-        self.first = self._answer()
+        try:
+            self.first = self._answer()
+        except BaseException:
+            self.game.stop()
+            raise
 
     def _answer(self) -> dict[str, Any]:
         for message in self.game.messages(self.timeout):
             if message.get("event") in ("observation", "error"):
                 break
-            if message.get("event") == "result":
-                message = {"event": "ended", **message}
+            if message.get("event") in ("result", "quit"):
+                message = {"reason": "the game quit by itself", **message, "event": "ended"}
                 break
         else:
             self.game._ended(False)

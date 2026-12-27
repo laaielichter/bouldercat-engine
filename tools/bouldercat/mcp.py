@@ -36,7 +36,7 @@ STEP = {
         "frames": {"type": "integer", "minimum": 1, "maximum": 36000, "description": "How many frames of 1/60 s pass. Default 1."},
         "actions": {"type": "array", "items": {"type": "string"}, "description": "Input actions held during this step. Everything else is let go."},
         "keys": {"type": "array", "items": {"type": "string"}, "description": "Keys held during this step, such as A, Space, Left."},
-        "mouse": {"type": "object", "description": "In the coordinates of the game: those of click in texts.", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "click": {"enum": ["left", "right", "middle"]}}},
+        "mouse": {"type": "object", "description": "In the coordinates of the game: those of click in texts.", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "click": {"enum": ["left", "right", "middle"]}, "hold": {"enum": ["left", "right", "middle"], "description": "Held during this step, to drag or keep firing."}}},
         "image": {"type": "boolean", "description": "Also return a picture. Only when play_start had window: true."},
         "nodes": {"type": "boolean", "description": "false: leave out nodes and texts."},
         "limit": {"type": "integer", "minimum": 0, "description": "The most nodes and texts to list. Default 40."},
@@ -75,7 +75,9 @@ class Server:
 
     # Each tool becomes a command line, so both do exactly the same. Values never go through a shell.
     def command(self, name: str, a: dict[str, Any]) -> list[str]:
-        if name in ("doctor", "docs", "features"):
+        if name == "doctor":
+            return [name, *([f"--engine={self.engine_path}"] if self.engine_path else [])]
+        if name in ("docs", "features"):
             return [name, "--", *[str(a[k]) for k in ("words", "name") if a.get(k)]] if a else [name]
         if name == "new":
             return ["new", f"--template={a.get('template', '2d')}", "--", self.inside(a["folder"])]
