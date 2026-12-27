@@ -17,7 +17,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-from bouldercat import engine  # noqa: E402
+from bouldercat import api, engine  # noqa: E402
 from bouldercat.cli import call, parser  # noqa: E402
 from bouldercat.env import Env  # noqa: E402
 from bouldercat.mcp import Server  # noqa: E402
@@ -225,6 +225,30 @@ func _ready() -> void:
         problems = run("check", self.write({}))["problems"]
         self.assertEqual((problems[0].get("file"), problems[0].get("line")), ("res://main.tscn", 6), problems)
         self.assertEqual(len(problems), 1, problems)
+
+    def test_looking_up_the_engine(self) -> None:
+        def first(*words: str) -> dict:
+            return run("api", *words)["data"]["found"][0]
+
+        timer = run("api", "Timer")["data"]["class"]
+        self.assertIn("wait_time: float = 1.0", timer["properties"])
+        self.assertIn("start(time_sec: float = -1) -> void", timer["methods"])
+        self.assertEqual(timer["inherits"], ["Node", "Object"])
+        self.assertEqual(first("CharacterBody2D.position")["name"], "Node2D.position")
+        self.assertEqual(first("Node2D.set_visible")["name"], "CanvasItem.visible")
+        self.assertIn("step: float = 1.0", first("@export_range")["signature"])
+        self.assertIn("Returns", first("randf_range")["text"])
+        self.assertEqual(first("scene", "change", "file")["name"], "SceneTree.change_scene_to_file")
+        self.assertIn("Vector2.normalized", run("api", "Vector2.normalize")["problems"][0]["hint"])
+        self.assertEqual(codes(run("api", "zzqq")), ["nothing_found"])
+        for name in ("Node", "Control", "RenderingServer", "@GlobalScope"):
+            self.assertLess(len(json.dumps(run("api", name))), 20000, name)
+        for old, now in api.OLD.items():  # What it is called now really exists.
+            answer = run("api", old)
+            self.assertEqual(codes(answer), ["old_name"], old)
+            self.assertTrue(answer["data"].get("found") or answer["data"]["class"]["name"] == now, old)
+        answer = Server(REPO, None).answer({"id": 1, "method": "tools/call", "params": {"name": "api", "arguments": {"words": "Node.add_child"}}})
+        self.assertEqual(answer["result"]["structuredContent"]["data"]["found"][0]["name"], "Node.add_child")
 
     def test_mistakes_in_scenes_have_a_place(self) -> None:
         path = self.write({

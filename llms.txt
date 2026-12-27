@@ -2,7 +2,7 @@
 
 > A game engine for AI agents, based on Godot 4.8. Everything works through one command, ./bouldercat, with answers in JSON. Not affiliated with the Godot Foundation.
 
-Start with AGENTS.md. Then search with `./bouldercat docs <words>` instead of reading everything.
+Start with AGENTS.md. Then search with `./bouldercat docs <words>` instead of reading everything. `./bouldercat api <class or function>` looks up Godot itself, offline.
 
 ## Docs
 

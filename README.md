@@ -51,6 +51,7 @@ On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an a
 | `train` | let a small neural network learn to play |
 | `bench` | measure frame times, compare with an earlier measurement |
 | `docs` | search the documentation |
+| `api` | look up classes and functions of Godot, offline |
 | `features` | list the switches of the engine |
 | `mcp` | start the MCP server |
 | `build` | build Bouldercat Engine from source |

@@ -379,6 +379,8 @@ def check(result: Result, engine: str, project: Path, timeout: float) -> None:
             result.problem(**p)
     result.data.update(second.data)
     result.data.update(answer)
+    if any(re.search(r"not found in base|Cannot find member|not declared in|Could not find type|call\. Expected", p["message"]) for p in result.problems):
+        result.next.append("./bouldercat api <class or function>")
     if result.ok:
         result.next.append(f'./bouldercat test "{project}"')
 

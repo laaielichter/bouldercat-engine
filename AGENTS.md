@@ -38,6 +38,7 @@ For people there is `--text`.
 
 ## Read only what you need
 
+`./bouldercat api <class or function>` looks up Godot itself: do that instead of guessing a name.
 `./bouldercat docs <words>` returns the few sections that fit. `./bouldercat docs` lists all of them.
 
 | Question | File |

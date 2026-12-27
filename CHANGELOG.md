@@ -19,6 +19,7 @@ Repaired after a new agent built a game with only this repository:
 
 Added to the tools:
 
+- `api` looks up classes, functions, properties and signals of Godot without the internet: `docs/writing-games.md`.
 - `check` finds mistakes in `.tscn` and `.tres` files that Godot passes over in silence, such as a misspelled property, a
   missing parent or a connection to a function that doesn't exist: `docs/writing-games.md`.
 

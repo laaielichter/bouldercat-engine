@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import __version__, docs, engine, project
+from . import __version__, api, docs, engine, project
 from .result import EXIT_USAGE, REPO, Result, Stop
 
 
@@ -96,6 +96,10 @@ def parser() -> Parser:
     p = add("docs", "Search the documentation. Without words: the list of sections.")
     p.add_argument("words", nargs="*")
     p.add_argument("--limit", type=int, default=3)
+    p = add("api", "Look up a class, function, property or signal of Godot, or search them. Works offline.")
+    p.add_argument("words", nargs="+", help="CharacterBody2D, Node.add_child, move_and_slide, or words such as: play sound")
+    p.add_argument("--limit", type=int, default=8)
+    p.add_argument("--engine", help="path of the engine")
     p = add("mcp", "Start the MCP server on stdin and stdout.")
     p.add_argument("--root", default=".", help="the only folder the server may touch (default: this folder)")
     p.add_argument("--engine", help="path of the engine")
@@ -148,6 +152,8 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         features(result, a.name)
     elif a.command == "docs":
         docs.docs(result, " ".join(a.words), a.limit)
+    elif a.command == "api":
+        api.api(result, engine.find(a.engine)["path"], " ".join(a.words), max(1, a.limit))
     else:
         folder = project.locate(a.project)
         path = engine.find(a.engine)["path"]

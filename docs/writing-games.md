@@ -102,6 +102,21 @@ func take(damage: int) -> void:
 
 Use tabs. Write types: `check` then finds more errors, and the script is faster.
 
+## Looking up a class or function
+
+Don't guess a name. `api` asks the engine you use, without the internet:
+
+```sh
+./bouldercat api Timer                      # what a class has, with types and defaults
+./bouldercat api Node.add_child             # one thing, also when it is inherited
+./bouldercat api move_and_slide             # every class that has it
+./bouldercat api play sound                 # search by words
+```
+
+A name that doesn't exist gives `nothing_found`, with the nearest one that does. A name of Godot 3 gives `old_name` and what it
+is now. The first time takes some seconds. `preload`, `range`, `@export` and the other things of GDScript itself have no
+explanation, only their parameters. It doesn't know the classes of your own project.
+
 ## Mistakes that are easy to make
 
 | Wrong (often Godot 3) | Right |
