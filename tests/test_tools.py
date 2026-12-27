@@ -226,6 +226,92 @@ func _ready() -> void:
         self.assertEqual((problems[0].get("file"), problems[0].get("line")), ("res://main.tscn", 6), problems)
         self.assertEqual(len(problems), 1, problems)
 
+    def test_mistakes_in_scenes_have_a_place(self) -> None:
+        path = self.write({
+            "main.gd": "class_name Thing\nextends Node2D\n\nsignal died\n\n@export var speed := 1.0\n@export var goal: Node\n\n\nfunc stop() -> void:\n\tpass\n",
+            "body.gd": "extends CharacterBody2D\n",
+            "free.gd": "extends Node2D\n\n\nfunc _set(_name: StringName, _value: Variant) -> bool:\n\treturn true\n",
+            "good.tscn": """[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://main.tscn" id="1"]
+[ext_resource type="Script" path="res://free.gd" id="2"]
+
+[sub_resource type="Curve" id="c"]
+_data = [Vector2(0, 0), 0.0, 1.0, 0, 0]
+point_count = 1
+
+[node name="Good" type="Node2D"]
+
+[node name="A" parent="." instance=ExtResource("1")]
+speed = 3
+goal = NodePath("../B")
+
+[node name="B" type="Label" parent="A"]
+text = "a [bracket] and
+[node name=\\"no\\" type=\\"Nothing\\"]
+; an \\"end\\""
+theme_override_colors/font_color = Color(1, 0, 0, 1)
+metadata/anything = 3
+
+[node name="C" type="Node2D" parent="A/B"]
+script = ExtResource("2")
+whatever = 3
+
+[node name="Bone" type="Bone2D" parent="."]
+auto_calculate_length_and_angle = false
+length = 3.0
+
+[connection signal="died" from="A" to="A" method="stop"]
+[connection signal="ready" from="A/B" to="A/B" method="queue_free"]
+""",
+            "bad.tscn": """[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://main.tscn" id="1"]
+[ext_resource type="Script" path="res://body.gd" id="2"]
+
+[sub_resource type="CircleShape2D" id="shape"]
+radus = 12.0
+
+[sub_resource type="Gradient" id="colors"]
+
+[node name="Bad" type="Node2D"]
+position = "left"
+
+[node name="A" parent="." instance=ExtResource("1")]
+sped = 3.0
+
+[node name="B" type="Label" parent="Nobody"]
+
+[node name="C" type="Thing" parent="."]
+
+[node name="D" type="Area2D" parent="."]
+script = ExtResource("2")
+
+[node name="E" type="CollisionShape2D" parent="D"]
+shape = SubResource("colors")
+
+[node name="F" type="CollisionShape2D" parent="D"]
+
+[node name="G" type="Label" parent="."]
+theme_override_colors/font_colour = Color(1, 0, 0, 1)
+
+[node name="H" parent="A"]
+
+[connection signal="dead" from="A" to="." method="queue_free"]
+[connection signal="died" from="A" to="A" method="stopp"]
+[connection signal="died" from="Z" to="." method="queue_free"]
+""",
+        })
+        problems = [p for p in run("check", path)["problems"] if p["code"].startswith("scene_")]
+        self.assertEqual([(p["file"], p["line"], p["code"]) for p in problems], [("res://bad.tscn", line, f"scene_{code}") for line, code in (
+            (7, "unknown_property"), (12, "wrong_value"), (15, "unknown_property"), (17, "parent_missing"), (19, "unknown_type"), (22, "wrong_script"), (25, "wrong_value"),
+            (27, "no_shape"), (30, "unknown_property"), (32, "no_type"), (34, "unknown_signal"), (35, "unknown_method"), (36, "node_missing"))], problems)
+        hints = {p["line"]: p.get("hint", "") for p in problems}
+        self.assertIn('"radius"', hints[7])
+        self.assertIn('"speed"', hints[15])
+        self.assertIn('type="Node2D"', hints[19])
+        self.assertIn("font_color", hints[30])
+
     def test_endless_test_is_named(self) -> None:
         path = self.write({"main.gd": "extends Node2D\n", "test_a.gd": "extends RefCounted\n\n\nfunc test_good(t) -> void:\n\tt.ok(true)\n\n\nfunc test_stuck(_t) -> void:\n\twhile true:\n\t\tpass\n"})
         answer = run("test", path, "--timeout", "8")

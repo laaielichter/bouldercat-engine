@@ -47,7 +47,7 @@ def parser() -> Parser:
     p = add("new", "Make a project from a template.")
     p.add_argument("folder")
     p.add_argument("--template", default="2d", help="a folder in templates/ (default 2d)")
-    add("check", "Import the project and load every script, scene and resource. Reports errors with file and line.", True)
+    add("check", "Import the project and load every script, scene and resource. Reports errors with file and line, also what the engine leaves out of a scene in silence.", True)
     p = add("run", "Run the game without a window and report every error.", True)
     p.add_argument("--seconds", type=float, default=2.0, help="game time (default 2)")
     p.add_argument("--window", action="store_true", help="with drawing, so that shaders are checked too")

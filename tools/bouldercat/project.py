@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .result import REPO, Result, Stop
+from .scenes import Scenes
 
 HARNESS = REPO / "runtime" / "harness.gd"
 MARK = "@@BC "
@@ -357,7 +358,12 @@ def check(result: Result, engine: str, project: Path, timeout: float) -> None:
     import_project(engine, project, result, timeout)
     before = {(p["code"], p["message"], p.get("file"), p.get("line")) for p in result.problems}
     second = Result("check")
-    answer = Game(engine, project, {"mode": "check"}, second).finish(timeout)
+    scenes = Scenes(project)
+    with tempfile.TemporaryDirectory(prefix="bouldercat_") as folder:  # Too long for a variable in the environment.
+        types = Path(folder) / "types.json"
+        types.write_text(json.dumps(scenes.types()), encoding="utf-8")
+        answer = Game(engine, project, {"mode": "check", "types": str(types)}, second).finish(timeout)
+    facts = answer.pop("facts", None)
     # The import doesn't tell which file a shader is in; loading it does.
     placed = {(p["code"], p["message"]) for p in second.problems if p.get("file")}
     result.problems = [p for p in result.problems if p.get("file") or (p["code"], p["message"]) not in placed]
@@ -368,6 +374,9 @@ def check(result: Result, engine: str, project: Path, timeout: float) -> None:
     # A scene that uses a wrong shader gives the same error again.
     shaders = {(p["message"], p.get("line")) for p in result.problems if p["code"] == "shader_error" and ".gdshader" in p.get("file", "")}
     result.problems = [p for p in result.problems if p["code"] != "shader_error" or ".gdshader" in p.get("file", "") or (p["message"], p.get("line")) not in shaders]
+    if facts:
+        for p in scenes.compare(facts):
+            result.problem(**p)
     result.data.update(second.data)
     result.data.update(answer)
     if result.ok:

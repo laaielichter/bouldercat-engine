@@ -43,7 +43,7 @@ On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an a
 | `doctor` | what is there and what is missing |
 | `setup` | download the official Godot 4.8 |
 | `new` | make a project: `2d`, `3d`, or `balance` to learn in |
-| `check` | load every script, scene, shader and resource |
+| `check` | load every script, scene, shader and resource, and find what Godot leaves out of a scene in silence |
 | `run` | run the game and report every error |
 | `test` | run `test_*` functions |
 | `shot` | make pictures |
@@ -77,6 +77,7 @@ changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
 | | |
 |---|---|
 | The commands, templates and examples in the documentation | by the tests in this repository, on Linux and Windows with the official Godot 4.8 |
+| Mistakes in scenes | `check` on 134 official demo projects of Godot (373 scenes) reported three connections to functions that don't exist. All three are real, and there were no false reports |
 | Learning | the `balance` example learned in 33 seconds on 4 processor cores, then 20 of 20 new attempts succeeded |
 | Bouldercat Engine on Linux | builds; a test scene with 5,500 instances gives the same picture, bit for bit, with the speed switches on and off, while 14 instead of 80 million triangles are drawn (without a graphics card). A second scene, with much behind walls: the same picture, with about a third of the triangles skipped. The 1,452 tests of Godot itself pass, except one that needs the internet |
 | Bouldercat Engine on Windows | builds, draws the test scenes under Wine, and gives the same results for scripts as Godot; DLSS, Frame Generation and Reflex only against a stand-in for NVIDIA's files, not on a real card |
