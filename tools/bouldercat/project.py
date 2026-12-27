@@ -65,7 +65,7 @@ _IGNORE = ("ObjectDB instances leaked at exit", "resources still in use at exit"
 
 # Godot 4.8 sometimes crashes while quitting after an import, when all work is done: the thread that reads the class
 # reference still asks for the editor.
-_IGNORE_FROM = ("at: is_cmdline_mode (", "drivers/alsa/", "drivers/pulseaudio/", "audio_driver.cpp")  # And a computer without sound.
+_IGNORE_FROM = ("at: is_cmdline_mode (", "drivers/alsa/", "drivers/pulseaudio/", "drivers/wasapi/", "audio_driver.cpp")  # And a computer without sound.
 
 
 class Log:
