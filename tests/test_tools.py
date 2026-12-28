@@ -24,7 +24,7 @@ from bouldercat import api, engine, tasks  # noqa: E402
 from bouldercat.cli import call, parser  # noqa: E402
 from bouldercat.env import Env  # noqa: E402
 from bouldercat.mcp import Server  # noqa: E402
-from bouldercat.project import has_screen, wrong_step  # noqa: E402
+from bouldercat.project import Saves, has_screen, wrong_step  # noqa: E402
 from bouldercat.result import Stop  # noqa: E402
 from bouldercat.train import compute  # noqa: E402
 
@@ -263,6 +263,14 @@ func _ready() -> void:
         path = self.write({"main.gd": "extends Node2D\n", "test_a.gd": "extends RefCounted\n\n\nfunc test_good(t) -> void:\n\tt.ok(true)\n\n\nfunc test_ends(t) -> void:\n\tt.ok(true)\n\tvar nothing: Variant = null\n\tnothing.call_it()\n\tt.ok(false)\n"})
         data = run("test", path)["data"]
         self.assertEqual(([t["ok"] for t in data["tests"]], data["passed"], data["failed"]), ([True, False], 1, 1))
+
+    def test_check_without_the_folder_of_the_user(self) -> None:
+        """The sandbox of an agent on Windows closes it."""
+        path = self.new("2d")
+        (self.folder / "closed").write_text("", encoding="utf-8")
+        with unittest.mock.patch.dict(os.environ, {Saves.VARIABLE: str(self.folder / "closed" / "inside")}):
+            answer = run("check", path)
+        self.assertEqual(answer["problems"], [])
 
     def test_actions_are_held_for_all_frames(self) -> None:
         path = self.write({"main.gd": """extends Node2D

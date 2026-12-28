@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-from .engine import STATE
+from .engine import STATE, work
 from .result import Result, Stop, TemporaryFolder
 
 FORMAT = 2  # Higher when what is kept changes.
@@ -91,7 +91,7 @@ def _make(engine: str) -> dict[str, Any]:
     with TemporaryFolder() as folder:
         for option in (["--doctool", folder], ["--dump-extension-api-with-docs"]):
             try:
-                subprocess.run([engine, "--headless", *option], cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+                work([engine, "--headless", *option], 120, folder)
             except subprocess.TimeoutExpired:
                 raise Stop("timeout", "The engine took too long to write down its classes.") from None
         pages, described = sorted(Path(folder).rglob("*.xml")), Path(folder) / "extension_api.json"

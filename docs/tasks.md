@@ -22,8 +22,9 @@ A task is `solved` when every test passes and `check` finds no errors. `passed` 
 | `conveyor_belts` | belts, splitters and loops that all move at once, whatever the order in which they were placed |
 | `save_anywhere` | saving a running game at any moment, and going on exactly the same |
 
-The last two came later and are meant to be harder. Whether they are for your model, nobody has measured yet. A result names its
-tasks, so compare only the same ones.
+The last two came later and were meant to be harder, but the first strong model that tried solved all eight. So these tasks
+show whether an agent can work with this engine, and don't tell the strongest models apart. A result names its tasks, so
+compare only the same ones. What is known so far: `results/README.md`.
 
 ## Letting an agent do them
 
@@ -51,8 +52,8 @@ Each task gets a new folder and at most `--limit` seconds. The projects, the out
 
 ## Sharing a result
 
-Every model is welcome, large or small, local or not, and so are people. Copy `result.json` to `results/<model>-<date>.json` and
-open a pull request. It holds no folders and not the whole command, but read it before you share it. Say in the pull request:
+Every model is welcome, large or small, local or not, and so are people. Copy `result.json` to `results/<model>-<date>.json`,
+add a line to `results/README.md` and open a pull request. It holds no folders and not the whole command, but read it before you share it. Say in the pull request:
 
 - the exact model and version, the agent program, and the switches you used;
 - how many tries you did. Share all of them, also the bad ones;

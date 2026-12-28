@@ -32,8 +32,8 @@ Repaired after a new agent built a game with only this repository:
 
 - `t.frames(count, actions)` holds the actions in every frame. They were released before the last one, so with a count of 1
   `_physics_process` never saw them held.
-- `check` and `test` work in the sandbox of an agent on Windows. There they had no access to their own temporary folder, and
-  a remark about certificates counted as an error.
+- `check` and `test` work in the sandbox of an agent on Windows. There they had no access to their own temporary folder and
+  the user folder of Godot, and a remark about certificates counted as an error.
 - `task run` finds an agent that is a `.cmd` on Windows, and no longer shows the agent where the tests of the tasks are.
 - A click in `play` lands where `texts` says, whatever the size of the window. Without a window the game has its own size.
 - Tests, `play`, `train` and the other runs no longer write in the saved games of the player.
