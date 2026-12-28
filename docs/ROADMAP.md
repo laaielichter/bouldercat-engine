@@ -7,6 +7,7 @@ What works is in `README.md`. This is what comes next, in this order. Nothing he
 - [x] One command line with answers in JSON, for making, checking, running, testing, looking at and measuring games
 - [x] MCP server
 - [x] Playing step by step with input, state and pictures
+- [x] Mistakes in scenes that Godot passes over in silence are errors, with file and line
 - [ ] A fresh agent of each kind builds a small game with only this repository; whatever it gets stuck on is repaired.
       Done with Claude, on Linux without a graphics card.
 - [ ] Exporting a finished game with one command
@@ -16,8 +17,9 @@ What works is in `README.md`. This is what comes next, in this order. Nothing he
 
 - [x] `AGENTS.md`, `llms.txt`, and documentation in sections that can be searched
 - [x] Every example in the documentation is loaded by a test
-- [ ] Looking up classes and methods of Godot 4.8 offline
-- [ ] A measurement of how well small local models do, with the results in this repository
+- [x] Looking up classes and methods of Godot 4.8 offline
+- [x] Tasks with a score that any agent can do: `docs/tasks.md`
+- [ ] A measurement of how well models do, small local ones too, with the results in this repository
 
 ## 3. Neural networks: in the game and learning from it
 

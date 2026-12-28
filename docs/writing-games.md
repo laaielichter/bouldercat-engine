@@ -59,6 +59,24 @@ shape = SubResource("shape")
 The root has no `parent`. Its children have `parent="."`, grandchildren `parent="Child"` or `parent="Child/Grandchild"`.
 External resources come first, then sub-resources, then nodes. A resource must stand above whatever uses it.
 
+## Mistakes in a scene
+
+Godot leaves out what it doesn't know in a `.tscn` or `.tres`, often without a word. `check` compares these files with the
+classes of the engine and the scripts of the project, and gives the line and often the name that was meant:
+
+| Code | What is wrong |
+|---|---|
+| `scene_unknown_type` | no such class; a `class_name` of a script can't be a `type` either |
+| `scene_unknown_property` | neither the class nor its script has this property |
+| `scene_wrong_value` | a text where a number belongs, or a resource of the wrong class |
+| `scene_wrong_script` | the script extends a class that this node isn't |
+| `scene_parent_missing`, `scene_no_type` | a node in a place that doesn't exist, or without `type` or `instance` |
+| `scene_node_missing`, `scene_unknown_signal`, `scene_unknown_method` | a connection that leads nowhere |
+| `scene_no_shape` | a warning: a `CollisionShape` without a shape, unless a script gives it one |
+
+It says nothing about what it can't be sure of: properties with a `/` in the name or a number at the end (except `theme_override_`), nodes inside an
+imported model, and scripts with their own `_set()` or that don't load.
+
 ## A script
 
 ```gdscript
@@ -83,6 +101,21 @@ func take(damage: int) -> void:
 ```
 
 Use tabs. Write types: `check` then finds more errors, and the script is faster.
+
+## Looking up a class or function
+
+Don't guess a name. `api` asks the engine you use, without the internet:
+
+```sh
+./bouldercat api Timer                      # what a class has, with types and defaults
+./bouldercat api Node.add_child             # one thing, also when it is inherited
+./bouldercat api move_and_slide             # every class that has it
+./bouldercat api play sound                 # search by words
+```
+
+A name that doesn't exist gives `nothing_found`, with the nearest one that does. A name of Godot 3 gives `old_name` and what it
+is now. The first time takes some seconds. `preload`, `range`, `@export` and the other things of GDScript itself have no
+explanation, only their parameters. It doesn't know the classes of your own project.
 
 ## Mistakes that are easy to make
 

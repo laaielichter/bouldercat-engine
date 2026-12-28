@@ -47,6 +47,7 @@ STEP = {
 TOOLS: list[dict[str, Any]] = [
     {"name": "doctor", "description": "What is there and what is missing on this computer.", "inputSchema": _schema(), "annotations": {"readOnlyHint": True}},
     {"name": "docs", "description": "Search the documentation of the engine and its tools.", "inputSchema": _schema(["words"], words={"type": "string"}), "annotations": {"readOnlyHint": True}},
+    {"name": "api", "description": "Look up a class, function, property or signal of Godot, or search them by words. Do this instead of guessing a name.", "inputSchema": _schema(["words"], words={"type": "string", "description": "CharacterBody2D, Node.add_child, move_and_slide, or: play sound"}), "annotations": {"readOnlyHint": True}},
     {"name": "features", "description": "The switches of the engine, with description and default.", "inputSchema": _schema(name={"type": "string"}), "annotations": {"readOnlyHint": True}},
     {"name": "new", "description": "Make a project from a template (2d, 3d or balance) in a new folder.", "inputSchema": _schema(["folder"], folder={"type": "string"}, template={"enum": ["2d", "3d", "balance"]})},
     {"name": "check", "description": "Load every script, scene and resource of a project. Returns errors with file and line. Do this after each change.", "inputSchema": _schema(project=PROJECT)},
@@ -79,6 +80,8 @@ class Server:
             return [name, *([f"--engine={self.engine_path}"] if self.engine_path else [])]
         if name in ("docs", "features"):
             return [name, "--", *[str(a[k]) for k in ("words", "name") if a.get(k)]] if a else [name]
+        if name == "api":
+            return [name, *([f"--engine={self.engine_path}"] if self.engine_path else []), "--", a["words"]]
         if name == "new":
             return ["new", f"--template={a.get('template', '2d')}", "--", self.inside(a["folder"])]
         options = [name]

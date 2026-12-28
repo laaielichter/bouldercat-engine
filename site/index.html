@@ -5,87 +5,320 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bouldercat Engine: a game engine made for AI agents</title>
 <meta name="description" content="Make, test, play and measure games through one command, with answers in JSON. Based on Godot 4.8, MIT licensed.">
+<link rel="canonical" href="https://laaielichter.github.io/bouldercat-engine/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://laaielichter.github.io/bouldercat-engine/">
 <meta property="og:title" content="Bouldercat Engine">
 <meta property="og:description" content="A game engine made for AI agents. Based on Godot 4.8, MIT licensed.">
+<meta property="og:image" content="https://laaielichter.github.io/bouldercat-engine/img/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="A white cat's head balances a pole, next to the words: A game engine made for AI agents">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#d9572b">
 <link rel="icon" href="icon.svg">
+<link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-:root { --paper: #f6f3ec; --ink: #1c1e22; --soft: #5c5f66; --line: #d9d4c7; --clay: #b8431b; --code: #1c1e22; --code-ink: #ece8de; }
-@media (prefers-color-scheme: dark) { :root { --paper: #17191d; --ink: #ece8de; --soft: #a5a79f; --line: #34373d; --clay: #f08457; --code: #0e0f12; } }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 1.0625rem/1.6 system-ui, "Segoe UI", sans-serif; }
-main, header, footer { max-width: 62rem; margin: 0 auto; padding: 0 1.25rem; }
-header { padding-top: 3.5rem; display: grid; grid-template-columns: 1fr auto; gap: 2rem; align-items: center; }
-header img { width: 8rem; height: 8rem; }
-h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); line-height: 1.05; margin: 0 0 1rem; letter-spacing: -0.02em; text-wrap: balance; }
-h2 { font-size: 1.5rem; margin: 3.5rem 0 0.75rem; letter-spacing: -0.01em; }
-p { max-width: 40rem; margin: 0 0 1rem; }
-a { color: var(--clay); text-underline-offset: 0.2em; }
-a:focus-visible { outline: 3px solid var(--clay); outline-offset: 3px; }
-pre { background: var(--code); color: var(--code-ink); padding: 1rem 1.25rem; border-radius: 0.5rem; overflow-x: auto; font: 0.9rem/1.6 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
-code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.92em; }
-.note { border-left: 4px solid var(--clay); padding: 0.1rem 0 0.1rem 1rem; color: var(--soft); }
-.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.5rem; margin: 1.5rem 0; }
-figure { margin: 0; }
-figure img { width: 100%; height: auto; border-radius: 0.5rem; display: block; }
-figcaption { color: var(--soft); font-size: 0.92rem; margin-top: 0.5rem; }
-table { border-collapse: collapse; width: 100%; margin-bottom: 1.25rem; }
-th, td { text-align: left; vertical-align: top; padding: 0.65rem 1rem 0.65rem 0; border-bottom: 1px solid var(--line); }
-th { font-weight: 600; width: 13rem; }
-footer { margin-top: 4rem; padding-top: 1.5rem; padding-bottom: 3rem; color: var(--soft); font-size: 0.92rem; }
-footer p { max-width: none; }
-@media (max-width: 34rem) { th, td { display: block; width: auto; } th { border: 0; padding-bottom: 0; } td { padding-top: 0.1rem; } header { grid-template-columns: 1fr; padding-top: 2rem; } header img { width: 5rem; height: 5rem; order: -1; } }
+@font-face { font-family: Gabarito; src: url(fonts/gabarito.woff2) format("woff2"); font-weight: 400 900; font-display: swap; }
+:root { color-scheme: light; --clay: #d9572b; --bone: #f2f0eb; --night: #17191d; --deep: #a83c17; --soft: #55575c; --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bone); color: var(--night); font: 1.0625rem/1.6 system-ui, "Segoe UI", sans-serif; overflow-x: clip; }
+.band { padding: clamp(3rem, 7vw, 6rem) max(5vw, 1.25rem, calc((100vw - 76rem) / 2)); }
+h1, h2, h3, .brand, .button, .big { font-family: Gabarito, system-ui, sans-serif; }
+h1 { font-size: clamp(2.7rem, 6.2vw, 5rem); line-height: 0.98; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 1.25rem; text-wrap: balance; }
+h2 { font-size: clamp(2rem, 4vw, 3.1rem); line-height: 1.05; font-weight: 800; letter-spacing: -0.015em; margin: 0 0 1rem; text-wrap: balance; }
+h3 { font-size: 1.35rem; line-height: 1.2; margin: 0 0 0.35rem; font-weight: 700; }
+p { max-width: 38rem; margin: 0 0 1rem; }
+a { color: inherit; text-underline-offset: 0.2em; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+code, pre { font-family: var(--mono); font-size: 0.9rem; }
+pre { margin: 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+button { font: inherit; cursor: pointer; }
+.button { display: inline-flex; align-items: center; min-height: 2.9rem; padding: 0.4rem 1.3rem; border: 2px solid var(--night); border-radius: 0.8rem; background: none; color: var(--night); font-size: 1.1rem; font-weight: 700; text-decoration: none; }
+.button.full { background: var(--night); color: var(--bone); }
+.button:hover { background: var(--bone); color: var(--night); }
+.row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+
+.hero { background: var(--clay); padding-top: 1.25rem; padding-bottom: 0; }
+nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; align-items: center; margin-bottom: clamp(1.5rem, 4vw, 3rem); }
+nav a { padding: 0.5rem 0; font-weight: 600; text-decoration: none; }
+nav a:hover { text-decoration: underline; }
+.brand { font-size: 1.35rem; font-weight: 800; margin-right: auto; }
+.open { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 2rem; align-items: end; }
+.words { padding-bottom: clamp(2rem, 6vw, 5rem); }
+.words p { font-size: 1.2rem; line-height: 1.5; }
+.stage svg { display: block; width: 100%; height: auto; overflow: visible; }
+.ground { x: 0; }
+.stage .row { justify-content: center; padding: 1rem 0 0.5rem; }
+.stage p { font-size: 0.95rem; text-align: center; margin: 0 auto; padding-bottom: 1.25rem; }
+
+.replay { background: var(--night); color: var(--bone); }
+.screen { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); margin-top: 2rem; border-radius: 1rem; overflow: hidden; background: #0d0e11; }
+.screen img { display: block; width: 100%; height: 100%; object-fit: cover; aspect-ratio: 16 / 9; }
+.talk { padding: 1.5rem; display: flex; flex-direction: column; gap: 1.1rem; }
+.talk h3 { font-size: 1.05rem; }
+.talk pre { font-size: 0.86rem; }
+.talk .in { color: #ff9a73; }
+#commands { white-space: pre; overflow-x: auto; }
+.steps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.5rem; margin-top: 1rem; }
+.steps button { min-height: 3rem; padding: 0.3rem; border: 0; border-radius: 0.6rem; background: #2b2e35; color: var(--bone); font-family: Gabarito, system-ui, sans-serif; font-weight: 700; }
+.steps button:hover { background: #3c4049; }
+.steps button[aria-current] { background: var(--clay); color: var(--night); }
+.replay .after { margin: 1.5rem 0 0; color: #c3c2bd; }
+
+.halves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(2rem, 5vw, 5rem); align-items: center; }
+.paper { background: #fff; border-radius: 1rem; padding: 1.4rem 1.5rem; }
+.paper pre + pre { margin-top: 1.1rem; padding-top: 1.1rem; border-top: 2px solid var(--bone); }
+mark { background: var(--clay); color: var(--night); border-radius: 0.2rem; padding: 0.05rem 0.2rem; }
+
+.kinds { background: #fff; }
+dl { margin: 2rem 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem clamp(2rem, 5vw, 5rem); }
+dt { font: 700 1.35rem/1.2 Gabarito, system-ui, sans-serif; margin-bottom: 0.3rem; }
+dd { margin: 0; }
+.kinds .after { margin-top: 2.25rem; }
+
+.bars { display: grid; gap: 1rem; margin: 0 0 1rem; }
+.bar { height: 4.5rem; border-radius: 0.7rem; background: #cfcac0; display: flex; align-items: center; padding: 0 1rem; }
+.bar.less { background: var(--clay); width: 17.5%; }
+.big { font-size: clamp(1.7rem, 3vw, 2.4rem); font-weight: 800; white-space: nowrap; }
+.bar.less + .big { margin-left: 1rem; }
+.line { display: flex; align-items: center; }
+.line .bar:first-child:last-child { width: 100%; }
+.small { color: var(--soft); font-size: 0.95rem; }
+ul { margin: 0 0 1.25rem; padding-left: 1.2rem; max-width: 38rem; }
+li { margin-bottom: 0.5rem; }
+
+.start { background: var(--clay); }
+.start .paper { background: var(--night); color: var(--bone); }
+.start .button { margin-top: 1rem; }
+footer { background: var(--night); color: #c3c2bd; font-size: 0.95rem; }
+footer.band { padding-top: 2.5rem; padding-bottom: 2.5rem; }
+footer p { max-width: 60rem; margin: 0 0 0.75rem; }
+@media (max-width: 52rem) {
+  .open, .screen, .halves, dl { grid-template-columns: minmax(0, 1fr); }
+  .words { padding-bottom: 0; }
+  .ground { x: -2000px; }
+  .talk { min-height: 19rem; }
+  nav a:not(.brand):not(.keep) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
 </head>
 <body>
-<header>
-<div>
+<header class="band hero">
+<nav aria-label="Main">
+<a class="brand" href="#top" id="top">Bouldercat Engine</a>
+<a href="#play">Play</a><a href="#errors">Errors</a><a href="#engine">Engine</a><a href="#start">Start</a><a href="#join">Join in</a>
+<a class="keep" href="https://github.com/laaielichter/bouldercat-engine">GitHub</a>
+</nav>
+<div class="open">
+<div class="words">
 <h1>A game engine made for AI agents</h1>
-<p>Bouldercat Engine makes, tests, plays and measures games through one command. Every answer is JSON, with the cause and the place of a problem. Based on Godot 4.8, for every kind of game.</p>
-<p><a href="https://github.com/laaielichter/bouldercat-engine">Source on GitHub</a> · <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/AGENTS.md">The page for agents</a></p>
+<p>Make, test, play and measure games through one command. Every answer is JSON that says what went wrong, and where. Based on Godot 4.8.</p>
+<div class="row"><a class="button full" href="#start">Make a game</a><a class="button" href="https://github.com/laaielichter/bouldercat-engine/blob/main/AGENTS.md">The page for agents</a></div>
 </div>
-<img src="icon.svg" alt="" width="128" height="128">
+<div class="stage">
+<svg viewBox="0 0 640 500" role="img" aria-label="A cat's head slides left and right to keep a pole upright on top of it">
+<rect class="ground" y="488" width="5000" height="12" fill="#17191d"/>
+<g id="cat" transform="translate(320 0)">
+<g id="pole"><rect x="-7" y="-232" width="14" height="240" rx="7" fill="#17191d"/><circle cy="-232" r="17" fill="#17191d"/></g>
+<g transform="translate(-159 182) scale(2.65 3.13)"><path d="M22 84 C10 72 10 52 20 42 L24 16 L44 32 C52 29 66 29 76 33 L98 16 L102 44 C114 56 114 76 100 88 C84 102 40 102 22 84 Z" fill="#f2f0eb"/><path d="M36 60 q11 -13 22 0 q-11 12 -22 0Z M68 60 q11 -13 22 0 q-11 12 -22 0Z" fill="#17191d"/><g id="eyes" fill="#f2f0eb"><circle cx="47" cy="60" r="2.6"/><circle cx="79" cy="60" r="2.6"/></g><path d="M58 76 h10 l-5 6z" fill="#17191d"/></g>
+</g>
+</svg>
+<div class="row"><button class="button" id="left" type="button">Push left</button><button class="button" id="right" type="button">Push right</button><button class="button" id="pause" type="button">Pause</button></div>
+<p>A neural network with 49 weights keeps the pole up, live on this page. <code>./bouldercat train</code> taught it in three minutes on 4 processor cores.</p>
+</div>
+</div>
 </header>
 <main>
-<p class="note">Experimental. There are no ready-made downloads of the engine yet, and speed hasn't been measured on ordinary computers.</p>
+<section class="band replay" id="play">
+<h2>The game waits for the agent</h2>
+<p>Between two steps the game stands still. Thinking for a minute costs the game no time, so a slow model can play a fast game. This is a real session in the 3D template: walk to the light.</p>
+<div class="screen">
+<img id="view" src="play/3.webp" width="960" height="540" alt="An orange figure on a green plain jumps onto a grey block, with a white column of light behind it">
+<div class="talk" aria-live="polite">
+<div><h3>The agent sends</h3><pre class="in" id="in">{"frames": 14, "actions": ["move_forward", "jump"], "image": true}</pre></div>
+<div><h3>The game answers</h3><pre id="out">"to_goal": [-0.18, -1.83, -9.01]
+"velocity": [0, 2.88, -6]
+"on_floor": true
+"reward": 0.08
+"done": false
+"text": "Goal: 9 m"</pre></div>
+</div>
+</div>
+<div class="steps" id="steps" role="group" aria-label="Steps of the session"></div>
+<p class="after">Works from any language over standard input and output, or as an MCP server. <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/playing.md">How playing works</a></p>
+</section>
 
-<h2>Try it</h2>
-<p>You need Python 3.10 or newer, and nothing else.</p>
-<pre>git clone https://github.com/laaielichter/bouldercat-engine
+<section class="band" id="errors">
+<div class="halves">
+<div>
+<h2>Errors that say where and why</h2>
+<p>An agent can't look over at a red line in an editor. So <code>check</code> loads every script, scene, shader and resource, and returns the file, the line and a hint.</p>
+<p>The answer always has the same shape, and the exit code says whether it went well.</p>
+</div>
+<div class="paper">
+<pre>6  func _physics_process(_delta: float) -> void:
+7      <mark>velocty</mark> = Input.get_vector("move_left", …</pre>
+<pre>{"severity": "error",
+ "code": "script_error",
+ "message": "Parse Error: Identifier \"velocty\" not declared in the current scope.",
+ "file": "res://player.gd",
+ "line": <mark>7</mark>,
+ "hint": "A typing error, a missing 'var', or a class or function of an older engine version."}</pre>
+</div>
+</div>
+</section>
+
+<section class="band kinds" id="agents">
+<h2>For every kind of agent</h2>
+<p>Nothing depends on one company or model. It is a plain command line, plain text files and open standards.</p>
+<dl>
+<div><dt>Writes code</dt><dd>Checks, runs and tests after each change. That includes mistakes in scenes that Godot passes over in silence. Scenes and scripts are plain text, so nothing needs a click.</dd></div>
+<div><dt>Sees and controls</dt><dd>Steps through a game with keys, mouse or actions, and gets back state, reward and a picture.</dd></div>
+<div><dt>Learns</dt><dd>An environment with <code>reset</code> and <code>step</code>, and a trainer that needs no packages.</dd></div>
+<div><dt>Has a small context window</dt><dd><code>docs</code> with a few words returns only the sections that fit the question, and <code>api</code> looks up one function of Godot, offline.</dd></div>
+</dl>
+<p class="after small">So far it was built and tried with Claude only. A new agent with nothing but this repository made a small game and taught a network to play it.</p>
+</section>
+
+<section class="band" id="engine">
+<div class="halves">
+<div>
+<h2>Same picture, 66 million fewer triangles</h2>
+<div class="bars" role="img" aria-label="80 million triangles with the switches off, 14 million with the switches on">
+<div class="line"><div class="bar"><span class="big">80 million, switches off</span></div></div>
+<div class="line"><div class="bar less"></div><span class="big">14 million, on</span></div>
+</div>
+<p class="small">Triangles drawn in our test scene with 5,500 trees and rocks. The pictures are the same, bit for bit. Measured on Linux without a graphics card, so this says nothing about frame rate yet.</p>
+</div>
+<div>
+<p>The tools work with the official Godot 4.8. Bouldercat Engine itself is Godot 4.8 with changes for speed, each with a switch, and you build it from source. Projects of Godot 4.8 open unchanged.</p>
+<ul>
+<li>Shadows, large groups of objects and shaders cost less work.</li>
+<li>The graphics card skips what is completely hidden behind something else.</li>
+<li>Calls between scripts take a shorter way.</li>
+<li>On Windows with an NVIDIA RTX card: DLSS, DLAA, Frame Generation and Reflex, with files you download from NVIDIA yourself. This version hasn't been tried on a real card yet.</li>
+</ul>
+<p><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/engine/overview.md">Everything that is different</a></p>
+</div>
+</div>
+</section>
+
+<section class="band start" id="start">
+<div class="halves">
+<div>
+<h2>Make a game</h2>
+<p>You need Python 3.10 or newer, and nothing else. On Windows, write <code>py bouldercat</code> instead of <code>./bouldercat</code>.</p>
+<p>Or give your agent the repository and say: <strong>read AGENTS.md and make a game.</strong></p>
+<p>This is experimental. There are no ready-made downloads of the engine yet, and frame rates on ordinary computers haven't been measured. <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/ROADMAP.md">What comes next</a></p>
+</div>
+<div>
+<div class="paper"><pre id="commands">git clone https://github.com/laaielichter/bouldercat-engine
 cd bouldercat-engine
 ./bouldercat setup
 ./bouldercat new my_game --template 3d
 ./bouldercat test my_game
-./bouldercat play my_game --steps '[{"frames": 60, "actions": ["move_forward"], "image": true}]'</pre>
-<p>On Windows, write <code>py bouldercat</code> instead of <code>./bouldercat</code>.</p>
-
-<h2>The game waits for the agent</h2>
-<p>Between two steps the game stands still. An agent holds input, lets frames pass, and gets back the state, the reward and a picture. Thinking for a minute costs the game no time, so a slow model can play a fast game.</p>
-<div class="pair">
-<figure><img src="img/play.png" width="1280" height="720" alt="A small 3D game: an orange figure jumps on a green plain, seen from behind"><figcaption>The 3D template after 82 frames of input.</figcaption></figure>
-<figure><img src="img/balance.png" width="1280" height="720" alt="A pole that stands upright on a cart"><figcaption>A network of 49 weights keeps the pole up, inside the game. It learned that in 33 seconds on 4 processor cores.</figcaption></figure>
+./bouldercat shot my_game</pre></div>
+<button class="button" id="copy" type="button">Copy the commands</button>
 </div>
-
-<h2>Errors that say where and why</h2>
-<pre>{"ok": false, "command": "check", "problems": [{"severity": "error", "code": "script_error",
-  "message": "Identifier \"foo\" not declared in the current scope.",
-  "file": "res://main.gd", "line": 12, "hint": "A typing error, a missing 'var', ..."}]}</pre>
-
-<h2>For every kind of agent</h2>
-<table>
-<tr><th scope="row">Writes code</th><td>Checks, runs and tests after each change, with file, line and a hint.</td></tr>
-<tr><th scope="row">Sees and controls</th><td>Steps through a game with input, state and pictures, from any language.</td></tr>
-<tr><th scope="row">Learns</th><td>An environment with <code>reset</code> and <code>step</code>, and a trainer that needs no packages.</td></tr>
-<tr><th scope="row">Small and local</th><td>Asks a question and gets only the few sections of the documentation that fit.</td></tr>
-<tr><th scope="row">Speaks MCP</th><td>The same commands as tools, on standard input and output.</td></tr>
-</table>
-<p>Nothing depends on one company or model. So far it was built and tried with Claude: a new agent with only this repository made a small game and taught a network to play it. It has not been tried with other models yet; reports about other models are welcome.</p>
-
-<h2>The engine itself</h2>
-<p>Bouldercat Engine is Godot 4.8 with changes for shadows, large groups of objects, shaders and scripts, each with a switch. What is completely hidden behind something else is skipped by the graphics card. On Windows with an NVIDIA RTX card it can use DLSS, DLAA, Frame Generation and Reflex, with files you download from NVIDIA yourself. Projects of Godot 4.8 open unchanged.</p>
-<p><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/engine/overview.md">What is different</a> · <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/ROADMAP.md">What comes next</a> · <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/SECURITY.md">Security</a></p>
+</div>
+</section>
+<section class="band" id="join">
+<div class="halves">
+<div>
+<h2>Join in, with any model</h2>
+<p>Everything is open source under the MIT license. Work done with any model is welcome, and so is work by hand.</p>
+<a class="button" href="https://github.com/laaielichter/bouldercat-engine/labels/good%20first%20issue">Pick a first issue</a>
+</div>
+<ul>
+<li>Let your agent make a game with only this repository, and <a href="https://github.com/laaielichter/bouldercat-engine/issues/12">tell us where it got stuck</a>.</li>
+<li>Let your model do <a href="https://github.com/laaielichter/bouldercat-engine/issues/9">six small game tasks</a> and share the score.</li>
+<li>Measure on your own graphics card with <code>bench</code>. There are no published measurements yet.</li>
+<li>Repair what you run into. <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/CONTRIBUTING.md">Contributing is one short page.</a></li>
+</ul>
+</div>
+</section>
 </main>
-<footer>
-<p>MIT licensed. An independent project based on Godot Engine, not affiliated with or endorsed by the Godot Foundation. This page loads nothing from elsewhere and counts no visitors.</p>
+<footer class="band">
+<p><a href="https://github.com/laaielichter/bouldercat-engine">Source</a> · <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/SECURITY.md">Security</a> · <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/LICENSE">MIT license</a></p>
+<p>An independent project based on Godot Engine, not affiliated with or endorsed by the Godot Foundation. This page loads nothing from elsewhere and counts no visitors.</p>
 </footer>
+<script>
+{
+const $ = id => document.getElementById(id);
+
+// The physics of templates/balance/main.gd, and the policy.json that "train" wrote for it. For this page it learned with
+// attempts of 3000 steps that begin further from the middle, so that it can stay up for as long as you watch.
+const layers = [{"weights":[[4.732134,2.060836,-0.909964,0.826553],[6.973375,5.401478,2.904913,4.308488],[2.242111,7.145299,7.998117,11.967712],[1.230901,-6.695853,-0.790574,4.055716],[-0.27818,-7.220925,-5.698555,-10.082426],[3.09353,-5.202912,3.500829,-6.087647],[5.234988,-2.429089,1.590638,8.758964],[-2.255714,1.873938,-5.617309,-10.018112]],"bias":[-4.596371,-13.043828,1.587524,-8.062838,0.437635,5.064912,2.683257,3.640547]},{"weights":[[-2.462737,3.254993,3.969456,-3.308204,-10.931077,3.609438,-2.756081,-3.988091]],"bias":[0.048265]}];
+const think = input => layers.reduce((values, layer, n) => layer.weights.map((row, i) => {
+  const total = row.reduce((sum, w, j) => sum + w * values[j], layer.bias[i]);
+  return n < layers.length - 1 ? Math.tanh(total) : total;
+}), input);
+let x, speed, angle, spin;
+const begin = () => { x = 0; speed = 0; angle = 0.04; spin = 0; };
+const tick = () => {
+  const d = 1 / 60, push = Math.max(-1, Math.min(1, think([x, speed, angle, spin])[0]));
+  const inner = (push * 10 + 0.05 * spin * spin * Math.sin(angle)) / 1.1;
+  const turning = (9.8 * Math.sin(angle) - Math.cos(angle) * inner) / (0.5 * (4 / 3 - 0.1 * Math.cos(angle) ** 2 / 1.1));
+  const pushing = inner - 0.05 * turning * Math.cos(angle) / 1.1;
+  x += speed * d; speed += pushing * d; angle += spin * d; spin += turning * d;
+  if (Math.abs(x) > 2.4 || Math.abs(angle) > 1.2) begin();
+};
+const draw = () => {
+  $("cat").setAttribute("transform", `translate(${320 + x * 75} 0)`);
+  $("pole").setAttribute("transform", `translate(0 280) rotate(${angle * 180 / Math.PI})`);
+  $("eyes").setAttribute("transform", `translate(${Math.max(-4, Math.min(4, angle * 40))} -1.5)`);
+};
+let running = !matchMedia("(prefers-reduced-motion: reduce)").matches, last = 0, owed = 0;
+const frame = now => {
+  if (!running) return;
+  owed += Math.min(0.1, (now - last) / 1000); last = now;
+  for (; owed >= 1 / 60; owed -= 1 / 60) tick();
+  draw();
+  requestAnimationFrame(frame);
+};
+const run = on => { running = on; $("pause").textContent = on ? "Pause" : "Start"; if (on) { last = performance.now(); requestAnimationFrame(frame); } };
+$("pause").onclick = () => run(!running);
+$("left").onclick = () => { spin -= 0.7; if (!running) run(true); };
+$("right").onclick = () => { spin += 0.7; if (!running) run(true); };
+begin(); draw(); run(running);
+
+// Recorded with "./bouldercat play my_game --stdio"; the pictures are the ones it made.
+const session = [
+{"in":{"frames":1,"image":true},"state":{"on_floor":false,"to_goal":[-4.4209,-0.9918,-13.2837],"velocity":[0.0,-0.3267,0.0]},"reward":0.0,"done":false,"text":"Goal: 14 m"},
+{"in":{"frames":30,"actions":["move_left","move_forward"],"image":true},"state":{"on_floor":true,"to_goal":[-2.2995,-0.9008,-11.1624],"velocity":[-4.2426,0.0,-4.2426]},"reward":2.5196,"done":false,"text":"Goal: 11 m"},
+{"in":{"frames":30,"actions":["move_left","move_forward"],"image":true},"state":{"on_floor":true,"to_goal":[-0.1782,-0.9009,-9.1846],"velocity":[-4.2426,0.0,0.0]},"reward":2.2924,"done":false,"text":"Goal: 9 m"},
+{"in":{"frames":14,"actions":["move_forward","jump"],"image":true},"state":{"on_floor":true,"to_goal":[-0.1782,-1.8317,-9.0133],"velocity":[0.0,2.8767,-6.0]},"reward":0.0825,"done":false,"text":"Goal: 9 m"},
+{"in":{"frames":30,"actions":["move_forward"],"image":true},"state":{"on_floor":false,"to_goal":[-0.1782,-2.1696,-6.016],"velocity":[0.0,-1.6967,-6.0]},"reward":2.987,"done":false,"text":"Goal: 6 m"},
+{"in":{"frames":30,"actions":["move_forward"],"image":true},"state":{"on_floor":true,"to_goal":[-0.1782,-0.9008,-3.016],"velocity":[0.0,0.0,-6.0]},"reward":2.9975,"done":false,"text":"Goal: 3 m"},
+{"in":{"frames":30,"actions":["move_forward"],"image":true},"state":{"on_floor":true,"to_goal":[-0.1782,-0.9008,-0.016],"velocity":[0.0,0.0,-6.0]},"reward":2.9084,"done":true,"text":"You are there"}
+];
+const what = ["the start", "the figure walks", "the figure reaches the block", "the figure jumps onto the block", "the figure leaves the block", "the light is close", "the figure is at the light"];
+const round = v => JSON.stringify(v, (k, n) => typeof n === "number" ? Math.round(n * 100) / 100 : n).replace(/,/g, ", ");
+const show = n => {
+  const s = session[n];
+  $("view").src = `play/${n}.webp`;
+  $("view").alt = `Picture ${n + 1} of 7 of the session: ${what[n]}`;
+  $("in").textContent = JSON.stringify(s.in).replace(/([:,])(?=["\[\dt])/g, "$1 ");
+  $("out").textContent = [["to_goal", s.state.to_goal], ["velocity", s.state.velocity], ["on_floor", s.state.on_floor], ["reward", s.reward], ["done", s.done], ["text", s.text]].map(([k, v]) => `"${k}": ${round(v)}`).join("\n");
+  [...$("steps").children].forEach((b, i) => i === n ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current"));
+};
+session.forEach((s, n) => {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = n + 1; b.setAttribute("aria-label", `Step ${n + 1}: ${what[n]}`);
+  b.onclick = () => show(n);
+  $("steps").append(b);
+  new Image().src = `play/${n}.webp`;
+});
+show(3);
+
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("commands").textContent); $("copy").textContent = "Copied"; }
+  catch { getSelection().selectAllChildren($("commands")); $("copy").textContent = "Selected, now copy"; }
+};
+}
+</script>
 </body>
 </html>

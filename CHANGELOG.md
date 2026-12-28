@@ -17,6 +17,14 @@ Repaired after a new agent built a game with only this repository:
 - Errors in shaders and missing files have the right file and line, once.
 - `play` begins with the start screen. A misspelled field in a step is an error. A test that never ends is named.
 
+Added to the tools:
+
+- `task` gives small jobs of making a game and scores the result, for any agent, model or person: `docs/tasks.md`.
+- A test that ends with a script error counts as failed. Before, only the answer as a whole was not ok.
+- `api` looks up classes, functions, properties and signals of Godot without the internet: `docs/writing-games.md`.
+- `check` finds mistakes in `.tscn` and `.tres` files that Godot passes over in silence, such as a misspelled property, a
+  missing parent or a connection to a function that doesn't exist: `docs/writing-games.md`.
+
 Added to the engine:
 
 - Objects that are completely hidden behind something else are skipped by the GPU: `docs/engine/hidden-objects.md`.
