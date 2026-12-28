@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,17 @@ EXIT_OK = 0
 EXIT_PROBLEMS = 1  # The command ran and found errors.
 EXIT_USAGE = 2  # The command was called in the wrong way.
 EXIT_MISSING = 3  # Something it needs isn't there, such as the engine.
+
+
+def usable_cores() -> int:
+    """Processor threads this program may use. A container or a taskset often allows fewer than the computer has."""
+    count = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    try:
+        limit, period = Path("/sys/fs/cgroup/cpu.max").read_text(encoding="ascii").split()
+        count = min(count, max(1, round(int(limit) / int(period))))
+    except (OSError, ValueError):
+        pass  # Not Linux, or no limit ("max").
+    return max(1, count)
 
 
 class Stop(Exception):

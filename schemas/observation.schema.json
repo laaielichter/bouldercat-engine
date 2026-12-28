@@ -5,7 +5,7 @@
  "type": "object",
  "required": ["event"],
  "properties": {
-  "event": {"enum": ["observation", "error", "ended"]},
+  "event": {"enum": ["observation", "saved", "error", "ended"]},
   "frame": {"type": "integer", "description": "Frames of 1/60 s since the start or the last reset."},
   "seconds": {"type": "number"},
   "state": {"type": "object", "description": "What agent_state() returned."},
@@ -42,6 +42,8 @@
   "actions": {"type": "array", "items": {"type": "string"}, "description": "Only in the first observation."},
   "size": {"type": "array", "items": {"type": "integer"}, "description": "Only in the first observation: width and height of the screen of the game. click and mouse count in these."},
   "problems": {"type": "array", "items": {"$ref": "result.schema.json#/$defs/problem"}},
+  "file": {"type": "string", "description": "Only for saved: the test that was made."},
+  "steps": {"type": "integer", "description": "Only for saved: how many steps are in it."},
   "message": {"type": "string", "description": "Only for error."}
  },
  "$defs": {"vector": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3}}

@@ -8,8 +8,21 @@ First version, experimental.
   `docs/engine/overview.md`.
 - `./bouldercat`: doctor, setup, build, new, check, run, test, shot, bench, play, train, features, docs and mcp.
 - Templates: 2d, 3d and balance.
-
 - A game made with `new` starts with the logo of Bouldercat, also on the official Godot. See `docs/writing-games.md`.
+
+Added for every computer:
+
+- `addons/bouldercat/adapt.gd` fits a 3D game to the processor and graphics card of the player: `docs/every-computer.md`.
+- `bench` tells whether the processor or the graphics card is the slow one. `bench --adapt` measures with adapting on.
+- `train` runs each game with a Python process of its own, and by default one per processor thread. On 4 threads the
+  `balance` example took 9 seconds instead of 16, for 8 generations.
+- Engine: FSR 4.1 of AMD and XeSS 3 of Intel on Windows, next to DLSS. The card decides which one: `docs/engine/upscalers.md`.
+- Engine: the automatic choice of DLSS follows `scaling_3d_scale` of the project, so adapting works with it.
+
+Playing and testing:
+
+- A step of `play` can last `until` something holds, and `expect` checks the game.
+- `save` keeps a game that was played as a test, after playing it again to see that it goes the same way.
 
 Repaired after a new agent built a game with only this repository:
 
@@ -21,6 +34,7 @@ Repaired after a new agent built a game with only this repository:
 
 Added to the tools:
 
+- `export` makes a finished game for Windows, Linux or a web page, and starts it to see whether it runs: `docs/export.md`.
 - `task` gives small jobs of making a game and scores the result, for any agent, model or person: `docs/tasks.md`.
 - A test that ends with a script error counts as failed. Before, only the answer as a whole was not ok.
 - `api` looks up classes, functions, properties and signals of Godot without the internet: `docs/writing-games.md`.

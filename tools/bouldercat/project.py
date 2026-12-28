@@ -69,7 +69,7 @@ _IGNORE = ("ObjectDB instances leaked at exit", "resources still in use at exit"
 
 # Godot 4.8 sometimes crashes while quitting after an import, when all work is done: the thread that reads the class
 # reference still asks for the editor.
-_IGNORE_FROM = ("at: is_cmdline_mode (", "drivers/alsa/", "drivers/pulseaudio/", "audio_driver.cpp")  # And a computer without sound.
+_IGNORE_FROM = ("at: is_cmdline_mode (", "drivers/alsa/", "drivers/pulseaudio/", "drivers/wasapi/", "audio_driver.cpp")  # And a computer without sound.
 
 
 class Log:
@@ -454,8 +454,11 @@ def run(result: Result, engine: str, project: Path, *, seconds: float, scene: st
 def test(result: Result, engine: str, project: Path, *, filter: str, seed: int, timeout: float) -> None:
     ensure_imported(engine, project, timeout)
     result.data.update(Game(engine, project, {"mode": "test", "filter": filter, "seed": seed}, result).finish(timeout))
+    from .recording import test as test_recordings
+
+    test_recordings(result, engine, project, filter=filter, timeout=timeout)
     if result.ok and not result.data.get("tests"):
-        result.problem("no_tests", "There are no tests.", hint="Make res://tests/test_something.gd with functions that begin with test_ and take one argument. See docs/testing.md.")
+        result.problem("no_tests", "There are no tests.", hint="Make res://tests/test_something.gd with functions that begin with test_ and take one argument, or save a game you played. See docs/testing.md.")
 
 
 def shot(result: Result, engine: str, project: Path, *, moments: list[float], output: str, size: str, scene: str, seed: int, renderer: str, timeout: float) -> None:
@@ -485,14 +488,31 @@ def summarize(frame_ms: list[float]) -> dict[str, Any]:
     }
 
 
-def _measure(result: Result, engine: str, project: Path, *, seconds: float, warmup: float, scene: str, size: str, renderer: str, window: bool, seed: int, environment: dict[str, str], timeout: float) -> dict[str, Any]:
+def _measure(result: Result, engine: str, project: Path, *, seconds: float, warmup: float, scene: str, size: str, renderer: str, window: bool, seed: int, adapt: bool, environment: dict[str, str], timeout: float) -> dict[str, Any]:
     job = {"mode": "bench", "seconds": seconds, "warmup": warmup, "scene": scene, "seed": seed}
-    answer = Game(engine, project, job, result, window=window, size=size, renderer=renderer, fixed=False, environment=environment).finish(timeout + seconds + warmup)
+    answer = Game(engine, project, job, result, window=window, size=size, renderer=renderer, fixed=False, environment={**environment, "BOULDERCAT_ADAPT": "1" if adapt else "0"}).finish(timeout + seconds + warmup)
     times = answer.pop("frame_ms", [])
     if not times:
         raise Stop("no_measurement", "No frames were measured.", "Try './bouldercat run' first; its problems tell why.", 1)
     answer["measured"] = summarize(times)
+    _find_limit(answer, window)
+    if not adapt:
+        del answer["adapt"]
+    elif not answer["adapt"].get("active"):
+        raise Stop("no_adapt", "Nothing in this game adapts to the computer.", "Make res://addons/bouldercat/adapt.gd an autoload, see docs/every-computer.md. It does nothing with --headless.", 2)
     return answer
+
+
+def _find_limit(answer: dict[str, Any], window: bool) -> None:
+    """Which of the two takes longest for a frame: the processor or the graphics card."""
+    cpu, gpu = (sorted(answer.pop(name, [])) for name in ("cpu_ms", "gpu_ms"))
+    kind = answer.pop("gpu_type", 0)
+    if not window or not cpu:
+        return
+    middle = {"cpu": round(cpu[len(cpu) // 2], 3), "gpu": round(gpu[len(gpu) // 2], 3)}
+    answer["measured"].update({"cpu_ms_median": middle["cpu"], "gpu_ms_median": middle["gpu"] or None})
+    # 4 is a processor that imitates a graphics card. Then both are the same thing, and there is nothing to say.
+    answer["limited_by"] = None if not middle["gpu"] or kind == 4 else max(middle, key=lambda name: middle[name])
 
 
 def bench(result: Result, engine: str, project: Path, *, rounds: int, compare: str, output: str, baseline: str, tolerance: float, **options: Any) -> None:
@@ -569,7 +589,22 @@ def compare_with(result: Result, before: dict[str, Any], tolerance: float) -> No
 
 
 _LOOK = ("image", "nodes", "limit")
-_FIELDS = {"step": ("frames", "actions", "keys", "mouse", *_LOOK), "state": _LOOK, "reset": ("seed", "reload", *_LOOK), "quit": ()}
+_FIELDS = {"step": ("frames", "until", "expect", "actions", "keys", "mouse", *_LOOK), "state": _LOOK, "reset": ("seed", "reload", *_LOOK), "save": ("name", "replace"), "quit": ()}
+_SIGNS = ("=", "!=", ">", ">=", "<", "<=", "has")
+
+
+def _wrong_condition(name: str, value: Any) -> str:
+    if not isinstance(value, dict) or not value:
+        return f'{name} is an object such as {{"score": 3, "player:x": {{">": 100}}}}.'
+    for key, wanted in value.items():
+        if not isinstance(wanted, dict):
+            continue
+        if not wanted or set(wanted) - set(_SIGNS):
+            return f"{name}, {key}: known signs are {', '.join(_SIGNS)}."
+        for sign, number in wanted.items():
+            if sign[0] in "<>" and (isinstance(number, bool) or not isinstance(number, (int, float))):
+                return f"{name}, {key}: {sign} needs a number."
+    return ""
 
 
 MOST_FRAMES = 36000  # Ten minutes of game time.
@@ -596,6 +631,9 @@ def wrong_step(command: dict[str, Any]) -> str:
         return "limit is a whole number from 0, and seed is a whole number."
     if not all(isinstance(command.get(name, True), bool) for name in ("image", "nodes", "reload")):
         return "image, nodes and reload are true or false."
+    for name in ("until", "expect"):
+        if name in command and (wrong := _wrong_condition(name, command[name])):
+            return wrong
     mouse = command.get("mouse", {})
     if not isinstance(mouse, dict) or set(mouse) - {"x", "y", "click", "hold"} or not all(_number(mouse.get(name, 0)) for name in ("x", "y")) or not all(mouse.get(name, "left") in ("left", "right", "middle") for name in ("click", "hold")):
         return 'mouse is an object such as {"x": 100, "y": 40, "click": "left"}; click and hold are left, right or middle.'
@@ -608,10 +646,16 @@ class Session:
     def __init__(self, engine: str, project: Path, *, window: bool = False, size: str = "", scene: str = "", seed: int = 1, renderer: str = "", image_width: int = 0, timeout: float = 60.0, environment: dict[str, str] | None = None):
         ensure_imported(engine, project, timeout)
         self.result, self.timeout = Result("play"), timeout
+        self.engine, self.project = engine, project
+        self.start = {"scene": scene, "seed": seed, "size": size}
+        self.seed = seed
+        self.steps: list[dict[str, Any]] = []  # What was played since the start or the last reset, for save.
+        self.went_wrong = ""
         job = {"mode": "play", "scene": scene, "seed": seed, "output": str(output_folder(project) / "play_%d.png"), "image_width": image_width}
         self.game = Game(engine, project, job, self.result, window=window, size=size, renderer=renderer, environment=environment)
         try:
             self.first = self._answer()
+            self.frame = int(self.first.get("frame", 0))
         except BaseException:
             self.game.stop()
             raise
@@ -636,8 +680,29 @@ class Session:
         wrong = wrong_step(command)
         if wrong:
             return {"event": "error", "message": wrong}
+        kind = command.get("cmd", "step")
+        if kind == "save":
+            from .recording import save
+
+            return save(self, str(command.get("name", "")), bool(command.get("replace")))
+        if kind == "reset":
+            self.seed = int(command.get("seed", self.seed))
+            self.steps, self.went_wrong = [], ""
+            command = {**command, "seed": self.seed}
         self.game.send(command)
-        return self._answer()
+        answer = self._answer()
+        if kind in ("step", "reset"):
+            step = {k: v for k, v in command.items() if k not in _LOOK}
+            frame = int(answer.get("frame", self.frame))
+            if "until" in step and "frames" not in step:
+                # A test must notice when something takes far longer than it did, but not fail over a small change.
+                step["frames"] = max(2 * (frame - self.frame), frame - self.frame + 30)
+            self.frame = frame
+            self.steps.append(step)
+            errors = [p["message"] for p in answer.get("problems", []) if p["severity"] == "error"]
+            if errors and not self.went_wrong:
+                self.went_wrong = errors[0]
+        return answer
 
     def close(self) -> None:
         self.game.send({"cmd": "quit"})

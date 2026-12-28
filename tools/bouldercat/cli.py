@@ -14,8 +14,8 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from . import __version__, api, docs, engine, project, tasks
-from .result import EXIT_USAGE, REPO, Result, Stop
+from . import __version__, api, docs, engine, export, project, tasks
+from .result import EXIT_USAGE, REPO, Result, Stop, usable_cores
 
 
 class Parser(argparse.ArgumentParser):
@@ -60,7 +60,7 @@ def parser() -> Parser:
     add("setup", "Download the official Godot 4.8 editor, checked by checksum. Enough for every command except build and bench --compare.")
     p = add("build", "Build Bouldercat Engine from source. 30 to 90 minutes the first time.")
     p.add_argument("--target", choices=["editor", "template_debug", "template_release"], default="editor")
-    p.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
+    p.add_argument("--jobs", type=int, default=usable_cores())
     p.add_argument("--march", default="", help="build for one kind of processor, for example native or x86-64-v3; the result may not start on others")
     p.add_argument("--reset", action="store_true", help="throw away changes in .bouldercat/source")
     p.add_argument("--prepare-only", action="store_true", help="only make the source tree")
@@ -89,12 +89,17 @@ def parser() -> Parser:
     p.add_argument("--output", default="", help="where to save (default <project>/.bouldercat/bench.json)")
     p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
     p.add_argument("--headless", action="store_true", help="without drawing: scripts and physics only")
+    p.add_argument("--adapt", action="store_true", help="let addons/bouldercat/adapt.gd fit the game to this computer while measuring")
     p = add("play", "Play the game step by step: the game stands still between steps.", True)
     p.add_argument("--steps", default="", help='JSON list, for example [{"frames":30,"actions":["move_right"],"image":true}]')
     p.add_argument("--stdio", action="store_true", help="one JSON step per line on stdin, one observation per line on stdout")
     p.add_argument("--window", action="store_true", help="needed for pictures; on by itself when a step asks for one")
     p.add_argument("--image-width", type=int, default=0, help="make pictures smaller")
     p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
+    p = add("export", "Make a finished game that runs on its own, for Windows, Linux or a web page.", True)
+    p.add_argument("--platform", default="", choices=["", *export.PLATFORMS], help="default: this computer")
+    p.add_argument("--output", default="", help="a new folder (default <project>/.bouldercat/export/<platform>)")
+    p.add_argument("--include", default="", help="more files to take along, such as '*.bin,levels/*'; json, txt, csv and cfg go along by themselves")
     p = add("train", "Let a small neural network learn to play the game. Writes a policy that runs inside the game.", True)
     p.add_argument("--axes", default="", help="what the network controls, for example move_left:move_right,jump")
     p.add_argument("--observe", default="", help="names from agent_state(), separated by commas (default: all)")
@@ -105,7 +110,7 @@ def parser() -> Parser:
     p.add_argument("--goal", type=float, default=0.0, help="stop when the mean reward of a generation reaches this")
     p.add_argument("--frames", type=count, default=1, help="frames of 1/60 s per decision (default 1)")
     p.add_argument("--max-steps", type=count, default=1000, help="decisions in one attempt (default 1000)")
-    p.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 1), help="games next to each other")
+    p.add_argument("--workers", type=int, default=0, help="games next to each other (default: one per processor thread that may be used)")
     p.add_argument("--output", default="", help="default: <project>/policy.json")
     for name in ("run", "shot", "bench", "play", "train"):
         commands.choices[name].add_argument("--scene", default="", help="res:// path (default: the main scene)")
@@ -153,6 +158,7 @@ def doctor(result: Result, path: str | None) -> None:
     result.data["screen"] = "yes" if screen else "virtual" if shutil.which("xvfb-run") else "no"
     if result.data["screen"] == "no":
         result.problem("no_screen", "Without a screen or xvfb there are no pictures: shot, bench and play --window don't work.", severity="warning", hint="Debian and Ubuntu: apt-get install xvfb mesa-vulkan-drivers")
+    result.data["processor"] = {"threads": os.cpu_count() or 1, "usable": usable_cores()}
     result.data["build_tools"] = {name: bool(shutil.which(name)) for name in ("git", "scons", "ccache")}
 
 
@@ -209,9 +215,14 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         elif a.command == "shot":
             project.shot(result, path, folder, moments=moments(a.at), output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
         elif a.command == "bench":
-            project.bench(result, path, folder, rounds=a.rounds, compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, seed=a.seed, timeout=a.timeout)
+            project.bench(result, path, folder, rounds=a.rounds, compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":
             project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, timeout=a.timeout)
+        elif a.command == "export":
+            platform_name = a.platform or engine.host()
+            if platform_name not in export.PLATFORMS:
+                raise Stop("usage", f"There is no export for {platform_name} yet.", f"Pass --platform with one of: {', '.join(export.PLATFORMS)}.", EXIT_USAGE)
+            export.export(result, path, folder, platform=platform_name, output=a.output, include=a.include, timeout=a.timeout)
         elif a.command == "train":
             from .train import train
 

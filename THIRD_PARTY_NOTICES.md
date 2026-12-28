@@ -14,11 +14,11 @@ Godot itself contains work of others. Their licenses are in `COPYRIGHT.txt` in t
 with `Engine.get_license_info()`. A game made with this engine has to include the license of Godot, and of mimalloc on
 Windows.
 
-**Not included:** the DLLs of NVIDIA DLSS, Frame Generation and Reflex. They have their own license. See
-[docs/engine/nvidia.md](docs/engine/nvidia.md).
+**Not included:** the DLLs of NVIDIA DLSS, Frame Generation and Reflex, of AMD FSR 4 and of Intel XeSS. They have their own
+licenses. See [docs/engine/nvidia.md](docs/engine/nvidia.md) and [docs/engine/upscalers.md](docs/engine/upscalers.md).
 
 ## Names
 
 "Godot" and its logo belong to the Godot Foundation. Bouldercat Engine is an independent project. It is not made, endorsed
-or supported by the Godot Foundation. NVIDIA, DLSS and Reflex are trademarks of NVIDIA Corporation; AMD is a trademark of
-Advanced Micro Devices, Inc.
+or supported by the Godot Foundation. NVIDIA, DLSS and Reflex are trademarks of NVIDIA Corporation; AMD and FSR are
+trademarks of Advanced Micro Devices, Inc.; Intel and XeSS are trademarks of Intel Corporation.

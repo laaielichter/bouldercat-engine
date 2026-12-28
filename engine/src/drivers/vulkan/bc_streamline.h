@@ -67,6 +67,7 @@ public:
 	static void preload(); // Very early during startup: loads NVIDIA's files on a separate thread.
 	static void load();
 	static void *hook(const char *p_name, void *p_original, void *p_instance, void *p_device = nullptr);
+	static bool is_loaded();
 	static bool matches_vendor(uint32_t p_vendor); // Before the device is created. False: use the regular vkCreateDevice.
 	static void device_ready(void *p_physical_device, void *p_device);
 	static void shutdown(void *p_device);
@@ -83,6 +84,7 @@ public:
 	static int get_mode(); // What is really running, so never MODE_AUTO.
 	static void set_scale(float p_scale); // 0 = the scale of the mode.
 	static float get_scale();
+	static void set_project_scale(float p_scale); // Render thread. What MODE_AUTO uses if set_scale() chose nothing.
 	static void set_model(int p_model); // DLSS model: 0 = what NVIDIA chooses for this mode, 11 = K, 12 = L, 13 = M.
 	static int get_model();
 	static void set_framegen(int p_count); // -1 = choose automatically, 0 = off, 1 = 2x, 2 = 3x, 3 = 4x.

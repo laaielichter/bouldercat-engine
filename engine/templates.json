@@ -1,0 +1,19 @@
+{
+ "about": "The finished engines without an editor that go into an exported game. Only the ones that are needed are taken out of the archive. The checksums are of the files in it.",
+ "tag": "4.8-stable",
+ "url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz",
+ "files": {
+  "windows": {
+   "name": "windows_release_x86_64.exe",
+   "sha512": "6bbdc992fb55e3a318fc557a9db7df25a7255052588abaf1baf11e16218c14e6a8389431e80397306926504fc7dd5d585b5ba97153aee69e5505b2e4d7ae4a0d"
+  },
+  "linux": {
+   "name": "linux_release.x86_64",
+   "sha512": "99a8b13e67aac2ff408fb51efb272c9bab3508f9916f8c3b355cd10fe19e127a20328d2c7dd13c0dc14dd8dcd6d34068f58f37a8c1ab940ba7afacbff7e176bf"
+  },
+  "web": {
+   "name": "web_nothreads_release.zip",
+   "sha512": "599a58ae0d190d395eac4daafb2ad0b769bafb575c9b57ed9eeff2a4af9f73212348585181dfc5f7305bbd3d1939c29d0155860a5054b8a15b658ffea14292fe"
+  }
+ }
+}

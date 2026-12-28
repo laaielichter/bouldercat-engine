@@ -10,9 +10,11 @@ Start with AGENTS.md. Then search with `./bouldercat docs <words>` instead of re
 - [Writing games](docs/writing-games.md): scenes and scripts as text, common mistakes
 - [Testing](docs/testing.md): test_* functions
 - [Playing](docs/playing.md): step by step control, observations, agent functions
+- [Export](docs/export.md): a finished game for Windows, Linux or the web
 - [Tasks](docs/tasks.md): small jobs with a score, to compare agents
 - [Neural networks](docs/neural-networks.md): learning, Env, networks inside a game
 - [Measuring](docs/measuring.md): frame times, baselines, comparing switches
+- [Every computer](docs/every-computer.md): adapting to the processor and graphics card of the player
 - [MCP](docs/mcp.md): server on standard input and output
 
 ## Engine
@@ -24,6 +26,7 @@ Start with AGENTS.md. Then search with `./bouldercat docs <words>` instead of re
 - [Hidden objects](docs/engine/hidden-objects.md)
 - [Shaders](docs/engine/shaders.md)
 - [NVIDIA](docs/engine/nvidia.md)
+- [FSR, XeSS and DLSS](docs/engine/upscalers.md)
 
 ## Optional
 

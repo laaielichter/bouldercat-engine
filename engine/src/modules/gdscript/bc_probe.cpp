@@ -69,6 +69,7 @@ void bc_probe_resume() {
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#undef IGNORE // Also a name in gdscript_warning.h, which follows in a build with scu_build=yes.
 
 static HANDLE bc_main = nullptr;
 static HANDLE bc_thread = nullptr;

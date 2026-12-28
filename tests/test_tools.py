@@ -66,9 +66,9 @@ class WithoutEngine(unittest.TestCase):
         self.assertAlmostEqual(compute(network, [0.1, -0.2])[0], 2 * 0.197375 - 1, places=5)
 
     def test_misspelled_steps_are_refused(self) -> None:
-        for good in ({}, {"frames": 3, "actions": ["jump"], "keys": ["A"], "mouse": {"x": 1, "click": "left"}, "image": True}, {"cmd": "reset", "seed": 3}, {"cmd": "state", "nodes": False}, {"actions": {"jump": True}, "mouse": {"hold": "right"}}):
+        for good in ({}, {"frames": 3, "actions": ["jump"], "keys": ["A"], "mouse": {"x": 1, "click": "left"}, "image": True}, {"cmd": "reset", "seed": 3}, {"cmd": "state", "nodes": False}, {"actions": {"jump": True}, "mouse": {"hold": "right"}}, {"until": {"score": 1, "player:x": {">": 1, "<": 5}}}, {"cmd": "save", "name": "a"}):
             self.assertEqual(wrong_step(good), "", good)
-        for wrong in ({"action": ["jump"]}, {"actions": "jump"}, {"frames": 0}, {"mouse": {"click": "lefft"}}, {"cmd": "restart"}, {"cmd": "reset", "frames": 3}, {"cmd": []}, {"frames": True}, {"frames": 40000}, {"limit": None}, {"image": "yes"}, {"actions": {"jump": None}}, {"actions": {"jump": float("nan")}}, {"actions": [None]}, {"keys": [3]}, {"mouse": {"x": "3"}}, {"mouse": {"click": None}}, {"mouse": {"hold": []}}):
+        for wrong in ({"action": ["jump"]}, {"actions": "jump"}, {"frames": 0}, {"mouse": {"click": "lefft"}}, {"cmd": "restart"}, {"cmd": "reset", "frames": 3}, {"cmd": []}, {"frames": True}, {"frames": 40000}, {"limit": None}, {"image": "yes"}, {"actions": {"jump": None}}, {"actions": {"jump": float("nan")}}, {"actions": [None]}, {"keys": [3]}, {"mouse": {"x": "3"}}, {"mouse": {"click": None}}, {"mouse": {"hold": []}}, {"until": {}}, {"expect": ["score"]}, {"expect": {"score": {"~": 1}}}, {"until": {"score": {">": "1"}}}):
             self.assertNotEqual(wrong_step(wrong), "", wrong)
 
     def test_no_network_is_explained(self) -> None:
@@ -289,6 +289,34 @@ func _ready() -> void:
         self.assertNotIn(str(self.folder), (output / "result.json").read_text(encoding="utf-8"))
         self.assertFalse((output / "tools" / "tasks").exists())
         self.assertEqual(codes(run("task", "run", "--agent", "no_such_program")), ["agent_not_found"])
+
+    def test_export(self) -> None:
+        path = Path(self.new("balance"))
+        (path / "policy.json").write_text('{"layers": [{"weights": [[1, 1, 1, 1]], "bias": [0]}]}', encoding="utf-8")
+
+        def files() -> set[Path]:
+            return {p.relative_to(path) for p in path.rglob("*") if not {".godot", ".bouldercat"} & set(p.parts)}
+
+        run("check", str(path))  # This makes the .import files.
+        before = files()
+        answer = run("export", str(path))
+        self.assertEqual((answer["problems"], answer["data"].get("tried")), ([], True), answer)
+        self.assertIn(b"policy.json", Path(answer["data"]["game"]).read_bytes())
+        self.assertEqual(files(), before)
+        answer = run("export", str(path), "--platform", "web", "--output", str(self.folder / "web"))
+        self.assertTrue(answer["ok"], answer)
+        self.assertTrue({"index.html", "index.pck", "index.wasm"} <= set(answer["data"]["files"]))
+        self.assertEqual(codes(run("export", str(path), "--output", str(self.folder / "web"))), ["folder_not_empty"])
+        self.assertEqual(codes(run("export", str(path), "--output", str(path / "made"))), ["usage"])
+        # Only wrong in the finished game, so only starting it finds this.
+        main = path / "main.gd"
+        text = main.read_text(encoding="utf-8")
+        main.write_text(text + '\n\nfunc _enter_tree() -> void:\n\tif not OS.has_feature("editor"):\n\t\tget_node("Nobody")\n', encoding="utf-8")
+        self.assertFalse(run("export", str(path))["ok"])
+        main.write_text(text + "\nvar wrong: int = nothing_here\n", encoding="utf-8")
+        answer = run("export", str(path))
+        self.assertIn("script_error", codes(answer))
+        self.assertNotIn("game", answer["data"])
 
     def test_looking_up_the_engine(self) -> None:
         def first(*words: str) -> dict:
@@ -552,6 +580,70 @@ func agent_state() -> Dictionary:
         self.assertEqual(run("play", path, "--steps", steps, "--seed", "9")["data"], run("play", path, "--steps", steps, "--seed", "9")["data"])
 
     @unittest.skipUnless(has_screen() or shutil.which("xvfb-run"), "no screen")
+    def test_a_played_game_becomes_a_test(self) -> None:
+        path = self.new("2d")
+        script = Path(path, "player.gd")
+        original = script.read_text(encoding="utf-8")
+        steps = [
+            {"frames": 20, "actions": ["move_left"]},
+            {"cmd": "reset", "seed": 3},
+            {"actions": ["move_right"], "until": {"player:x": {">": 400}}, "image": False},
+            {"expect": {"Main/Player:position:x": {">": 400, "<": 410}, "score": 0, "done": False, "Main/Hud/Score:text": {"has": "Coins"}, "Main/Nothing": False}},
+            {"cmd": "save", "name": "walks_right"},
+        ]
+        answer = run("play", path, "--steps", json.dumps(steps))
+        self.assertEqual(answer["problems"], [])
+        self.assertEqual(answer["data"]["observations"][-1], {"event": "saved", "file": "res://tests/walks_right.play.json", "steps": 3})
+        saved = json.loads(Path(path, "tests", "walks_right.play.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["steps"][0], {"cmd": "reset", "seed": 3})  # What came before the reset is left out.
+        self.assertEqual(saved["steps"][1]["frames"], 52)  # It took 22.
+        answer = run("test", path, "--filter", "walks_right")
+        self.assertEqual((answer["problems"], answer["data"]["passed"]), ([], 1))
+
+        # Slower than it was, but not by much: still good. Far slower: not.
+        for speed, code in (("180.0", []), ("60.0", ["test_failed"])):
+            script.write_text(re.sub(r"SPEED := .*", f"SPEED := {speed}", original), encoding="utf-8")
+            answer = run("test", path, "--filter", "walks_right")
+            self.assertEqual(codes(answer), code, speed)
+        self.assertEqual((answer["problems"][0]["step"], answer["problems"][0]["file"]), (2, "res://tests/walks_right.play.json"))
+        self.assertIn("player:x is", answer["problems"][0]["message"])
+
+    def test_only_good_games_are_saved(self) -> None:
+        path = self.new("2d")
+        good = {"frames": 5, "expect": {"score": 0}}
+
+        def save(*steps: dict, name: str = "a", **more: object) -> dict:
+            return run("play", path, "--steps", json.dumps([*steps, {"cmd": "save", "name": name, **more}]))
+
+        for steps, name, why in (([], "a", "Nothing was played"), ([good], "../a", "only letters"), ([{"expect": {"score": 7}}], "a", "score is 0, expected 7"), ([{"until": {"scor": 1}, "frames": 3}], "a", "there is no 'scor'")):
+            answer = save(*steps, name=name)
+            self.assertIn(why, answer["data"]["observations"][-1]["message"])
+        self.assertFalse(list(Path(path).rglob("*.play.json")))
+        self.assertEqual(save(good)["problems"], [])
+        self.assertIn("there already", save(good)["problems"][0]["message"])
+        self.assertEqual(save(good, replace=True)["problems"], [])
+        self.assertEqual(codes(save({"frames": 5}, name="b")), ["test_checks_nothing"])
+
+        # A game that isn't the same each time: it counts how often it was started.
+        main = Path(path, "main.gd")
+        counter = json.dumps((self.folder / "starts").as_posix())
+        main.write_text(main.read_text(encoding="utf-8").replace("func _ready() -> void:", f"""var starts := 0
+
+
+func _ready() -> void:
+	starts = int(FileAccess.get_file_as_string({counter})) + 1
+	var file := FileAccess.open({counter}, FileAccess.WRITE)
+	file.store_string(str(starts))
+	file.close()""").replace('return {"player"', 'return {"starts": starts, "player"'), encoding="utf-8")
+        (self.folder / "starts").write_text("0", encoding="utf-8")
+        answer = save({"expect": {"starts": 1}}, name="c")
+        self.assertIn("went differently, at step 1: starts is 2, expected 1", answer["problems"][0]["message"])
+        self.assertFalse(Path(path, "tests", "c.play.json").exists())
+
+        Path(path, "tests", "broken.play.json").write_text('{"steps": [{"fames": 3}]}', encoding="utf-8")
+        answer = run("test", path, "--filter", "broken")
+        self.assertEqual((codes(answer), answer["problems"][0]["file"]), (["recording_not_loaded"], "res://tests/broken.play.json"))
+
     def test_shot(self) -> None:
         path = self.new("2d")
         answer = run("shot", path, "--at", "0.1,0.5", "--size", "320x180", "--output", str(self.folder / "100% new" / "a.png"))
@@ -571,6 +663,56 @@ func agent_state() -> Dictionary:
         self.assertIn("slower", codes(answer))
         self.assertEqual(codes(run("bench", path, "--headless", "--baseline", str(saved.with_name("nothing.json")))), ["baseline_unreadable"])
         self.assertEqual(codes(run("bench", path, "--compare", "nonsense")), ["feature_unknown"])
+
+    def test_adapting_finds_what_fits_and_stays_there(self) -> None:
+        path = self.write({"main.gd": "extends Node2D\n", "tests/test_adapt.gd": """extends RefCounted
+
+const COSTS: Array[float] = [1.0, 0.75, 0.6, 0.45, 0.34, 0.25]
+
+
+# A computer that needs full_ms at the best level. Half a second per step, as in the game.
+func settle(side: BcAdapt.Half, full_ms: float, seconds := 120) -> int:
+	var changes := 0
+	for step in seconds * 2:
+		changes += int(side.judge(full_ms * COSTS[side.level], 16.0, step * 0.5))
+	return changes
+
+
+func test_strong_and_weak(t) -> void:
+	for full_ms: float in [2.0, 15.0, 17.0, 24.0, 40.0, 60.0, 500.0]:
+		var side := BcAdapt.Half.new(COSTS)
+		t.ok(settle(side, full_ms) <= 3, "it stays put with %s ms" % full_ms)
+		t.ok(full_ms * COSTS[side.level] <= 16.0 or side.level == 5, "%s ms fits" % full_ms)
+		t.ok(side.level == 0 or full_ms * COSTS[side.level - 1] > 16.0 * 0.8, "no more is given up than needed with %s ms" % full_ms)
+		settle(side, 2.0)
+		t.eq(side.level, 0, "back to the best once there is time")
+
+
+func test_a_level_that_was_too_heavy_waits(t) -> void:
+	var side := BcAdapt.Half.new(COSTS)
+	side.level = 1
+	var changes := 0
+	for step in 1200: # Level 0 is far heavier than its cost says.
+		changes += int(side.judge(30.0 if side.level == 0 else 8.0, 16.0, step * 0.5))
+	t.ok(changes <= 12, "%d changes in ten minutes" % changes)
+"""})
+        shutil.copytree(REPO / "addons", Path(path) / "addons")
+        answer = run("test", path)
+        self.assertEqual((answer["problems"], answer["data"]["passed"]), ([], 2))
+
+    @unittest.skipUnless(has_screen() or shutil.which("xvfb-run"), "no screen")
+    def test_adapting_in_a_real_game(self) -> None:
+        path = Path(self.new("3d"))
+        options = ("--seconds", "6", "--warmup", "1", "--size", "640x360", "--renderer", "gl_compatibility")
+        self.assertNotIn("adapt", run("bench", str(path), *options[:1], "1", *options[2:])["data"])
+        main = path / "main.gd"
+        text = main.read_text(encoding="utf-8")
+        main.write_text(text.replace("func _ready() -> void:\n", "func _ready() -> void:\n\tAdapt.target_fps = 5000.0\n"), encoding="utf-8")
+        answer = run("bench", str(path), *options, "--adapt")
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(answer["data"]["adapt"]["detail"], 0.25)  # No processor makes 5,000 frames per second here.
+        self.assertIn("cpu_ms_median", answer["data"]["measured"])
+        self.assertIn("no_adapt", codes(run("bench", self.new("2d"), *options, "--adapt")))
 
     def test_scripts_do_what_they_do_in_godot(self) -> None:
         path = self.folder / "scripts"

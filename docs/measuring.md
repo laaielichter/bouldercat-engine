@@ -4,15 +4,18 @@
 ./bouldercat bench my_game --seconds 10
 ./bouldercat bench my_game --seconds 10 --baseline before.json --tolerance 5
 ./bouldercat bench my_game --rounds 3 --compare shadow_ground
+./bouldercat bench my_game --adapt
 ```
 
 The first measures. The second compares with an earlier `bench.json` and turns whatever got worse by more than 5% into a
-problem, so it can guard a pull request. The third measures one switch of Bouldercat Engine on and off in turns.
+problem, so it can guard a pull request. The third measures one switch of Bouldercat Engine on and off in turns. The fourth lets the
+game adapt to this computer, see `docs/every-computer.md`; the others measure it as it was made.
 
 ## What comes back
 
 `fps`, `fps_1_percent_low`, median, 95th and 99th percentile and longest frame in milliseconds, how many frames took longer
-than 20, 33 and 50 ms, and the peaks of draw calls, triangles, video memory, memory and nodes.
+than 20, 33 and 50 ms, the median time the processor and the graphics card worked on a frame, which of the two is the slow
+one (`limited_by`), and the peaks of draw calls, triangles, video memory, memory and nodes.
 
 ## Rules for an honest number
 

@@ -30,7 +30,7 @@ static struct {
 	uint64_t pieces[2] = {};
 	uint64_t usec = 0;
 	bool measuring = false;
-} tally;
+} tally_instances;
 
 static Mutex problems_mutex;
 static HashSet<String> problems;
@@ -63,11 +63,11 @@ String BcInstanceCulling::summary(uint32_t p_frames) {
 	const uint32_t frames = MAX(p_frames, 1u);
 	const double part = 1.0 / (frames * 1000000.0);
 	String text = vformat("groups on screen: %.2f of %.2f million triangles in %d pieces, in the sun shadow: %.2f of %.2f million in %d pieces, %.3f ms on the processor",
-			tally.triangles_after[0] * part, tally.triangles_before[0] * part, tally.pieces[0] / frames,
-			tally.triangles_after[1] * part, tally.triangles_before[1] * part, tally.pieces[1] / frames,
-			tally.usec / 1000.0 / frames);
-	tally = {};
-	tally.measuring = true;
+			tally_instances.triangles_after[0] * part, tally_instances.triangles_before[0] * part, tally_instances.pieces[0] / frames,
+			tally_instances.triangles_after[1] * part, tally_instances.triangles_before[1] * part, tally_instances.pieces[1] / frames,
+			tally_instances.usec / 1000.0 / frames);
+	tally_instances = {};
+	tally_instances.measuring = true;
 	MutexLock lock(problems_mutex);
 	if (problems_changed) {
 		problems_changed = false;
@@ -205,7 +205,7 @@ uint32_t BcInstanceCulling::choose(const View &p_view, const Group &p_group, con
 	if (count > places.count || r_list.choices.size() >= MAX_CHOICES) {
 		return 0;
 	}
-	const uint64_t begin = tally.measuring ? OS::get_singleton()->get_ticks_usec() : 0;
+	const uint64_t begin = tally_instances.measuring ? OS::get_singleton()->get_ticks_usec() : 0;
 
 	// Everything in the coordinates of the group itself, so the group may be rotated but not scaled.
 	const Transform3D &place = p_group.place;
@@ -352,12 +352,12 @@ uint32_t BcInstanceCulling::choose(const View &p_view, const Group &p_group, con
 		}
 	}
 
-	if (tally.measuring) {
+	if (tally_instances.measuring) {
 		const int kind = p_view.shadow ? 1 : 0;
-		tally.triangles_before[kind] += uint64_t(count) * p_group.triangles;
-		tally.triangles_after[kind] += remaining * p_group.triangles;
-		tally.pieces[kind] += outcome == 0 ? 1 : r_list.choices[outcome - 1].pieces;
-		tally.usec += OS::get_singleton()->get_ticks_usec() - begin;
+		tally_instances.triangles_before[kind] += uint64_t(count) * p_group.triangles;
+		tally_instances.triangles_after[kind] += remaining * p_group.triangles;
+		tally_instances.pieces[kind] += outcome == 0 ? 1 : r_list.choices[outcome - 1].pieces;
+		tally_instances.usec += OS::get_singleton()->get_ticks_usec() - begin;
 	}
 	return outcome;
 }

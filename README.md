@@ -37,7 +37,7 @@ On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an a
 | Agent | How |
 |---|---|
 | Writes code | `check`, `run` and `test` report errors with file, line and a hint. [AGENTS.md](AGENTS.md) is one page. |
-| Sees and controls a game | `play`: the game stands still until the next step. Input in; state, reward and picture out. [More](docs/playing.md) |
+| Sees and controls a game | `play`: the game stands still until the next step. Input in; state, reward and picture out. A game that went well can be kept as a test. [More](docs/playing.md) |
 | Learns | `Env` with `reset` and `step`, and `train`, which needs no packages. [More](docs/neural-networks.md) |
 | Has a small context window | `docs <words>` returns only the sections that fit the question. |
 | Speaks MCP | `mcp`: the same commands as tools. [More](docs/mcp.md) |
@@ -51,11 +51,12 @@ On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an a
 | `new` | make a project: `2d`, `3d`, or `balance` to learn in |
 | `check` | load every script, scene, shader and resource, and find what Godot leaves out of a scene in silence |
 | `run` | run the game and report every error |
-| `test` | run `test_*` functions |
+| `test` | run `test_*` functions, and games that were kept as a test |
 | `shot` | make pictures |
 | `play` | control the game step by step |
+| `export` | make a finished game for Windows, Linux or a web page |
 | `train` | let a small neural network learn to play |
-| `bench` | measure frame times, compare with an earlier measurement |
+| `bench` | measure frame times, tell whether the processor or the graphics card is the slow one, compare with an earlier measurement |
 | `docs` | search the documentation |
 | `api` | look up classes and functions of Godot, offline |
 | `task` | small jobs of making a game, with a score, to compare agents, models and people |
@@ -74,11 +75,17 @@ changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
 - Calls between scripts take a shorter way.
 - Shaders are built beside the game and remembered, against stutter.
 - On Windows with an NVIDIA RTX card: DLSS, DLAA, Frame Generation and Reflex, with
-  [files you download yourself](docs/engine/nvidia.md).
+  [files you download yourself](docs/engine/nvidia.md). On other cards FSR 4.1 of AMD or XeSS 3 of Intel,
+  [chosen by the card](docs/engine/upscalers.md).
 - Repairs of errors in Godot 4.8, such as a hang when all worker threads wait.
 
 [What is different](docs/engine/overview.md) · [Building](docs/engine/building.md) · [Changing it](docs/engine/changing.md)
 · [Measuring](docs/measuring.md) · [Roadmap](docs/ROADMAP.md)
+
+## Games for every computer
+
+A 3D game made with `new` measures the processor and the graphics card of the player while it runs, and fits resolution and
+shadows to the refresh rate of the screen. It works in the official Godot too. [More](docs/every-computer.md)
 
 ## What was tested
 
@@ -87,8 +94,9 @@ changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
 | The commands, templates and examples in the documentation | by the tests in this repository, on Linux and Windows with the official Godot 4.8 |
 | Mistakes in scenes | `check` on 134 official demo projects of Godot (373 scenes) reported three connections to functions that don't exist. All three are real, and there were no false reports |
 | Learning | the `balance` example learned in 33 seconds on 4 processor cores, then 20 of 20 new attempts succeeded |
+| Adapting to the computer | the choices with made-up computers from fast to very slow, and in a real game on a processor that imitates a graphics card; not yet on real graphics cards |
 | Bouldercat Engine on Linux | builds; a test scene with 5,500 instances gives the same picture, bit for bit, with the speed switches on and off, while 14 instead of 80 million triangles are drawn (without a graphics card). A second scene, with much behind walls: the same picture, with about a third of the triangles skipped. The 1,452 tests of Godot itself pass, except one that needs the internet |
-| Bouldercat Engine on Windows | builds, draws the test scenes under Wine, and gives the same results for scripts as Godot; DLSS, Frame Generation and Reflex only against a stand-in for NVIDIA's files, not on a real card |
+| Bouldercat Engine on Windows | builds, draws the test scenes under Wine, and gives the same results for scripts as Godot; DLSS, Frame Generation and Reflex only against a stand-in for NVIDIA's files, FSR and XeSS with the real files; none of these on a real card |
 | Frame rate on real graphics cards | not published yet |
 | A new agent with only this repository | Claude wrote a small game by hand that passed `check`, `run` and its tests at the first attempt, and trained a network to play it; what it stumbled over is repaired |
 | Other models than Claude, small local models | not tested yet; tell us how it goes |

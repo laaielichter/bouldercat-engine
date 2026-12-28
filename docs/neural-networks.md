@@ -16,7 +16,8 @@ attempts. It writes `policy.json`, and with that file the game plays by itself.
 
 `--axes` names what the network controls: `left:right` is one axis from -1 to 1, `jump` is a button that is pressed above
 0. `--observe` names values from `agent_state()`. `--hidden 16,16` makes it larger, `--frames 4` lets it decide every four
-frames. The game needs the functions in `docs/playing.md`.
+frames. As many games run next to each other as the processor has threads; `--workers` changes that, and the result stays
+the same. The game needs the functions in `docs/playing.md`.
 
 ### When it doesn't learn
 

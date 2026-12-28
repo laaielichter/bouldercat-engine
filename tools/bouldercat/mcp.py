@@ -34,6 +34,8 @@ STEP = {
     "type": "object",
     "properties": {
         "frames": {"type": "integer", "minimum": 1, "maximum": 36000, "description": "How many frames of 1/60 s pass. Default 1."},
+        "until": {"type": "object", "description": "Stop as soon as this holds, such as {\"score\": 1, \"Main/Player:position:y\": {\"<\": 50}}. frames is then the most (default 600)."},
+        "expect": {"type": "object", "description": "Must hold after this step, written like until. If not, that is a problem."},
         "actions": {"type": "array", "items": {"type": "string"}, "description": "Input actions held during this step. Everything else is let go."},
         "keys": {"type": "array", "items": {"type": "string"}, "description": "Keys held during this step, such as A, Space, Left."},
         "mouse": {"type": "object", "description": "In the coordinates of the game: those of click in texts.", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "click": {"enum": ["left", "right", "middle"]}, "hold": {"enum": ["left", "right", "middle"], "description": "Held during this step, to drag or keep firing."}}},
@@ -41,6 +43,8 @@ STEP = {
         "nodes": {"type": "boolean", "description": "false: leave out nodes and texts."},
         "limit": {"type": "integer", "minimum": 0, "description": "The most nodes and texts to list. Default 40."},
         "reset": {"type": "integer", "description": "Start the game again with this seed, instead of a step."},
+        "save": {"type": "string", "description": "Instead of a step: keep what was played since the start or the last reset as a test with this name."},
+        "replace": {"type": "boolean", "description": "With save: overwrite the test with that name."},
     },
 }
 
@@ -54,7 +58,8 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "run", "description": "Run the game without a window for some seconds and return every error.", "inputSchema": _schema(project=PROJECT, seconds=SECONDS, scene=SCENE, seed=SEED)},
     {"name": "test", "description": "Run the tests of a project.", "inputSchema": _schema(project=PROJECT, filter={"type": "string"}, seed=SEED)},
     {"name": "shot", "description": "Pictures of the game at the given moments.", "inputSchema": _schema(project=PROJECT, at={"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 600}, "maxItems": 8, "description": "Seconds. Default [1]."}, scene=SCENE, seed=SEED)},
-    {"name": "bench", "description": "Measure frame times, with an earlier bench.json as baseline or with one engine switch on and off.", "inputSchema": _schema(project=PROJECT, seconds=SECONDS, rounds={"type": "integer", "minimum": 1, "maximum": 10}, compare={"type": "string", "description": "Name of a switch."}, baseline={"type": "string"}, scene=SCENE)},
+    {"name": "export", "description": "Make a finished game that runs on its own. Returns where it is.", "inputSchema": _schema(project=PROJECT, platform={"enum": ["windows", "linux", "web"], "description": "Default: this computer."})},
+    {"name": "bench", "description": "Measure frame times, with an earlier bench.json as baseline or with one engine switch on and off.", "inputSchema": _schema(project=PROJECT, seconds=SECONDS, rounds={"type": "integer", "minimum": 1, "maximum": 10}, compare={"type": "string", "description": "Name of a switch."}, baseline={"type": "string"}, adapt={"type": "boolean", "description": "Let the game fit itself to this computer."}, scene=SCENE)},
     {"name": "play_start", "description": "Start a game that stands still until the next step. Returns the first observation and the names of the input actions.", "inputSchema": _schema(project=PROJECT, scene=SCENE, seed=SEED, window={"type": "boolean", "description": "Needed for pictures."})},
     {"name": "play_step", "description": "Hold input, let time pass, and look at the result.", "inputSchema": _schema(["session"], session={"type": "string"}, **STEP["properties"])},
     {"name": "play_stop", "description": "End a game that was started with play_start.", "inputSchema": _schema(["session"], session={"type": "string"})},
@@ -87,11 +92,13 @@ class Server:
         options = [name]
         if self.engine_path:
             options.append(f"--engine={self.engine_path}")
-        for key in ("seconds", "scene", "seed", "filter", "rounds", "compare"):
+        for key in ("seconds", "scene", "seed", "filter", "rounds", "compare", "platform"):
             if key in a:
                 options.append(f"--{key}={a[key]}")
         if "at" in a:
             options.append("--at=" + ",".join(str(float(x)) for x in a["at"]))
+        if a.get("adapt"):
+            options.append("--adapt")
         if a.get("baseline"):
             options.append(f"--baseline={self.inside(a['baseline'])}")
         return [*options, "--", self.inside(a.get("project"))]
@@ -125,8 +132,11 @@ class Server:
                 session.close()
                 observation = {"event": "ended"}
             else:
-                seed = a.pop("reset", None)
-                observation = session.ask({**a, "cmd": "step"} if seed is None else {**a, "cmd": "reset", "seed": seed})
+                if "save" in a:
+                    a = {"cmd": "save", "name": a.pop("save"), **a}
+                elif "reset" in a:
+                    a = {"cmd": "reset", "seed": a.pop("reset"), **a}
+                observation = session.ask(a)
         if observation["event"] == "ended":
             self.sessions.pop(handle, None)
         problems = observation.pop("problems", [])

@@ -73,6 +73,7 @@ static CharString message;
 
 static std::atomic<int> mode_choice{ BcStreamline::MODE_AUTO };
 static std::atomic<float> scale_choice{ 0.0f };
+static std::atomic<float> project_scale{ 1.0f };
 static std::atomic<int> model_choice{ 0 }; // sl::DLSSPreset, 0 = eDefault.
 static std::atomic<int> framegen_choice{ -1 };
 static std::atomic<bool> framegen_pause{ false };
@@ -316,6 +317,10 @@ void *BcStreamline::hook(const char *p_name, void *p_original, void *p_instance,
 	return address ? address : p_original;
 }
 
+bool BcStreamline::is_loaded() {
+	return loaded;
+}
+
 bool BcStreamline::matches_vendor(uint32_t p_vendor) {
 	if (!loaded || image_device) {
 		return true;
@@ -421,8 +426,12 @@ float BcStreamline::get_scale() {
 		case MODE_PERFORMANCE:
 			return 0.5f;
 		default:
-			return 1.0f;
+			return mode_choice == MODE_AUTO ? (float)project_scale : 1.0f;
 	}
+}
+
+void BcStreamline::set_project_scale(float p_scale) {
+	project_scale = CLAMP(p_scale, 0.34f, 1.0f);
 }
 
 void BcStreamline::set_model(int p_model) {
@@ -1044,6 +1053,9 @@ void BcStreamline::load() {}
 void *BcStreamline::hook(const char *p_name, void *p_original, void *p_instance, void *p_device) {
 	return p_original;
 }
+bool BcStreamline::is_loaded() {
+	return false;
+}
 bool BcStreamline::matches_vendor(uint32_t p_vendor) {
 	return true;
 }
@@ -1069,6 +1081,7 @@ int BcStreamline::get_mode() {
 	return MODE_OFF;
 }
 void BcStreamline::set_scale(float p_scale) {}
+void BcStreamline::set_project_scale(float p_scale) {}
 float BcStreamline::get_scale() {
 	return 1.0f;
 }
