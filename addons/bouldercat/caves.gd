@@ -59,6 +59,7 @@ class Block:
 	var arrays := []
 	var faces := PackedVector3Array()
 	var task := -1
+	var is_air := false # Nothing but air.
 	var drawn: MeshInstance3D
 	var body: StaticBody3D
 
@@ -119,6 +120,35 @@ func is_solid(place: Vector3) -> bool:
 	return sum > 0.0
 
 
+## The highest ground at x and z now, seen from above. For what lies on it, such as water.
+func top_at(x: float, z: float) -> float:
+	if not _made:
+		_make_all()
+	var at := (Vector3(x, 0.0, z) - _begin) / square
+	var low := Vector2i(floori(at.x), floori(at.z))
+	var part := Vector2(at.x - low.x, at.z - low.y)
+	var y := _size.y * CELLS - 1
+	var above := -INF # The point above it, which is air.
+	while y >= 0:
+		@warning_ignore("integer_division")
+		var key := Vector3i(floori(low.x / float(CELLS)), y / CELLS, floori(low.y / float(CELLS)))
+		if not _blocks.has(key):
+			return terrain.height_at(x, z) if terrain else 0.0
+		var block := _blocks[key]
+		_wait(block)
+		if block.is_air:
+			y = key.y * CELLS - 1
+			above = -square
+			continue
+		var i := _at(Vector3i(low.x - key.x * CELLS, y - key.y * CELLS, low.y - key.z * CELLS))
+		var here := lerpf(lerpf(block.numbers[i], block.numbers[i + 1], part.x), lerpf(block.numbers[i + ROW * ROW], block.numbers[i + ROW * ROW + 1], part.x), part.y)
+		if here > 0.0:
+			return _begin.y + (y + here / (here - above)) * square
+		above = here
+		y -= 1
+	return area.position.y
+
+
 ## Digs a ball out of the ground. Not through the sides or the bottom of the area.
 func dig(place: Vector3, radius: float) -> void:
 	_change(place, radius, -1.0)
@@ -144,6 +174,8 @@ func _change(place: Vector3, radius: float, way: float) -> void:
 					_apply(block, change)
 					_dirty[block.key] = true
 	changed.emit(place, radius)
+	if terrain:
+		terrain.caves_changed.emit(place, radius)
 
 
 func _prepare() -> void:
@@ -318,6 +350,7 @@ func _draw(block: Block) -> void:
 		if numbers[i] > 0.0:
 			solid[i] = 1
 			count += 1
+	block.is_air = count == 0
 	if count == 0 or count == numbers.size():
 		return
 	const X := 1

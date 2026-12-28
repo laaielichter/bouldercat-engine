@@ -39,6 +39,7 @@ What Unreal Engine 5 has and Godot hasn't. The whole list is in `docs/unreal.md`
 - [x] Things that break, abilities and effects, behavior: `docs/gameplay.md`
 - [x] Thousands of characters at once, also with a skeleton: `docs/open-worlds.md`
 - [x] Water, with floating: `docs/open-worlds.md`
+- [x] Water that flows, with dams and digging: `docs/open-worlds.md`
 - [x] Motion matching: `docs/gameplay.md`
 - [ ] Trying it with recorded movements
 - [x] Places that characters can use, and finding the best one: `docs/gameplay.md`

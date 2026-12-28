@@ -1,8 +1,9 @@
 class_name BcFloater
 extends Node
-## Lets a RigidBody3D float on a BcWater. Make it a child of the body. See docs/open-worlds.md.
+## Lets a RigidBody3D float on a BcWater or a BcFlow. Make it a child of the body. See docs/open-worlds.md.
 
-@export var water: BcWater
+## A BcWater or a BcFlow. A flow takes the body along.
+@export var water: Node3D
 ## Which part of the body is under water when it lies still. Above 1 it sinks.
 @export_range(0.05, 2.0) var under := 0.5
 ## How much the water slows it down.
@@ -39,7 +40,9 @@ static func _box_of(body: RigidBody3D) -> AABB:
 
 
 func _physics_process(delta: float) -> void:
-	if not water or _body.freeze:
+	var sea := water as BcWater
+	var flow := water as BcFlow
+	if not sea and not flow or _body.freeze:
 		return
 	# Four columns below the corners. Each pushes up by how far it is under water, so the body tilts with the waves.
 	var up := _body.global_basis.y.normalized()
@@ -52,7 +55,7 @@ func _physics_process(delta: float) -> void:
 	for i in 4:
 		var corner := CORNERS[i]
 		var place := _body.global_transform * (box.get_center() + Vector3(box.size.x * corner.x, 0.0, box.size.z * corner.y))
-		var height := water.height_at(place.x, place.z)
+		var height := sea.height_at(place.x, place.z) if sea else flow.height_at(place.x, place.z)
 		var rise := (height - _before[i]) / delta if is_finite(height) and is_finite(_before[i]) else 0.0
 		_before[i] = height
 		var part := clampf((height - place.y) / maxf(tall, 0.001) + 0.5, 0.0, 1.0)
@@ -60,5 +63,6 @@ func _physics_process(delta: float) -> void:
 			continue
 		wet += part / 4.0
 		var arm := place - _body.global_position
-		var speed := _body.linear_velocity + _body.angular_velocity.cross(arm - _body.global_basis * _body.center_of_mass) - Vector3(0.0, clampf(rise, -10.0, 10.0), 0.0) # Against the water, which moves itself.
+		var stream := flow.flow_at(place.x, place.z) if flow else Vector3.ZERO
+		var speed := _body.linear_velocity - stream + _body.angular_velocity.cross(arm - _body.global_basis * _body.center_of_mass) - Vector3(0.0, clampf(rise, -10.0, 10.0), 0.0) # Against the water, which moves itself.
 		_body.apply_force((-weight / under - speed * Vector3(drag, calm, drag) * _body.mass) * part / 4.0, arm)

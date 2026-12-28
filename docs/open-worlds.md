@@ -11,6 +11,7 @@ game with ground, trees, water and lights in cells.
 | `BcScatter` | strews trees, stones or grass by rules |
 | `BcWorld` | cuts everything else into cells, and has only the near ones in the game |
 | `BcWater` | a sea or a lake with waves, on which things float |
+| `BcFlow` | water that flows down hills, fills hollows and breaks through dams |
 | `BcCrowd` | thousands of figures that walk around walls and each other |
 
 They follow what is in `follow`, usually the player. When that is empty they follow the current camera. Work is done on
@@ -151,8 +152,37 @@ func _ready() -> void:
   the same waves as the picture. `time` is the moment of the waves: keep it in a saved game.
 - Colors, `foam` and `clearness` are parameters of `material`, which uses `water.gdshader`. It shows the bottom through the
   water, foam at the shore, and mirrors the sky. It doesn't mirror trees; turn on `ssr_enabled` in the `Environment` for that.
-- There is no view from below, no current, and waves don't get lower near the shore. For a river, let the ground go under a
-  flat sea.
+- There is no view from below, no current, and waves don't get lower near the shore. For a river, use
+  `BcFlow`.
+
+### Water that flows
+
+`BcFlow` lets water run over the ground of a part of the world. The amount is kept: what is poured somewhere has to go
+somewhere.
+
+```gdscript
+extends Node3D
+
+
+func brook(ground: BcTerrain) -> BcFlow:
+	var water := BcFlow.new()
+	water.terrain = ground
+	water.area = Rect2(-32, -32, 64, 64)
+	water.springs = [Vector4(20, 0, 10, 2.0)] # At x = 20, z = 10: 2 cubic meters each second.
+	add_child(water)
+	water.pour(Vector3(0, 0, 0), 50.0) # And 50 at once.
+	return water
+```
+
+- `height_at`, `depth_of` and `flow_at` tell how high, how deep and how fast it is somewhere. A `BcFloater` with this as its
+  `water` drifts along.
+- When something is dug in `BcCaves` the water runs into it by itself. For a dam or a gate, give the shape of the ground as a
+  function in `ground`, and call `ground_changed(place, radius)` when it gives something else.
+- `rain` and `drying` add and take away everywhere. `open_sides` lets water leave at the edge of the area.
+- For a saved game keep `get_depths()`, and give it to `put_depths()`.
+- It is one layer that lies on the highest ground: no splashes, no falling drops, and no water in a tunnel under a roof.
+- `square` is the width of a column of water. Measured on a 2.1 GHz server processor, all threads together: 4 ms for each frame
+  with 64 x 64 columns and 23 ms with 128 x 128, all of them wet. Parts where nothing changes cost next to nothing.
 
 ## Thousands of figures
 

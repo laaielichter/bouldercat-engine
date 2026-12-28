@@ -46,7 +46,7 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 | Chaos Destruction | `BcBreakable`: `docs/gameplay.md`. Convex shapes, one level of pieces | Partly |
 | Chaos Cloth | `SoftBody3D`, `SpringBoneSimulator3D` for hair and capes | Partly |
 | Chaos Vehicles | `VehicleBody3D`, simple | Partly |
-| Fluids | no | Missing |
+| Fluids | `BcFlow`: brooks, floods and dams, in columns: `docs/open-worlds.md`. No smoke or splashes that flow | Partly |
 
 ## Characters
 

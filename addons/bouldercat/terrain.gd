@@ -5,6 +5,9 @@ extends Node3D
 ##
 ## Keep it at the origin, without rotation or scale.
 
+## BcCaves in it was dug or filled.
+signal caves_changed(place: Vector3, radius: float)
+
 ## What makes the hills. Left empty, it makes its own from noise_seed.
 @export var noise: Noise
 @export var noise_seed := 1
@@ -89,6 +92,15 @@ func normal_at(x: float, z: float) -> Vector3:
 ## The place on the ground below or above a place.
 func on_ground(place: Vector3) -> Vector3:
 	return Vector3(place.x, height_at(place.x, place.z), place.z)
+
+
+## The highest ground now, also where BcCaves has its own and something was dug. Slower than height_at(), and not for other
+## threads.
+func surface_at(x: float, z: float) -> float:
+	for caves in _caves:
+		if caves.covers(x, z):
+			return caves.top_at(x, z)
+	return height_at(x, z)
 
 
 ## False where the mouth of a cave is, so that no tree stands there. What was dug later doesn't count.

@@ -29,6 +29,7 @@ Added for large games:
 - `BcCaves`: caves and overhangs in a part of the ground, in which can be dug: `docs/open-worlds.md`.
 - `BcSpot` and `BcSearch`: places that characters can use, and finding the best place for something: `docs/gameplay.md`.
 - `BcCrowd.dress()`: a crowd of models with a skeleton, simpler far away. Its colors are now right in the Compatibility renderer.
+- `BcFlow`: water that runs down hills, fills hollows and breaks through dams: `docs/open-worlds.md`.
 - `BcMotion`: characters that move with recorded clips, without a state machine: `docs/gameplay.md`.
 - What to use for each function of Unreal Engine 5, and what is missing: `docs/unreal.md`.
 

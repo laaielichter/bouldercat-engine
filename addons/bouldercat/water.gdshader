@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode cull_disabled, depth_draw_always;
 // The sea of BcWater. The waves are the same sum as in water.gd, so what floats lies on the water that is drawn.
 
+#include "res://addons/bouldercat/water.gdshaderinc"
+
 const int WAVES = 8;
 
 uniform vec4 bc_waves[WAVES]; // Direction in x and z, waves per 2 pi meters, height.
@@ -9,14 +11,6 @@ uniform float bc_speeds[WAVES];
 uniform float bc_time = 0.0;
 uniform float choppy = 0.7;
 uniform vec4 bc_area = vec4(0.0); // Middle and half the size, in x and z. Size 0: everywhere.
-uniform vec3 shallow_color : source_color = vec3(0.13, 0.42, 0.42);
-uniform vec3 deep_color : source_color = vec3(0.01, 0.07, 0.12);
-uniform vec3 foam_color : source_color = vec3(0.9, 0.95, 0.95);
-uniform float clearness = 5.0; // How many meters deep the bottom can still be seen.
-uniform float foam = 0.6; // How deep the water is where it foams at the shore, in meters.
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
-uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
-
 varying vec2 rest; // Where this water would be without waves.
 varying float crest;
 
@@ -34,30 +28,6 @@ void vertex() {
 		crest += sin(phase) * wave.w;
 	}
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(place, 1.0)).xyz;
-}
-
-float hash(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-
-float noise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = p - i;
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-
-// From the surface to what is behind it, in meters along the view.
-float water_behind(vec2 uv, mat4 from_projection, float surface) {
-	float depth = textureLod(depth_texture, uv, 0.0).r;
-#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
-	vec4 there = from_projection * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
-#else
-	vec4 there = from_projection * vec4(uv * 2.0 - 1.0, depth, 1.0);
-#endif
-	return surface - there.z / there.w;
 }
 
 void fragment() {
