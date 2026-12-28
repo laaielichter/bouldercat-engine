@@ -55,7 +55,7 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 | Animation Blueprint, blend spaces, montages | `AnimationTree` with state machines, `AnimationNodeBlendSpace2D`, one shots | There |
 | Control Rig, IK | `TwoBoneIK3D`, `FABRIK3D`, `LookAtModifier3D`, in a game; no rig editor | Partly |
 | IK Retargeter | retargeting on import, `RetargetModifier3D` | There |
-| Motion Matching | no | Missing |
+| Motion Matching | `BcMotion`: `docs/gameplay.md`. Tested with made up clips only | Partly |
 | MetaHuman | no; bring a character as glTF | Missing |
 | Sequencer | `AnimationPlayer` can move anything and call functions | Partly |
 
@@ -82,6 +82,6 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 
 ## What comes next
 
-In this order: motion matching, caves, skeletons in crowds. Triangle clusters as in Nanite, and
+In this order: caves, skeletons in crowds, places that characters can use (Smart Objects). Triangle clusters as in Nanite, and
 better light as in Lumen, are changes to the engine itself that take far more work and need measurements on real graphics
 cards first. See `docs/ROADMAP.md`.

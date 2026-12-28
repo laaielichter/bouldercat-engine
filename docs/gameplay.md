@@ -1,4 +1,4 @@
-# Breaking, abilities and behavior
+# Breaking, abilities, behavior and movement
 
 Building blocks that many games need. They are in `addons/bouldercat`, so a game made with `new` has them, and they work in
 the official Godot too.
@@ -125,3 +125,39 @@ func leave() -> void:
 - A state higher up that becomes wanted interrupts the lower ones. `leave()` always runs, so clean up there.
 - `current()` gives the path, such as `Fight/Shoot`. Put it in `agent_state()`: then a test or an agent sees what it thinks.
 - To let a neural network decide, see `docs/neural-networks.md`.
+
+## Characters that move naturally
+
+`BcMotion` makes a character move with recorded clips, without a state machine. Ten times per second it looks for the moment in
+all clips that fits best to how the body stands now and to where it has to go. This is called motion matching.
+
+```gdscript
+extends CharacterBody3D
+
+@export var motion: BcMotion
+
+
+func _physics_process(delta: float) -> void:
+	var input := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	motion.wish = Vector3(input.x, 0, input.y) * 3.0 # Meters per second, in the world.
+	velocity.x = motion.velocity.x
+	velocity.z = motion.velocity.z
+	velocity += get_gravity() * delta
+	move_and_slide()
+	rotation.y += motion.turn * delta
+```
+
+The clip moves the character, so the feet don't slide. What you give it:
+
+- `skeleton` and `library`, an `AnimationLibrary` with standing, walking, running, starting, stopping and turning. The more clips,
+  the better it obeys. Clips that don't loop need more than a second, because it compares where the body will be then.
+- `root_bone`, `left_foot` and `right_foot`: the names of the bones. `forward`: where the skeleton looks to at rest, usually `+z`.
+- `on_the_spot`: the speed of clips in which the body stays above one point.
+- `actions`: clips that are only played by `act("strike")`.
+
+`look` lets it look elsewhere than it goes. When it answers too slowly, raise `quickness` or `turn_help`. `describe()` gives the
+clip and `cost`: when that stays high, a clip for that movement is missing.
+
+Characters with the same library share the table of moments. For 4,740 moments, 2.6 minutes of clips, making it took 0.3
+seconds and looking in it 0.4 ms, on a 2.1 GHz server processor. It was tested with made up clips, not with recorded ones yet.
+It doesn't put feet on stairs or slopes; add a `TwoBoneIK3D` for that.
