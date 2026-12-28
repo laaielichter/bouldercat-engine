@@ -1689,7 +1689,7 @@ index 330120b23785e9575b156a8de622347a5b412f4f..007bb70ad826f1304f35aa16904560e3
  	virtual void profiling_stop() override;
  	virtual void profiling_set_save_native_calls(bool p_enable) override;
 diff --git a/modules/gdscript/gdscript_byte_codegen.cpp b/modules/gdscript/gdscript_byte_codegen.cpp
-index 12891df0f7bdb04df8310bc03c10a12d8e6d8f78..1e28ed69e4a460be27ed2cf557a894fcdcadf0d7 100644
+index 12891df0f7bdb04df8310bc03c10a12d8e6d8f78..92a12b52ba7b4343821c6f98810c71b51871f667 100644
 --- a/modules/gdscript/gdscript_byte_codegen.cpp
 +++ b/modules/gdscript/gdscript_byte_codegen.cpp
 @@ -190,6 +190,10 @@ GDScriptFunction *GDScriptByteCodeGenerator::write_end() {
@@ -1703,6 +1703,41 @@ index 12891df0f7bdb04df8310bc03c10a12d8e6d8f78..1e28ed69e4a460be27ed2cf557a894fc
  		}
  	}
  
+@@ -876,6 +880,7 @@ void GDScriptByteCodeGenerator::write_get_named(const Address &p_target, const S
+ #endif
+ 		return;
+ 	}
++	bc_remember_result(p_target);
+ 	append_opcode(GDScriptFunction::OPCODE_GET_NAMED);
+ 	append(p_source);
+ 	append(p_target);
+@@ -1094,6 +1099,7 @@ void GDScriptByteCodeGenerator::write_call(const Address &p_target, const Addres
+ 		append(p_arguments.size());
+ 		append(p_function_name);
+ 	} else {
++		bc_remember_result(p_target);
+ 		append_opcode_and_argcount(GDScriptFunction::OPCODE_CALL_RETURN, 2 + p_arguments.size());
+ 		for (int i = 0; i < p_arguments.size(); i++) {
+ 			append(p_arguments[i]);
+diff --git a/modules/gdscript/gdscript_byte_codegen.h b/modules/gdscript/gdscript_byte_codegen.h
+index 92a3982dbb0f8d26d6d9ea4a0f8e784211d28fd3..a0819a3ca40f6763dfc1338f9f1c5de25ef787a5 100644
+--- a/modules/gdscript/gdscript_byte_codegen.h
++++ b/modules/gdscript/gdscript_byte_codegen.h
+@@ -370,6 +370,14 @@ class GDScriptByteCodeGenerator : public GDScriptCodeGenerator {
+ 		return -1; // Unreachable.
+ 	}
+ 
++	// Remembers what type the next instruction has to give, for when a release build gets nothing because its object is null.
++	void bc_remember_result(const Address &p_target) {
++		const GDScriptDataType &type = p_target.type;
++		if (type.kind == GDScriptDataType::BUILTIN && type.builtin_type != Variant::NIL && (p_target.mode != Address::TEMPORARY || type.builtin_type >= Variant::DICTIONARY)) {
++			function->bc_result_types.push_back(Pair<int, GDScriptDataType>(opcodes.size(), type));
++		}
++	}
++
+ 	void append_opcode(GDScriptFunction::Opcode p_code) {
+ 		opcodes.push_back(p_code);
+ 	}
 diff --git a/modules/gdscript/gdscript_compiler.cpp b/modules/gdscript/gdscript_compiler.cpp
 index 4fd867f903c48e1e9df9214d4c105cf3be0463ae..997927132a7490cf19f1b04fccbd8e20d527b0cd 100644
 --- a/modules/gdscript/gdscript_compiler.cpp
@@ -1789,7 +1824,7 @@ index d3d4875964fcf449270107f3546d650ced0f76bd..747542e458d068d634f701cc925076df
  
  /////////////////////
 diff --git a/modules/gdscript/gdscript_function.h b/modules/gdscript/gdscript_function.h
-index 4864112d7af9d33ddd4f391098310814f4c7af91..11a2f5162b8f27138c6e145e77feebcaa02b52c6 100644
+index 4864112d7af9d33ddd4f391098310814f4c7af91..8c0f6c582603b1a7c4b5ba6ec1daddf507785dd3 100644
 --- a/modules/gdscript/gdscript_function.h
 +++ b/modules/gdscript/gdscript_function.h
 @@ -67,6 +67,11 @@ public:
@@ -1804,20 +1839,21 @@ index 4864112d7af9d33ddd4f391098310814f4c7af91..11a2f5162b8f27138c6e145e77feebca
  	bool can_contain_object() const {
  		if (kind == BUILTIN) {
  			switch (builtin_type) {
-@@ -364,6 +369,8 @@ private:
+@@ -364,6 +369,9 @@ private:
  	SelfList<GDScriptFunction> function_list{ this };
  	mutable Variant nil;
  	TightLocalVector<Pair<int, Variant::Type>> temporary_slots;
-+	Variant::Type _bc_slot_type(int64_t p_index) const;
++	LocalVector<Pair<int, GDScriptDataType>> bc_result_types; // Per instruction, of results whose type the stack doesn't tell.
++	Variant _bc_empty_result_of(int p_instruction, int64_t p_stack_index) const;
 +	uint32_t bc_zero_slots = 0; // This many at the start of `temporary_slots` only need their type.
  	List<StackDebug> stack_debug;
  
  	Vector<int> code;
 diff --git a/modules/gdscript/gdscript_vm.cpp b/modules/gdscript/gdscript_vm.cpp
-index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8ce3506f3 100644
+index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0df54cda8a02eadf5cfe502ca3373acfbf604ec0 100644
 --- a/modules/gdscript/gdscript_vm.cpp
 +++ b/modules/gdscript/gdscript_vm.cpp
-@@ -34,9 +34,88 @@
+@@ -34,9 +34,108 @@
  #include "gdscript_lambda_callable.h"
  
  #include "core/object/class_db.h"
@@ -1892,21 +1928,41 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
 +	return freed;
 +}
 +
-+// The type that the instructions after this one expect at a place on the stack. Only for when something went wrong.
-+Variant::Type GDScriptFunction::_bc_slot_type(int64_t p_index) const {
++// An empty value of the type that the instructions after this one rely on. Only for when something went wrong.
++Variant GDScriptFunction::_bc_empty_result_of(int p_instruction, int64_t p_stack_index) const {
++	for (const Pair<int, GDScriptDataType> &result : bc_result_types) {
++		if (result.first != p_instruction) {
++			continue;
++		}
++		const GDScriptDataType &type = result.second;
++		if (type.builtin_type == Variant::ARRAY && type.has_container_element_type(0)) {
++			const GDScriptDataType element = type.get_container_element_type(0);
++			Array array;
++			array.set_typed(element.builtin_type, element.native_type, element.script_type);
++			return array;
++		}
++		if (type.builtin_type == Variant::DICTIONARY && type.has_container_element_types()) {
++			const GDScriptDataType key = type.get_container_element_type_or_variant(0);
++			const GDScriptDataType value = type.get_container_element_type_or_variant(1);
++			Dictionary dictionary;
++			dictionary.set_typed(key.builtin_type, key.native_type, key.script_type, value.builtin_type, value.native_type, value.script_type);
++			return dictionary;
++		}
++		return _bc_empty_value(type.builtin_type);
++	}
 +	for (const Pair<int, Variant::Type> &slot : temporary_slots) {
-+		if (slot.first == p_index) {
-+			return slot.second;
++		if (slot.first == p_stack_index) {
++			return _bc_empty_value(slot.second);
 +		}
 +	}
-+	return Variant::NIL;
++	return Variant();
 +}
 +#endif // DEBUG_ENABLED
 +
  #ifdef DEBUG_ENABLED
  
  static bool _profile_count_as_native(const Object *p_base_obj, const StringName &p_methodname) {
-@@ -544,7 +623,13 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -544,7 +643,13 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  		stack = (Variant *)aptr;
  
  		const int non_vararg_arg_count = MIN(p_argcount, _argument_count);
@@ -1920,7 +1976,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  			if (!argument_types[i].has_type()) {
  				memnew_placement(&stack[i + FIXED_ADDRESSES_MAX], Variant(*p_args[i]));
  				continue;
-@@ -609,13 +694,24 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -609,13 +714,24 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  			instruction_args = nullptr;
  		}
  
@@ -1948,7 +2004,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  		script = p_instance->script.ptr();
  	} else {
  		memnew_placement(&stack[ADDR_STACK_SELF], Variant);
-@@ -693,6 +789,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -693,6 +809,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  	} \
  	ip += 1; // Offset to skip instruction argcount.
  
@@ -1963,7 +2019,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  #define GET_INSTRUCTION_ARG(m_v, m_idx) \
  	Variant *m_v = instruction_args[m_idx]
  
-@@ -733,7 +837,10 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -733,7 +857,10 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_VARIANT_PTR(b, 1);
  				GET_VARIANT_PTR(dst, 2);
  				// Compute signatures (types of operands) so it can be optimized when matching.
@@ -1975,7 +2031,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  				uint32_t actual_signature = (a->get_type() << 8) | (b->get_type());
  
  #ifdef DEBUG_ENABLED
-@@ -765,11 +872,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -765,11 +892,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  						op_func(a, b, dst);
  
  						// Check again in case another thread already set it.
@@ -1989,7 +2045,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  						}
  					}
  					initializer_mutex.unlock();
-@@ -1183,6 +1290,28 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1183,6 +1310,28 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GD_ERR_BREAK(indexname < 0 || indexname >= _global_names_count);
  				const StringName *index = &_global_names_ptr[indexname];
  
@@ -2018,14 +2074,14 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  				bool valid;
  				dst->set_named(*index, *value, valid);
  
-@@ -1235,13 +1364,48 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1235,13 +1384,48 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GD_ERR_BREAK(indexname < 0 || indexname >= _global_names_count);
  				const StringName *index = &_global_names_ptr[indexname];
  
 +#ifndef DEBUG_ENABLED
 +				if (unlikely(bc_script_checksum) && _bc_is_freed(src)) {
 +					_bc_report_call(source, name, *index, line, true);
-+					*dst = Variant();
++					*dst = _bc_empty_result_of(ip, dst - stack);
 +					ip += 4;
 +					DISPATCH_OPCODE;
 +				}
@@ -2062,13 +2118,13 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
 +						if (_bc_is_null(src)) {
 +							_bc_report_call(source, name, *index, line, false);
 +						}
-+						*dst = _bc_empty_value(_bc_slot_type(dst - stack));
++						*dst = _bc_empty_result_of(ip, dst - stack);
 +					}
 +				}
  #endif
  #ifdef DEBUG_ENABLED
  				if (!valid) {
-@@ -1374,7 +1538,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1374,7 +1558,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_VARIANT_PTR(dst, 0);
  				GET_VARIANT_PTR(src, 1);
  
@@ -2077,7 +2133,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  
  				ip += 3;
  			}
-@@ -1910,6 +2074,39 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1910,6 +2094,39 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_INSTRUCTION_ARG(base, argc);
  				Variant **argptrs = instruction_args;
  
@@ -2086,7 +2142,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
 +					_bc_report_call(source, name, *methodname, line, true);
 +					if (call_ret) {
 +						GET_INSTRUCTION_ARG(ret, argc + 1);
-+						*ret = Variant();
++						*ret = _bc_empty_result_of(ip - instr_arg_count - 1, ret - stack);
 +					}
 +					ip += 3;
 +					DISPATCH_OPCODE;
@@ -2117,7 +2173,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  #ifdef DEBUG_ENABLED
  				uint64_t call_time = 0;
  
-@@ -1925,7 +2122,18 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1925,7 +2142,18 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				if (call_ret) {
  					GET_INSTRUCTION_ARG(ret, argc + 1);
  					base->callp(*methodname, (const Variant **)argptrs, argc, temp_ret, err);
@@ -2131,13 +2187,13 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
 +						if (_bc_is_null(base)) {
 +							_bc_report_call(source, name, *methodname, line, false);
 +						}
-+						*ret = _bc_empty_value(_bc_slot_type(ret - stack));
++						*ret = _bc_empty_result_of(ip - instr_arg_count - 1, ret - stack);
 +#endif
 +					}
  #ifdef DEBUG_ENABLED
  					if (ret->get_type() == Variant::NIL) {
  						if (base_type == Variant::OBJECT) {
-@@ -2037,6 +2245,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2037,6 +2265,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_INSTRUCTION_ARG(base, argc);
  
  #ifdef DEBUG_ENABLED
@@ -2145,7 +2201,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  				bool freed = false;
  				Object *base_obj = base->get_validated_object_with_check(freed);
  				if (freed) {
-@@ -2048,6 +2257,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2048,6 +2277,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				}
  #else
  				Object *base_obj = base->operator Object *();
@@ -2158,7 +2214,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  #endif
  				Variant **argptrs = instruction_args;
  
-@@ -2062,10 +2277,19 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2062,10 +2297,19 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				Callable::CallError err;
  				if (call_ret) {
  					GET_INSTRUCTION_ARG(ret, argc + 1);
@@ -2180,7 +2236,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  				}
  
  #ifdef DEBUG_ENABLED
-@@ -2282,6 +2506,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2282,6 +2526,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_INSTRUCTION_ARG(base, argc);
  
  #ifdef DEBUG_ENABLED
@@ -2188,7 +2244,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  				bool freed = false;
  				Object *base_obj = base->get_validated_object_with_check(freed);
  				if (freed) {
-@@ -2293,6 +2518,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2293,6 +2538,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				}
  #else
  				Object *base_obj = *VariantInternal::get_object(base);
@@ -2201,7 +2257,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  #endif
  
  				Variant **argptrs = instruction_args;
-@@ -2305,7 +2536,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2305,7 +2556,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  #endif
  
  				GET_INSTRUCTION_ARG(ret, argc + 1);
@@ -2217,7 +2273,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  
  #ifdef DEBUG_ENABLED
  				if (GDScriptLanguage::get_singleton()->profiling && GDScriptLanguage::get_singleton()->profile_native_calls) {
-@@ -2335,6 +2573,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2335,6 +2593,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				GET_INSTRUCTION_ARG(base, argc);
  #ifdef DEBUG_ENABLED
@@ -2225,7 +2281,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  				bool freed = false;
  				Object *base_obj = base->get_validated_object_with_check(freed);
  				if (freed) {
-@@ -2346,6 +2585,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2346,6 +2605,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				}
  #else
  				Object *base_obj = *VariantInternal::get_object(base);
@@ -2238,7 +2294,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  #endif
  				Variant **argptrs = instruction_args;
  #ifdef DEBUG_ENABLED
-@@ -2357,7 +2602,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2357,7 +2622,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				GET_INSTRUCTION_ARG(ret, argc + 1);
  				VariantInternal::initialize(ret, Variant::NIL);
@@ -2249,7 +2305,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  
  #ifdef DEBUG_ENABLED
  				if (GDScriptLanguage::get_singleton()->profiling && GDScriptLanguage::get_singleton()->profile_native_calls) {
-@@ -2750,7 +2997,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2750,7 +3017,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				GET_VARIANT_PTR(test, 0);
  
@@ -2258,7 +2314,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  
  				if (result) {
  					int to = _code_ptr[ip + 2];
-@@ -2767,7 +3014,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2767,7 +3034,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				GET_VARIANT_PTR(test, 0);
  
@@ -2267,7 +2323,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  
  				if (!result) {
  					int to = _code_ptr[ip + 2];
-@@ -2803,7 +3050,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2803,7 +3070,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  			OPCODE(OPCODE_RETURN) {
  				CHECK_SPACE(2);
  				GET_VARIANT_PTR(r, 0);
@@ -2276,7 +2332,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  #ifdef DEBUG_ENABLED
  				exit_ok = true;
  #endif
-@@ -2833,7 +3080,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2833,7 +3100,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  						OPCODE_BREAK;
  					}
  				} else {
@@ -2285,7 +2341,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  				}
  #ifdef DEBUG_ENABLED
  				exit_ok = true;
-@@ -2956,7 +3203,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2956,7 +3223,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  #endif // DEBUG_ENABLED
  					OPCODE_BREAK;
  				}
@@ -2294,7 +2350,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  
  #ifdef DEBUG_ENABLED
  				exit_ok = true;
-@@ -3021,7 +3268,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -3021,7 +3288,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  						OPCODE_BREAK;
  					}
  				}
@@ -2303,7 +2359,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..27ebbd19e090db8743ca37091a0829a8
  
  #ifdef DEBUG_ENABLED
  				exit_ok = true;
-@@ -4015,7 +4262,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -4015,7 +4282,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  	// We deliberately avoid calling the destructor for `ADDR_STACK_CLASS`, since we initialized it
  	// without incrementing any reference count that it might have.

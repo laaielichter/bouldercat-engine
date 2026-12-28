@@ -45,9 +45,9 @@ Repaired in the engine, later:
 
 - Drawing no longer waits while a loading thread copies a large picture or model. The switch is `large_uploads`.
 - A crash now and then after `--import`, when the editor closed while it was still reading the class reference.
-- Release template: whatever a script asks of a null object with a static type gives an empty value of the right type, and an
-  error once per line. Before, the old value could come back, or the game closed a line later. Not covered yet: an array
-  that is a property of a null object, or that a function in a script returns. An object that was freed is only recognized with
+- Release template: whatever a script asks of a null object with a static type gives an empty value of the right type, typed
+  arrays and dictionaries included, and an error with the line. It could give an old value, or crash a line later. An object
+  that was freed is only recognized with
   `BOULDERCAT_SCRIPT_CHECK=1`.
 - `build` says what to do when the Python package `zstandard` is missing.
 
