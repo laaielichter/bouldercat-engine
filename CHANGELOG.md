@@ -8,6 +8,7 @@ First version, experimental.
   `docs/engine/overview.md`.
 - `./bouldercat`: doctor, setup, build, new, check, run, test, shot, bench, play, train, features, docs and mcp.
 - Templates: 2d, 3d and balance.
+- A game made with `new` starts with the logo of Bouldercat, also on the official Godot. See `docs/writing-games.md`.
 
 Added for every computer:
 
@@ -15,7 +16,6 @@ Added for every computer:
 - `bench` tells whether the processor or the graphics card is the slow one. `bench --adapt` measures with adapting on.
 - `train` runs each game with a Python process of its own, and by default one per processor thread. On 4 threads the
   `balance` example took 9 seconds instead of 16, for 8 generations.
-
 - Engine: FSR 4.1 of AMD and XeSS 3 of Intel on Windows, next to DLSS. The card decides which one: `docs/engine/upscalers.md`.
 - Engine: the automatic choice of DLSS follows `scaling_3d_scale` of the project, so adapting works with it.
 
@@ -26,6 +26,14 @@ Repaired after a new agent built a game with only this repository:
 - No false errors on a computer without a graphics card or sound; `play` has `--renderer`.
 - Errors in shaders and missing files have the right file and line, once.
 - `play` begins with the start screen. A misspelled field in a step is an error. A test that never ends is named.
+
+Added to the tools:
+
+- `task` gives small jobs of making a game and scores the result, for any agent, model or person: `docs/tasks.md`.
+- A test that ends with a script error counts as failed. Before, only the answer as a whole was not ok.
+- `api` looks up classes, functions, properties and signals of Godot without the internet: `docs/writing-games.md`.
+- `check` finds mistakes in `.tscn` and `.tres` files that Godot passes over in silence, such as a misspelled property, a
+  missing parent or a connection to a function that doesn't exist: `docs/writing-games.md`.
 
 Added to the engine:
 

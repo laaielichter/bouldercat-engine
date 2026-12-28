@@ -68,6 +68,12 @@ class Repository(unittest.TestCase):
         self.assertLess(len((REPO / "AGENTS.md").read_text(encoding="utf-8")), 5000)
         self.assertLess(len(json.dumps(mcp.TOOLS)), 8000)
 
+    def test_shared_results(self) -> None:
+        for path in (REPO / "results").glob("*.json"):
+            result = json.loads(path.read_text(encoding="utf-8"))
+            self.assertTrue(result["model"] and result["date"] and result["agent"], path.name)
+            self.assertEqual(result["solved"], sum(r["solved"] for r in result["results"]), path.name)
+
     def test_templates_match_the_mcp_tool(self) -> None:
         tool = next(t for t in mcp.TOOLS if t["name"] == "new")
         self.assertEqual(sorted(tool["inputSchema"]["properties"]["template"]["enum"]), sorted(p.name for p in (REPO / "templates").iterdir()))

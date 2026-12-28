@@ -175,10 +175,10 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 <h2>For every kind of agent</h2>
 <p>Nothing depends on one company or model. It is a plain command line, plain text files and open standards.</p>
 <dl>
-<div><dt>Writes code</dt><dd>Checks, runs and tests after each change. Scenes and scripts are plain text, so nothing needs a click.</dd></div>
+<div><dt>Writes code</dt><dd>Checks, runs and tests after each change. That includes mistakes in scenes that Godot passes over in silence. Scenes and scripts are plain text, so nothing needs a click.</dd></div>
 <div><dt>Sees and controls</dt><dd>Steps through a game with keys, mouse or actions, and gets back state, reward and a picture.</dd></div>
 <div><dt>Learns</dt><dd>An environment with <code>reset</code> and <code>step</code>, and a trainer that needs no packages.</dd></div>
-<div><dt>Has a small context window</dt><dd><code>docs</code> with a few words returns only the sections that fit the question.</dd></div>
+<div><dt>Has a small context window</dt><dd><code>docs</code> with a few words returns only the sections that fit the question, and <code>api</code> looks up one function of Godot, offline.</dd></div>
 </dl>
 <p class="after small">So far it was built and tried with Claude only. A new agent with nothing but this repository made a small game and taught a network to play it.</p>
 </section>
@@ -248,6 +248,7 @@ cd bouldercat-engine
 </div>
 <ul>
 <li>Let your agent make a game with only this repository, and <a href="https://github.com/laaielichter/bouldercat-engine/issues/12">tell us where it got stuck</a>.</li>
+<li>Let your model do <a href="https://github.com/laaielichter/bouldercat-engine/issues/9">six small game tasks</a> and share the score.</li>
 <li>Measure on your own graphics card with <code>bench</code>. There are no published measurements yet.</li>
 <li>Repair what you run into. <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/CONTRIBUTING.md">Contributing is one short page.</a></li>
 </ul>

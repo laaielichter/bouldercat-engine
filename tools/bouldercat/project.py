@@ -16,9 +16,11 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .result import REPO, Result, Stop
+from .scenes import Scenes
 
 HARNESS = REPO / "runtime" / "harness.gd"
 MARK = "@@BC "
+SPLASH = "res://addons/bouldercat/splash.png"
 FPS = 60  # The clock in every mode except bench: each frame is 1/60 s, however long it takes to compute.
 
 
@@ -278,20 +280,26 @@ class Game:
         answer: dict[str, Any] = {}
         tests: list[dict[str, Any]] = []
         running: dict[str, Any] = {}
+        errors = 0
+
+        def script_errors() -> int:
+            return sum(problem.get("count", 1) for problem in self.result.problems if problem["code"] == "script_error")
+
         for message in self.messages(timeout):
             if message.get("event") == "result":
                 answer = message
             elif message.get("event") == "test":
-                running = message
+                running, errors = message, script_errors()
             elif message.get("event") == "tested":
-                tests.append(message["test"])
+                # A script error ends the function there, so the checks after it were never done.
+                tests.append({**message["test"], "ok": message["test"]["ok"] and script_errors() == errors})
                 running = {}
             elif message.get("event") == "fatal":
                 raise Stop("harness_failed", message["message"])
         self._ended(bool(answer))
         if running and not answer:  # The one that never ended.
             self.result.problems[-1].update({"message": f"{running['name']}: {self.result.problems[-1]['message']}", "file": running["file"]})
-        if tests and not answer:
+        if tests:
             answer = {"tests": tests, "passed": sum(t["ok"] for t in tests), "failed": sum(not t["ok"] for t in tests)}
         answer.pop("event", None)
         return answer
@@ -344,7 +352,9 @@ def new(result: Result, folder: str, template: str) -> None:
     shutil.copytree(REPO / "addons", target / "addons", dirs_exist_ok=True)
     config = target / "project.godot"
     name = re.sub(r'["\\\n]', "", target.name)
-    config.write_text(re.sub(r'config/name=".*"', lambda _: f'config/name="{name}"', config.read_text(encoding="utf-8")), encoding="utf-8")
+    # The official Godot shows its own logo at the start, unless the project names a picture.
+    head = f'config/name="{name}"\nboot_splash/image="{SPLASH}"'
+    config.write_text(re.sub(r'config/name=".*"', lambda _: head, config.read_text(encoding="utf-8")), encoding="utf-8")
     ignore = target / ".gitignore"
     if not ignore.exists():
         ignore.write_text(".godot/\n.bouldercat/\n", encoding="utf-8")
@@ -357,7 +367,12 @@ def check(result: Result, engine: str, project: Path, timeout: float) -> None:
     import_project(engine, project, result, timeout)
     before = {(p["code"], p["message"], p.get("file"), p.get("line")) for p in result.problems}
     second = Result("check")
-    answer = Game(engine, project, {"mode": "check"}, second).finish(timeout)
+    scenes = Scenes(project)
+    with tempfile.TemporaryDirectory(prefix="bouldercat_") as folder:  # Too long for a variable in the environment.
+        types = Path(folder) / "types.json"
+        types.write_text(json.dumps(scenes.types()), encoding="utf-8")
+        answer = Game(engine, project, {"mode": "check", "types": str(types)}, second).finish(timeout)
+    facts = answer.pop("facts", None)
     # The import doesn't tell which file a shader is in; loading it does.
     placed = {(p["code"], p["message"]) for p in second.problems if p.get("file")}
     result.problems = [p for p in result.problems if p.get("file") or (p["code"], p["message"]) not in placed]
@@ -368,8 +383,13 @@ def check(result: Result, engine: str, project: Path, timeout: float) -> None:
     # A scene that uses a wrong shader gives the same error again.
     shaders = {(p["message"], p.get("line")) for p in result.problems if p["code"] == "shader_error" and ".gdshader" in p.get("file", "")}
     result.problems = [p for p in result.problems if p["code"] != "shader_error" or ".gdshader" in p.get("file", "") or (p["message"], p.get("line")) not in shaders]
+    if facts:
+        for p in scenes.compare(facts):
+            result.problem(**p)
     result.data.update(second.data)
     result.data.update(answer)
+    if any(re.search(r"not found in base|Cannot find member|not declared in|Could not find type|call\. Expected", p["message"]) for p in result.problems):
+        result.next.append("./bouldercat api <class or function>")
     if result.ok:
         result.next.append(f'./bouldercat test "{project}"')
 

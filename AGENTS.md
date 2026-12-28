@@ -38,6 +38,7 @@ For people there is `--text`.
 
 ## Read only what you need
 
+`./bouldercat api <class or function>` looks up Godot itself: do that instead of guessing a name.
 `./bouldercat docs <words>` returns the few sections that fit. `./bouldercat docs` lists all of them.
 
 | Question | File |
@@ -47,6 +48,7 @@ For people there is `--text`.
 | Seeing and controlling a game | `docs/playing.md` |
 | Neural networks in a game, learning | `docs/neural-networks.md` |
 | Running well on every computer | `docs/every-computer.md` |
+| Tasks with a score, to compare agents | `docs/tasks.md` |
 | Measuring speed | `docs/measuring.md` |
 | MCP | `docs/mcp.md` |
 | What the engine adds to Godot | `docs/engine/overview.md` |

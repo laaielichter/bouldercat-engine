@@ -194,7 +194,66 @@ func _check() -> void:
 		_send({"event": "problem", "severity": "warning", "code": "no_main_scene", "message": "The project has no main scene.", "file": "res://project.godot", "hint": "Set application/run/main_scene in project.godot."})
 	elif not ResourceLoader.exists(main_scene):
 		_send({"event": "problem", "code": "scene_not_found", "message": "The main scene %s does not exist." % main_scene, "file": "res://project.godot"})
-	_finish({"files": counts})
+	_finish({"files": counts, "facts": _facts()})
+
+
+# What tools/bouldercat/scenes.py needs to find mistakes in the text of scenes: the classes they use, and every script.
+func _facts() -> Dictionary:
+	var classes := {}
+	var names := []
+	var types: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(str(job.types)))
+	for type: String in types:
+		if not ClassDB.class_exists(type) or not ClassDB.can_instantiate(type):
+			names = Array(ClassDB.get_class_list()) # To say what was meant.
+			continue
+		var parents := []
+		var parent := type
+		while parent:
+			parents.append(parent)
+			parent = ClassDB.get_parent_class(parent)
+		# Of a real object, because some properties are not in the list of the class, such as those of a theme.
+		var object: Object = ClassDB.instantiate(type)
+		var properties := _property_types(object.get_property_list())
+		for name: String in types[type]:
+			if name not in properties and name in object: # Some are only listed when they are of use.
+				properties[name] = TYPE_NIL
+		classes[type] = {"parents": parents, "properties": properties, "signals": _names(object.get_signal_list()), "methods": _names(object.get_method_list())}
+		if not object is RefCounted:
+			object.free()
+	var scripts := {}
+	var files := PackedStringArray()
+	_files("res://", ["gd"], files)
+	for path in files:
+		var script := load(path) as GDScript
+		if script == null or not script.can_instantiate() and not script.is_abstract():
+			continue
+		var methods := _names(script.get_script_method_list())
+		scripts[path] = {
+			"name": script.get_global_name(), "base": script.get_instance_base_type(), "properties": _property_types(script.get_script_property_list()),
+			"signals": _names(script.get_script_signal_list()), "methods": methods, "own_set": methods.has("_set") or methods.has("_get_property_list"),
+		}
+	return {"classes": classes, "scripts": scripts, "names": names}
+
+
+func _names(list: Array[Dictionary]) -> Dictionary:
+	var result := {}
+	for item in list:
+		result[item.name] = 0
+	return result
+
+
+# The Variant.Type of each property. For a resource also its classes, when all of them are of the engine.
+func _property_types(list: Array[Dictionary]) -> Dictionary:
+	var result := {}
+	for item in list:
+		if item.usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP):
+			continue
+		result[item.name] = item.type
+		if item.type == TYPE_OBJECT and item.hint == PROPERTY_HINT_RESOURCE_TYPE:
+			var wanted := Array(str(item.hint_string).split(",", false)).filter(func(name: String) -> bool: return not name.begins_with("-"))
+			if not wanted.is_empty() and wanted.all(func(name: String) -> bool: return ClassDB.class_exists(name)):
+				result[item.name] = [item.type, wanted]
+	return result
 
 #endregion
 #region test
