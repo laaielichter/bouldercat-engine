@@ -74,6 +74,8 @@ Repaired in the engine, later:
   arrays and dictionaries included, and an error with the line. It could give an old value, or crash a line later. An object
   that was freed is only recognized with
   `BOULDERCAT_SCRIPT_CHECK=1`.
+- A game hung when the camera was so far away that `GPUParticlesCollisionHeightField3D` could not follow it in small steps.
+- A surface of a mesh that needs more than 2 GiB gives an error, and the game goes on. It crashed.
 - `build` says what to do when the Python package `zstandard` is missing.
 
 Repaired in the tools:

@@ -850,6 +850,24 @@ func _ready() -> void:
         self.assertEqual(*pictures)
 
     @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
+    def test_particles_follow_a_camera_that_is_far_away(self) -> None:
+        path = self.write({"main.gd": "extends Node2D\n", "test_far.gd": """extends RefCounted
+
+
+func test_far(t) -> void:
+	var camera := Camera3D.new()
+	t.tree.root.add_child(camera)
+	var ground := GPUParticlesCollisionHeightField3D.new()
+	ground.follow_camera_enabled = true
+	t.tree.root.add_child(ground)
+	for place: Array in [[0.5, 0.0], [1.5, 1.0], [-7.25, -7.0], [3.0e7, 3.0e7], [-5.0e9, -5.0e9], [0.0, 0.0]]:
+		camera.position = Vector3(place[0], 5.0, -place[0])
+		await t.frames(2)
+		t.eq(ground.position, Vector3(place[1], 0.0, -place[1]))
+"""})
+        self.assertEqual(run("test", path, "--timeout", "30")["problems"], [])
+
+    @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
     def test_quitting_while_scripts_run_on_other_threads(self) -> None:
         path = self.write({"main.gd": """extends Node2D
 
