@@ -181,6 +181,8 @@ def build(result: Result, *, target: str, jobs: int, reset: bool, optimize_for: 
         command.append(f"cflags=-march={optimize_for}")
     if host() == "windows":
         command.append("d3d12=no")
+    if target != "editor":
+        command.append("disable_path_overrides=no")  # The commands here start a game with --path and --script.
     if shutil.which("ccache"):
         command += ["c_compiler_launcher=ccache", "cpp_compiler_launcher=ccache"]
     command += extra

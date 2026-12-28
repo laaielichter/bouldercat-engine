@@ -196,6 +196,15 @@ void BcStreamline::preload() {
 	}
 }
 
+// The thread asks OS for settings and folders, so OS has to stay until it is done.
+void BcStreamline::end_preload() {
+	if (early_thread) {
+		WaitForSingleObject(early_thread, INFINITE);
+		CloseHandle(early_thread);
+		early_thread = nullptr;
+	}
+}
+
 void BcStreamline::load() {
 	if (attempted) {
 		return;
@@ -206,9 +215,7 @@ void BcStreamline::load() {
 		_load();
 		return;
 	}
-	WaitForSingleObject(early_thread, INFINITE);
-	CloseHandle(early_thread);
-	early_thread = nullptr;
+	end_preload();
 	early_busy = false;
 	for (const String &rule : early_lines) {
 		print_line(rule);
@@ -1047,6 +1054,7 @@ void BcStreamline::after_present() {
 #else // Not Windows, or built without the Streamline headers.
 
 void BcStreamline::preload() {}
+void BcStreamline::end_preload() {}
 void BcStreamline::waited(uint64_t p_usec) {}
 void BcStreamline::gpu_time(double p_ms) {}
 void BcStreamline::load() {}

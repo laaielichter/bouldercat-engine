@@ -74,6 +74,7 @@ func _start() -> void:
 	if mode == "bench":
 		# Nothing may hold the frame rate back: not the limit of the project, and not the saving mode without a window.
 		Engine.max_fps = 0
+		_no_limit_of_dlss()
 		OS.low_processor_usage_mode = false
 		OS.low_processor_usage_mode_sleep_usec = 1
 		RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
@@ -633,7 +634,16 @@ func _adapted() -> Dictionary:
 	return {}
 
 
+# With NVIDIA's files the engine stays just below the refresh rate of the screen. The game may set that again.
+func _no_limit_of_dlss() -> void:
+	if Engine.has_singleton("BouldercatDLSS"):
+		var dlss := Engine.get_singleton("BouldercatDLSS")
+		if dlss.get_target_fps() != 0:
+			dlss.set_target_fps(0)
+
+
 func _bench_frame() -> void:
+	_no_limit_of_dlss()
 	var now := Time.get_ticks_usec()
 	var elapsed := (now - last_usec) / 1000.0
 	last_usec = now

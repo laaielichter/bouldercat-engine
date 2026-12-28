@@ -65,6 +65,7 @@ public:
 
 	// Loading, before and during creation of the Vulkan device.
 	static void preload(); // Very early during startup: loads NVIDIA's files on a separate thread.
+	static void end_preload(); // Before OS is gone: that thread uses it.
 	static void load();
 	static void *hook(const char *p_name, void *p_original, void *p_instance, void *p_device = nullptr);
 	static bool is_loaded();

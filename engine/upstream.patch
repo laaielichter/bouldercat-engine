@@ -2532,7 +2532,7 @@ index 6a7522b8beb46caf290bf97d4787f10ea03c9f8b..466e5d00fb63278610ea11666f1d41f8
  	Vector2i p1 = _logical_to_physical(screen_get_position(p_screen));
  	Vector2i p2 = _logical_to_physical(screen_get_position(p_screen) + screen_get_size(p_screen));
 diff --git a/platform/windows/os_windows.cpp b/platform/windows/os_windows.cpp
-index 1604460e97e6205216efca7ae1b6744bd327f128..2b92537712a313e58be7e8f3766f49c662ac4fb1 100644
+index 1604460e97e6205216efca7ae1b6744bd327f128..055552527966d464ae66934a2aaee258c83046a0 100644
 --- a/platform/windows/os_windows.cpp
 +++ b/platform/windows/os_windows.cpp
 @@ -37,11 +37,15 @@
@@ -2630,6 +2630,14 @@ index 1604460e97e6205216efca7ae1b6744bd327f128..2b92537712a313e58be7e8f3766f49c6
  						return old_func;
  					}
  					original_first_thunk++;
+@@ -2996,6 +3042,7 @@ OS_Windows::OS_Windows(HINSTANCE _hInstance) {
+ }
+ 
+ OS_Windows::~OS_Windows() {
++	BcStreamline::end_preload();
+ 	WinRTUtils::cleanup();
+ 	CoUninitialize();
+ }
 diff --git a/scene/main/node.cpp b/scene/main/node.cpp
 index e52a1a111234330e65ad2cc046c813049be10e82..4e8c6dc8afdd72251bb831026cfae69e3723be53 100644
 --- a/scene/main/node.cpp

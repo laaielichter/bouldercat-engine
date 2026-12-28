@@ -511,7 +511,9 @@ def _find_limit(answer: dict[str, Any], window: bool) -> None:
     middle = {"cpu": round(cpu[len(cpu) // 2], 3), "gpu": round(gpu[len(gpu) // 2], 3)}
     answer["measured"].update({"cpu_ms_median": middle["cpu"], "gpu_ms_median": middle["gpu"] or None})
     # 4 is a processor that imitates a graphics card. Then both are the same thing, and there is nothing to say.
-    answer["limited_by"] = None if not middle["gpu"] or kind == 4 else max(middle, key=lambda name: middle[name])
+    # And when both are done long before the next frame, something else holds it back, such as a limit in the driver.
+    waiting = max(middle.values()) < 0.5 * answer["measured"]["frame_ms_median"]
+    answer["limited_by"] = None if not middle["gpu"] or kind == 4 or waiting else max(middle, key=lambda name: middle[name])
 
 
 def bench(result: Result, engine: str, project: Path, *, rounds: int, compare: str, output: str, baseline: str, tolerance: float, **options: Any) -> None:

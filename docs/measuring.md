@@ -19,7 +19,8 @@ one (`limited_by`), and the peaks of draw calls, triangles, video memory, memory
 
 ## Rules for an honest number
 
-- Vertical sync and the frame limit are off while measuring. Close other programs.
+- Vertical sync and the frame limit are off while measuring, also the limit that comes with DLSS. Close other programs.
+- With Frame Generation, `fps` counts the real frames, not the extra ones.
 - The first run after a new engine, driver or shader builds shaders. Measure again and use the second.
 - Measure the same thing: add `agent_bench(progress)` to a node in the group `agent` and move the camera along a fixed
   route.
@@ -29,6 +30,15 @@ one (`limited_by`), and the peaks of draw calls, triangles, video memory, memory
   milliseconds say nothing about a real card. `--headless` measures scripts and physics only, and saves in
   `bench_headless.json`.
 - Look at the slow frames, not only at the average.
+
+## Measuring Bouldercat Engine itself
+
+`tests/measure/measure.py` compares the engine with its switches off and on, and with DLSS in each mode, in turns. It takes
+about half an hour, and its windows have to stay in front.
+
+```sh
+python tests/measure/measure.py . path/to/engine ../results
+```
 
 ## Where the time goes on the graphics card
 

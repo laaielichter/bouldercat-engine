@@ -89,4 +89,5 @@ Nodes in the tree may only be changed on the main thread.
 ## What holds my game back?
 
 `./bouldercat bench my_game` gives `limited_by`: `gpu` or `cpu`, with the median time of both. `bench --adapt` measures
-with adapting on, and adds what was chosen. `limited_by` is empty when the processor imitates a graphics card.
+with adapting on, and adds what was chosen. `limited_by` is empty when the processor imitates a graphics card,
+and when both are done long before the next frame: then something else holds the game back, such as a limit in the driver.

@@ -68,6 +68,7 @@ Repaired in the engine:
 
 Repaired in the engine, later:
 
+- Quitting at once on Windows no longer crashes now and then, while NVIDIA's files were still being loaded.
 - Drawing no longer waits while a loading thread copies a large picture or model. The switch is `large_uploads`.
 - A crash now and then after `--import`, when the editor closed while it was still reading the class reference.
 - Release template: whatever a script asks of a null object with a static type gives an empty value of the right type, typed
@@ -78,6 +79,9 @@ Repaired in the engine, later:
 
 Repaired in the tools:
 
+- `bench` also turns off the frame limit that comes with DLSS. `limited_by` is empty when something else than the processor
+  or the graphics card holds the game back.
+- On Windows `build` works in a clone that Git made with other line ends, and with llvm-mingw. Templates accept `--path`.
 - A game that keeps printing in an endless loop is stopped after `--timeout`. Before, the command never ended.
 - When a command is stopped, with Ctrl+C or by another program, the game stops too. Before, it went on in the background.
 - `play --stdio` ends after `quit`. With MCP a game that has ended no longer counts as one that runs.

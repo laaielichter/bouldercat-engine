@@ -50,7 +50,7 @@ BinaryMutex mutex;
 ConditionVariable there_is_work;
 ConditionVariable there_is_helper_work;
 ConditionVariable something_is_ready;
-HashMap<uint64_t, Work *> open; // In the queue or being handled. Done is out.
+HashMap<uint64_t, Work *> open_work; // In the queue or being handled. Done is out.
 SelfList<Work>::List rows[BcShaderCrew::QUEUE_MAX];
 uint32_t in_queue = 0;
 uint32_t open_urgent = 0;
@@ -170,7 +170,7 @@ void build(Work *p_work, MutexLock<BinaryMutex> &p_lock) {
 }
 
 void ready(Work *p_work) {
-	open.erase(p_work->serial);
+	open_work.erase(p_work->serial);
 	if (p_work->queue == BcShaderCrew::URGENT && p_work->kind == BcShaderCrew::FROM_GAME) {
 		open_urgent--;
 	}
@@ -185,7 +185,7 @@ void ready(Work *p_work) {
 		open_list--;
 	}
 	memdelete(p_work);
-	if (batch && open.is_empty()) {
+	if (batch && open_work.is_empty()) {
 		batch = false;
 		BcCores::shader_cores_open(false);
 	}
@@ -248,7 +248,7 @@ uint64_t BcShaderCrew::set(Job *p_job, Queue p_queue, bool p_foreground) {
 		print_line(vformat("BCSHADERS own threads: %d, other cores: %d", count, other_cores));
 	}
 	work->serial = next++;
-	open.insert(work->serial, work);
+	open_work.insert(work->serial, work);
 	if (p_foreground) {
 		rows[p_queue].add(&work->in_queue);
 	} else {
@@ -286,7 +286,7 @@ void BcShaderCrew::forget(uint64_t p_serial) {
 
 void BcShaderCrew::_wait(uint64_t p_serial, bool p_perform) {
 	MutexLock lock(mutex);
-	Work **found = open.getptr(p_serial);
+	Work **found = open_work.getptr(p_serial);
 	if (!found) {
 		return; // Done already.
 	}
@@ -306,7 +306,7 @@ void BcShaderCrew::_wait(uint64_t p_serial, bool p_perform) {
 	if (work->thread >= 0) {
 		with_priority(crew[work->thread], true);
 	}
-	while (open.has(p_serial)) {
+	while (open_work.has(p_serial)) {
 		something_is_ready.wait(lock);
 	}
 }
@@ -334,7 +334,7 @@ void BcShaderCrew::forget_list() {
 		memdelete(job);
 	}
 	MutexLock lock(mutex);
-	while (open.size() > open_game) {
+	while (open_work.size() > open_game) {
 		something_is_ready.wait(lock);
 	}
 }
