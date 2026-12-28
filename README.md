@@ -48,7 +48,7 @@ On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an a
 |---|---|
 | `doctor` | what is there and what is missing |
 | `setup` | download the official Godot 4.8 |
-| `new` | make a project: `2d`, `3d`, or `balance` to learn in |
+| `new` | make a project: `2d`, `3d`, `world` with endless ground and forests, or `balance` to learn in |
 | `check` | load every script, scene, shader and resource, and find what Godot leaves out of a scene in silence |
 | `run` | run the game and report every error |
 | `test` | run `test_*` functions, and games that were kept as a test |
@@ -87,6 +87,15 @@ changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
 A 3D game made with `new` measures the processor and the graphics card of the player while it runs, and fits resolution and
 shadows to the refresh rate of the screen. It works in the official Godot too. [More](docs/every-computer.md)
 
+## Large worlds, and what Unreal has
+
+Every game made with `new` has building blocks that official Godot lacks: endless ground, forests by rules and a world that
+is loaded in cells ([more](docs/open-worlds.md)); things that break, abilities and behavior ([more](docs/gameplay.md)).
+
+[Coming from Unreal Engine 5](docs/unreal.md) lists its functions, with what to use here and what is still missing.
+
+![A valley with pines, a lake and hills, made by the world template](site/img/world.webp)
+
 ## What was tested
 
 | | |
@@ -95,6 +104,7 @@ shadows to the refresh rate of the screen. It works in the official Godot too. [
 | Mistakes in scenes | `check` on 134 official demo projects of Godot (373 scenes) reported three connections to functions that don't exist. All three are real, and there were no false reports |
 | Learning | the `balance` example learned in 33 seconds on 4 processor cores, then 20 of 20 new attempts succeeded |
 | Adapting to the computer | the choices with made-up computers from fast to very slow, and in a real game on a processor that imitates a graphics card; not yet on real graphics cards |
+| Open worlds, breaking, abilities and behavior | by tests: no holes in the ground while it loads, solid where it is drawn, the same world each time; pictures without a graphics card. Not on a real graphics card, so nothing is known about frame rates |
 | Bouldercat Engine on Linux | builds; a test scene with 5,500 instances gives the same picture, bit for bit, with the speed switches on and off, while 14 instead of 80 million triangles are drawn (without a graphics card). A second scene, with much behind walls: the same picture, with about a third of the triangles skipped. The 1,452 tests of Godot itself pass, except one that needs the internet |
 | Bouldercat Engine on Windows | builds, draws the test scenes under Wine, and gives the same results for scripts as Godot; DLSS, Frame Generation and Reflex only against a stand-in for NVIDIA's files, FSR and XeSS with the real files; none of these on a real card |
 | Frame rate on real graphics cards | not published yet |

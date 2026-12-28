@@ -15,6 +15,9 @@ Start with AGENTS.md. Then search with `./bouldercat docs <words>` instead of re
 - [Neural networks](docs/neural-networks.md): learning, Env, networks inside a game
 - [Measuring](docs/measuring.md): frame times, baselines, comparing switches
 - [Every computer](docs/every-computer.md): adapting to the processor and graphics card of the player
+- [Open worlds](docs/open-worlds.md): endless ground, forests, loading a world in cells
+- [Gameplay](docs/gameplay.md): things that break, health and abilities, behavior of enemies
+- [Coming from Unreal Engine 5](docs/unreal.md): what to use here for each of its functions
 - [MCP](docs/mcp.md): server on standard input and output
 
 ## Engine

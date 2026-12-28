@@ -46,7 +46,7 @@ def codes(answer: dict) -> list[str]:
 class WithoutEngine(unittest.TestCase):
     def test_new_games_start_with_our_logo(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            for template in ("2d", "3d", "balance"):
+            for template in ("2d", "3d", "world", "balance"):
                 game = Path(folder) / template
                 self.assertTrue(run("new", str(game), "--template", template)["ok"])
                 picture = re.search(r'^boot_splash/image="res://(.+)"$', (game / "project.godot").read_text(encoding="utf-8"), re.M)
@@ -135,7 +135,7 @@ class WithEngine(unittest.TestCase):
         return path
 
     def test_templates(self) -> None:
-        for template in ("2d", "3d", "balance"):
+        for template in ("2d", "3d", "world", "balance"):
             path = self.new(template)
             for command in ("check", "run", "test"):
                 answer = run(command, path)
@@ -770,6 +770,16 @@ func test_a_level_that_was_too_heavy_waits(t) -> void:
         self.assertEqual(answer["data"]["adapt"]["detail"], 0.25)  # No processor makes 5,000 frames per second here.
         self.assertIn("cpu_ms_median", answer["data"]["measured"])
         self.assertIn("no_adapt", codes(run("bench", self.new("2d"), *options, "--adapt")))
+
+    def test_building_blocks_of_the_add_on(self) -> None:
+        for name, count in (("open_world", 7), ("gameplay", 5)):
+            path = self.folder / name
+            shutil.copytree(REPO / "tests" / "projects" / name, path)
+            shutil.copytree(REPO / "addons", path / "addons")
+            for command in ("check", "test"):
+                answer = run(command, str(path))
+                self.assertEqual(answer["problems"], [], (name, command))
+            self.assertEqual(answer["data"]["passed"], count)
 
     def test_scripts_do_what_they_do_in_godot(self) -> None:
         path = self.folder / "scripts"

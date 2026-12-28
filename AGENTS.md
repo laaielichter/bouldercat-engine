@@ -9,7 +9,7 @@ Your games can be anywhere. The commands here are written as from this folder; f
 ```sh
 ./bouldercat doctor                          # what is there, what is missing
 ./bouldercat setup                           # downloads the official Godot 4.8 (checked by checksum)
-./bouldercat new my_game --template 2d       # or 3d, or balance (a game to learn in)
+./bouldercat new my_game --template 2d       # or 3d, world, or balance (a game to learn in)
 ./bouldercat check my_game                   # loads every script, scene and resource
 ./bouldercat test my_game                    # runs test_* functions
 ./bouldercat shot my_game --at 1,3           # makes pictures; look at them
@@ -47,6 +47,9 @@ For people there is `--text`.
 | Tests | `docs/testing.md` |
 | Seeing and controlling a game | `docs/playing.md` |
 | A finished game for Windows, Linux or the web | `docs/export.md` |
+| Large open worlds: ground, forests, loading in cells | `docs/open-worlds.md` |
+| Things that break, health and abilities, behavior of enemies | `docs/gameplay.md` |
+| You know Unreal Engine 5: what to use here | `docs/unreal.md` |
 | Neural networks in a game, learning | `docs/neural-networks.md` |
 | Running well on every computer | `docs/every-computer.md` |
 | Tasks with a score, to compare agents | `docs/tasks.md` |

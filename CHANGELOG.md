@@ -7,7 +7,7 @@ First version, experimental.
 - Engine: Godot 4.8 with changes for shadows, MultiMesh, shaders, motion, processors and NVIDIA RTX. See
   `docs/engine/overview.md`.
 - `./bouldercat`: doctor, setup, build, new, check, run, test, shot, bench, play, train, features, docs and mcp.
-- Templates: 2d, 3d and balance.
+- Templates: 2d, 3d, world and balance.
 - A game made with `new` starts with the logo of Bouldercat, also on the official Godot. See `docs/writing-games.md`.
 
 Added for every computer:
@@ -18,6 +18,13 @@ Added for every computer:
   `balance` example took 9 seconds instead of 16, for 8 generations.
 - Engine: FSR 4.1 of AMD and XeSS 3 of Intel on Windows, next to DLSS. The card decides which one: `docs/engine/upscalers.md`.
 - Engine: the automatic choice of DLSS follows `scaling_3d_scale` of the project, so adapting works with it.
+
+Added for large games:
+
+- `BcTerrain`, `BcScatter` and `BcWorld`: endless ground, forests by rules, and a world in cells. Template `world`:
+  `docs/open-worlds.md`.
+- `BcBreakable`, `BcAbilities` and `BcStateTree`: things that break, abilities with effects, and behavior: `docs/gameplay.md`.
+- What to use for each function of Unreal Engine 5, and what is missing: `docs/unreal.md`.
 
 Playing and testing:
 
