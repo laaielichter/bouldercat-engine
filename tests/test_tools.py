@@ -430,6 +430,7 @@ theme_override_colors/font_colour = Color(1, 0, 0, 1)
 
     def test_endless_test_is_named(self) -> None:
         path = self.write({"main.gd": "extends Node2D\n", "test_a.gd": "extends RefCounted\n\n\nfunc test_good(t) -> void:\n\tt.ok(true)\n\n\nfunc test_stuck(_t) -> void:\n\twhile true:\n\t\tpass\n"})
+        run("check", path)  # Imports it, so that the short time below is only for the tests.
         answer = run("test", path, "--timeout", "8")
         self.assertIn("test_stuck", answer["problems"][0]["message"])
         self.assertEqual((answer["problems"][0]["file"], answer["data"]["passed"]), ("res://test_a.gd", 1))
@@ -770,7 +771,10 @@ func _ready() -> void:
 	camera.position.z = 3.0
 	add_child(camera)
 	thread.start(make)
-	var made: Array = make() + (thread.wait_to_finish() as Array)
+	var made := make()
+	while thread.is_alive(): # It asks the renderer for things, which this thread has to answer.
+		RenderingServer.force_sync()
+	made.append_array(thread.wait_to_finish())
 	for i in made.size() / 2:
 		var ball := MeshInstance3D.new()
 		var material := StandardMaterial3D.new()
