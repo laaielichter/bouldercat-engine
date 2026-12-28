@@ -28,6 +28,8 @@ each line. This works from any language. With MCP: `play_start`, `play_step`, `p
 | `keys` | keys held during this step: `["A", "Space"]` |
 | `mouse` | `{"x": 100, "y": 40, "click": "left"}`; click is `left`, `right` or `middle`, and optional |
 | `image` | `true`: also make a picture. The answer has its path. |
+| `strip` | instead of `image`: this many pictures of the step in one, 2 to 16, to see movement |
+| `layout` | `true`: also report texts and buttons that can't be read or clicked, see below. Needs no window. |
 | `nodes` | `false`: leave out nodes and texts, for speed |
 | `limit` | the most nodes and texts to list (default 40) |
 
@@ -68,7 +70,7 @@ A game you played can become a test: see "Keeping a game as a test" in `docs/tes
 | `reward`, `done` | since the last observation; whether the attempt is over |
 | `nodes` | bodies, areas and cameras with position and velocity |
 | `texts` | visible labels and buttons; a button has the place to click |
-| `image` | path and size of the picture |
+| `image` | path and size of the picture; for a `strip` also the `frames` in it |
 | `problems` | errors during this step |
 | `actions`, `size` | only the first time: the input actions of the game, and how large its screen is |
 
@@ -126,3 +128,28 @@ Pictures need a screen, or on Linux `xvfb`, which is used by itself: `apt-get in
   on purpose, and then there is no warning.
 - In a real window a game that asks where the mouse is (`get_global_mouse_position()`) gets the place of the real mouse, not
   that of the step. Without a window and with `xvfb` it gets that of the step.
+
+## Movement in one picture
+
+A strip shows a whole jump at the price of one picture. Read it from left to right, then the next row:
+
+```sh
+./bouldercat play my_game --steps '[{"frames": 48, "actions": ["jump"], "strip": 6}]'
+./bouldercat shot my_game --at 0.2,0.4,0.6,0.8 --strip
+```
+
+The edges between the pictures are pink. With `until`, a strip ends early when the condition holds.
+
+## Can everything be read and clicked?
+
+`shot` always looks for these mistakes, `play` in a step with `"layout": true`, and a test with `await t.layout()`:
+
+| Code | What is wrong |
+|---|---|
+| `layout_outside` | a text or button is partly or completely outside the screen |
+| `layout_cut_off` | a text doesn't fit in its box, so a part isn't shown |
+| `layout_overlap` | two texts or buttons lie over each other |
+| `layout_button_covered` | something on top of a button catches the click |
+
+They are warnings, because a menu may slide in from outside. Texts that move with a camera, follow something in the world
+or lie in a scrolling box are not checked for being outside. Text drawn with `draw_string` or inside a picture isn't seen.

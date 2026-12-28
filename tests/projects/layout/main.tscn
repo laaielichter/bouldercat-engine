@@ -1,0 +1,62 @@
+[gd_scene format=3]
+
+[node name="Main" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Off" type="Label" parent="."]
+offset_left = 700.0
+offset_right = 800.0
+offset_bottom = 30.0
+text = "Gone"
+
+[node name="Half" type="Button" parent="."]
+offset_left = 600.0
+offset_top = 40.0
+offset_right = 700.0
+offset_bottom = 70.0
+text = "Half"
+
+[node name="Cut" type="Label" parent="."]
+offset_top = 80.0
+offset_right = 60.0
+offset_bottom = 105.0
+text = "A text that is too long for it"
+clip_text = true
+
+[node name="A" type="Label" parent="."]
+offset_left = 10.0
+offset_top = 150.0
+offset_right = 200.0
+offset_bottom = 176.0
+text = "Score: 100"
+
+[node name="B" type="Label" parent="."]
+offset_left = 40.0
+offset_top = 155.0
+offset_right = 200.0
+offset_bottom = 180.0
+text = "Lives: 3"
+
+[node name="Far" type="Label" parent="."]
+offset_left = 10.0
+offset_top = 150.0
+offset_right = 600.0
+offset_bottom = 176.0
+horizontal_alignment = 2
+text = "Fine"
+
+[node name="Play" type="Button" parent="."]
+offset_left = 200.0
+offset_top = 250.0
+offset_right = 300.0
+offset_bottom = 290.0
+text = "Play"
+
+[node name="Shield" type="Control" parent="."]
+offset_left = 150.0
+offset_top = 240.0
+offset_right = 400.0
+offset_bottom = 300.0

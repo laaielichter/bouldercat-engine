@@ -52,7 +52,7 @@ On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an a
 | `check` | load every script, scene, shader and resource, and find what Godot leaves out of a scene in silence |
 | `run` | run the game and report every error |
 | `test` | run `test_*` functions, and games that were kept as a test |
-| `shot` | make pictures |
+| `shot` | make pictures, and find texts and buttons that are off screen, cut off or covered |
 | `play` | control the game step by step |
 | `export` | make a finished game for Windows, Linux or a web page |
 | `train` | let a small neural network learn to play |

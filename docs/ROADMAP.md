@@ -8,6 +8,7 @@ What works is in `README.md`. This is what comes next, in this order. Nothing he
 - [x] MCP server
 - [x] Playing step by step with input, state and pictures
 - [x] Keeping a game that was played as a test
+- [x] Movement in one picture, and finding texts and buttons that can't be read or clicked
 - [x] Mistakes in scenes that Godot passes over in silence are errors, with file and line
 - [ ] A fresh agent of each kind builds a small game with only this repository; whatever it gets stuck on is repaired.
       Done with Claude, on Linux without a graphics card.

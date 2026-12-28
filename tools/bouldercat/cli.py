@@ -55,6 +55,7 @@ def parser() -> Parser:
     p.add_argument("--filter", default="", help="only tests with this text in 'file:function'")
     p = add("shot", "Make pictures of the game.", True)
     p.add_argument("--at", default="1", help="moments in seconds, separated by commas (default 1)")
+    p.add_argument("--strip", action="store_true", help="put all moments in one picture, to see movement")
     p.add_argument("--output", default="", help="path of the picture; with %%d in it for several")
     p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
     p = add("bench", "Measure frame times. Compares with an earlier measurement, or one engine switch on and off.", True)
@@ -191,7 +192,7 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         elif a.command == "test":
             project.test(result, path, folder, filter=a.filter, seed=a.seed, timeout=a.timeout)
         elif a.command == "shot":
-            project.shot(result, path, folder, moments=numbers(a.at), output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
+            project.shot(result, path, folder, moments=numbers(a.at), strip=a.strip, output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
         elif a.command == "bench":
             project.bench(result, path, folder, rounds=max(1, a.rounds), compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":

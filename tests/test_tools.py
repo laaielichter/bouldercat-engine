@@ -495,6 +495,25 @@ func _ready() -> void:
         answer = run("shot", path, "--at", "0.1,0.5", "--size", "320x180")
         self.assertTrue(answer["ok"], answer)
         self.assertEqual([p["width"] for p in answer["data"]["pictures"]], [320, 320])
+        answer = run("shot", path, "--at", "0.1,0.3,0.5", "--size", "320x180", "--strip")
+        self.assertEqual([(p["moments"], p["width"], p["height"]) for p in answer["data"]["pictures"]], [([0.1, 0.3, 0.5], 646, 366)])
+        answer = run("play", path, "--steps", '[{"frames": 40, "strip": 4}, {"strip": 1}]')
+        image = answer["data"]["observations"][1]["image"]
+        self.assertEqual((image["frames"], Path(image["path"]).is_file()), ([11, 21, 31, 41], True))
+        self.assertEqual(codes(answer), ["bad_step"])
+
+    def test_layout(self) -> None:
+        """Main/Far overlaps the box of another label, but not its text."""
+        path = str(self.folder / "layout")
+        shutil.copytree(REPO / "tests" / "projects" / "layout", path)
+        expected = [("layout_outside", "Main/Off"), ("layout_outside", "Main/Half"), ("layout_cut_off", "Main/Cut"), ("layout_button_covered", "Main/Play"), ("layout_overlap", "Main/A")]
+        answer = run("play", path, "--steps", '[{"layout": true}]')
+        found = [(p["code"], next(node for _, node in expected if node + " " in p["message"])) for p in answer["problems"]]
+        self.assertEqual(sorted(found), sorted(expected))
+        self.assertTrue(answer["ok"], answer)
+        answer = run("test", path)
+        self.assertFalse(answer["ok"], answer)
+        self.assertEqual(len(answer["problems"]), 5, answer)
 
     def test_bench(self) -> None:
         path = self.new("2d")

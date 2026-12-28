@@ -28,6 +28,8 @@ var held := {}
 var pending_image := ""
 var mouse_position := Vector2.ZERO
 var sending := false
+var strip: Array[Image] = []
+var strip_frames := []
 
 ## On a virtual screen the pointer moves along, for games that ask where it is. The events that gives would be double.
 class OnlyOurMouse:
@@ -303,6 +305,14 @@ class Tester:
 		await tree.process_frame
 		return node
 
+	## Fails for each text or button that is outside the screen, cut off, covered, or over another one.
+	func layout() -> void:
+		await tree.process_frame
+		await tree.process_frame
+		checks += 1
+		for problem: Dictionary in tree.layout_problems():
+			fail(problem.message)
+
 	## Lets the game run for a number of physics frames, optionally while input actions are held.
 	func frames(count: int, actions := []) -> void:
 		for action: String in actions:
@@ -360,7 +370,31 @@ func _test() -> void:
 #region shot
 
 func _picture(path: String) -> Dictionary:
-	var image := root.get_texture().get_image()
+	return _save(root.get_texture().get_image(), path)
+
+
+# Several pictures in one, from left to right and from top to bottom, so that movement can be seen at a glance.
+func _together(images: Array[Image]) -> Image:
+	if images.is_empty() or images.any(func(image: Image) -> bool: return image == null or image.is_empty()):
+		return null
+	const GAP := 6
+	var columns := ceili(sqrt(images.size()))
+	var width := mini(images[0].get_width(), 1920 / columns)
+	var height := maxi(1, roundi(images[0].get_height() * float(width) / images[0].get_width()))
+	var rows := ceili(images.size() / float(columns))
+	var sheet := Image.create_empty(columns * (width + GAP) - GAP, rows * (height + GAP) - GAP, false, Image.FORMAT_RGBA8)
+	sheet.fill(Color.MAGENTA) # Hardly any game has this, so the edges are clear.
+	for i in range(images.size(), columns * rows):
+		sheet.fill_rect(Rect2i(i % columns * (width + GAP), i / columns * (height + GAP), width, height), Color.BLACK)
+	for i in images.size():
+		var image := images[i]
+		image.convert(Image.FORMAT_RGBA8)
+		image.resize(width, height, Image.INTERPOLATE_LANCZOS)
+		sheet.blit_rect(image, Rect2i(0, 0, width, height), Vector2i(i % columns * (width + GAP), i / columns * (height + GAP)))
+	return sheet
+
+
+func _save(image: Image, path: String) -> Dictionary:
 	if image == null or image.is_empty():
 		return {}
 	var limit := int(job.get("image_width", 0))
@@ -384,10 +418,15 @@ func _picture(path: String) -> Dictionary:
 
 func _shot() -> void:
 	var pictures := []
+	var images: Array[Image] = []
 	for moment: float in job.get("moments", [1.0]):
 		while frame < int(moment * 60.0):
 			await process_frame
 		await RenderingServer.frame_post_draw
+		_send_layout()
+		if job.get("strip", false):
+			images.append(root.get_texture().get_image())
+			continue
 		var picture := _picture(str(job.output) % pictures.size() if str(job.output).contains("%d") else str(job.output))
 		if picture.is_empty():
 			_fail("no_picture", "No picture could be made.")
@@ -396,7 +435,140 @@ func _shot() -> void:
 		if picture.lightest - picture.darkest < 0.004:
 			_send({"event": "problem", "severity": "warning", "code": "plain_picture", "message": "The picture at %.2f s has one plain color." % moment, "hint": "Is there a current camera, a light, and something in front of it?"})
 		pictures.append(picture)
+	if not images.is_empty():
+		var picture := _save(_together(images), str(job.output).replace("%d", "strip"))
+		if picture.is_empty():
+			_fail("no_picture", "No picture could be made.")
+			return
+		picture["moments"] = job.moments
+		pictures.append(picture)
 	_finish({"pictures": pictures})
+
+#endregion
+#region layout
+
+# What is wrong with the texts and buttons on the screen. Only what is certain: whatever moves with a camera or scrolls may
+# be anywhere.
+func layout_problems() -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	if current_scene == null and root.get_child_count() == 0:
+		return found
+	var shown: Array[Dictionary] = []
+	_collect_controls(root, 0, false, shown)
+	# In the order in which they are drawn. Sorting has to keep the order of the tree, so that is part of it.
+	for i in shown.size():
+		shown[i].order = i
+	shown.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.order < b.order if a.layer == b.layer else a.layer < b.layer)
+	var screen := root.get_visible_rect()
+	var texts: Array[Dictionary] = []
+	for i in shown.size():
+		var item := shown[i]
+		var control: Control = item.control
+		var text := _text_of(control)
+		if text.is_empty() and not control is BaseButton:
+			continue
+		var name := "%s \"%s\"" % [root.get_path_to(control), text.left(40).replace("\n", " ")]
+		var area: Rect2 = item.rect if control is BaseButton else _text_area(control, item)
+		if not area.has_area():
+			continue
+		if not item.moves:
+			if not screen.intersects(area):
+				found.append({"code": "layout_outside", "message": "%s is outside the screen: %s." % [name, _rect_text(area)], "hint": "The screen is %d x %d. Hide it with visible = false if that is on purpose." % [screen.size.x, screen.size.y]})
+				continue
+			if not screen.grow(1.0).encloses(area):
+				found.append({"code": "layout_outside", "message": "%s is partly outside the screen: %s." % [name, _rect_text(area)], "hint": "The screen is %d x %d. Use anchors or a container." % [screen.size.x, screen.size.y]})
+		if _is_cut_off(control):
+			found.append({"code": "layout_cut_off", "message": "The text of %s doesn't fit in %d x %d." % [name, control.size.x, control.size.y], "hint": "Make it larger, the text shorter, or the letters smaller."})
+		if control is BaseButton and not control.disabled and not item.moves and control.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+			var middle: Vector2 = item.rect.get_center()
+			for j in range(i + 1, shown.size()):
+				var other: Control = shown[j].control
+				if shown[j].rect.has_point(middle) and other.mouse_filter != Control.MOUSE_FILTER_IGNORE and not control.is_ancestor_of(other):
+					found.append({"code": "layout_button_covered", "message": "%s can't be clicked: %s lies on top of it and catches the mouse." % [name, root.get_path_to(other)], "hint": "Set mouse_filter = 2 on what lies on top, or put the button after it in the tree."})
+					break
+		texts.append({"control": control, "name": name, "area": area, "at": i, "layer": item.layer})
+	for a in texts.size():
+		for b in range(a + 1, texts.size()):
+			if texts[a].layer != texts[b].layer or (texts[a].control as Node).is_ancestor_of(texts[b].control):
+				continue
+			var both: Rect2 = texts[a].area.intersection(texts[b].area)
+			if both.size.x > 3.0 and both.size.y > 3.0 and not _hidden_between(shown, texts[a].at, texts[b].at, both):
+				found.append({"code": "layout_overlap", "message": "%s and %s lie over each other." % [texts[a].name, texts[b].name], "hint": "Give them another place, or put them in a VBoxContainer or HBoxContainer."})
+	return found
+
+
+func _send_layout() -> void:
+	for problem in layout_problems():
+		_send(problem.merged({"event": "problem", "severity": "warning"}))
+
+
+func _collect_controls(node: Node, layer: int, moves: bool, result: Array[Dictionary]) -> void:
+	if node is Window and node != root or node is SubViewport:
+		return # These have a screen of their own.
+	if node is CanvasLayer:
+		if not node.visible:
+			return
+		layer = node.layer
+		moves = node.follow_viewport_enabled
+	elif node is CanvasItem:
+		if not node.visible or node.modulate.a < 0.05:
+			return
+		if node is Node2D or node is ScrollContainer or node is GraphEdit:
+			moves = true
+		if node is Control:
+			result.append({"control": node, "layer": layer, "moves": moves or root.get_camera_2d() != null and node.get_canvas_layer_node() == null, "rect": node.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, node.size)})
+	elif node is Node3D:
+		moves = true # A sign that follows something in the world.
+	for child in node.get_children():
+		_collect_controls(child, layer, moves, result)
+
+
+func _text_of(control: Control) -> String:
+	if control is Label or control is Button:
+		return str(control.text).strip_edges()
+	return str(control.get_parsed_text()).strip_edges() if control is RichTextLabel else ""
+
+
+# Where the letters are. A label is often much larger than its text.
+func _text_area(control: Control, item: Dictionary) -> Rect2:
+	if not control is Label:
+		return item.rect
+	var area := Rect2()
+	var count := mini(control.get_total_character_count(), 400)
+	for i in count:
+		var letter: Rect2 = control.get_character_bounds(i)
+		if letter.has_area():
+			area = letter if not area.has_area() else area.merge(letter)
+	return control.get_global_transform_with_canvas() * area
+
+
+func _is_cut_off(control: Control) -> bool:
+	if control is Label:
+		if control.max_lines_visible < 0 and control.visible_ratio >= 1.0 and control.get_visible_line_count() < control.get_line_count():
+			return true
+		if control.autowrap_mode == TextServer.AUTOWRAP_OFF and (control.clip_text or control.text_overrun_behavior != TextServer.OVERRUN_NO_TRIMMING):
+			var settings: LabelSettings = control.label_settings
+			var font: Font = settings.font if settings and settings.font else control.get_theme_font("font")
+			var size: int = settings.font_size if settings else control.get_theme_font_size("font_size")
+			return font.get_multiline_string_size(control.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > control.size.x + 1.0
+	elif control is Button and control.text and control.autowrap_mode == TextServer.AUTOWRAP_OFF and (control.clip_text or control.text_overrun_behavior != TextServer.OVERRUN_NO_TRIMMING):
+		return control.get_theme_font("font").get_string_size(control.text, HORIZONTAL_ALIGNMENT_LEFT, -1, control.get_theme_font_size("font_size")).x > control.size.x + 1.0
+	elif control is RichTextLabel:
+		return not control.scroll_active and control.visible_ratio >= 1.0 and control.get_content_height() > control.size.y + 1.0
+	return false
+
+
+# Whether something is drawn between two texts that hides the lower one, such as the panel of a menu.
+func _hidden_between(shown: Array[Dictionary], from: int, to: int, area: Rect2) -> bool:
+	for i in range(from + 1, to + 1):
+		var control: Control = shown[i].control
+		if (control is Panel or control is PanelContainer or control is ColorRect or control is TextureRect or control is NinePatchRect or control is Button and not control.flat) and shown[i].rect.encloses(area):
+			return true
+	return false
+
+
+func _rect_text(area: Rect2) -> String:
+	return "x %d to %d, y %d to %d" % [area.position.x, area.end.x, area.position.y, area.end.y]
 
 #endregion
 #region bench
@@ -716,6 +888,7 @@ func _play_frame() -> void:
 		var step: Dictionary = job.get("current", {})
 		if frames_left > 0 and step.has("until") and _unmet(step.until).is_empty():
 			frames_left = 0
+		_look(step)
 		if frames_left > 0:
 			return
 		_step_done(step)
@@ -736,6 +909,17 @@ func _play_frame() -> void:
 		_command(command)
 
 
+# Keeps the pictures of a strip, spread evenly over the step. The last one is of its end.
+func _look(step: Dictionary) -> void:
+	var count := int(step.get("strip", 0))
+	if count > 0 and DisplayServer.get_name() != "headless" and strip.size() < count:
+		var gone: int = step.frames - frames_left
+		if frames_left == 0 or gone >= roundi((strip.size() + 1) * step.frames / float(count)):
+			RenderingServer.force_draw(false)
+			strip.append(root.get_texture().get_image())
+			strip_frames.append(frame)
+
+
 func _command(command: Dictionary) -> void:
 	match str(command.get("cmd", "step")):
 		"step":
@@ -743,6 +927,8 @@ func _command(command: Dictionary) -> void:
 			job["current"] = command
 			_apply_input(command)
 			frames_left = command.frames
+			strip.clear()
+			strip_frames.clear()
 		"state":
 			_answer(command)
 		"reset":
@@ -769,9 +955,14 @@ func _answer(command: Dictionary) -> void:
 	if command.get("actions_list", false):
 		observation["actions"] = _project_actions()
 		observation["size"] = root.get_visible_rect().size.round()
-	if command.get("image", false):
+	if command.get("layout", false):
+		_send_layout()
+	if command.get("image", false) or command.has("strip"):
 		if DisplayServer.get_name() == "headless":
 			_send({"event": "problem", "code": "no_picture", "message": "There are no pictures without a window.", "hint": "Start play with --window."})
+		elif command.has("strip"):
+			observation["image"] = _save(_together(strip), str(job.output) % frame)
+			observation.image["frames"] = strip_frames
 		else:
 			RenderingServer.force_draw(false)
 			observation["image"] = _picture(str(job.output) % frame)

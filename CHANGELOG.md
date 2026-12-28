@@ -23,6 +23,9 @@ Playing and testing:
 
 - A step of `play` can last `until` something holds, and `expect` checks the game.
 - `save` keeps a game that was played as a test, after playing it again to see that it goes the same way.
+- `strip` in a step of `play`, and `shot --strip`, put several moments in one picture.
+- `shot`, `"layout": true` in `play` and `t.layout()` in tests find texts and buttons that are off screen, cut off,
+  covered or over each other.
 
 Repaired after a new agent built a game with only this repository:
 
