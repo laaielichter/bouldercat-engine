@@ -67,7 +67,7 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 | Gameplay Ability System | `BcAbilities`: `docs/gameplay.md`. No prediction over a network | Partly |
 | StateTree, Behavior Tree | `BcStateTree`: `docs/gameplay.md` | There |
 | Navigation, crowd avoidance | `NavigationRegion3D`, `NavigationAgent3D` | There |
-| EQS, Smart Objects | write it in a script | Missing |
+| EQS, Smart Objects | `BcSearch` and `BcSpot`: `docs/gameplay.md`. In 3D only; no editor to see a search in | Partly |
 | Mass, for tens of thousands of characters | `BcCrowd`: `docs/open-worlds.md`. Thousands, not tens of thousands, and no skeletons | Partly |
 | Learning Agents | `train` and `Env`: `docs/neural-networks.md` | There |
 | Enhanced Input | input actions in `project.godot`. No chords or combos | Partly |
@@ -82,6 +82,6 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 
 ## What comes next
 
-In this order: places that characters can use (Smart Objects), skeletons in crowds. Triangle clusters as in Nanite, and
+First skeletons in crowds. Triangle clusters as in Nanite, and
 better light as in Lumen, are changes to the engine itself that take far more work and need measurements on real graphics
 cards first. See `docs/ROADMAP.md`.

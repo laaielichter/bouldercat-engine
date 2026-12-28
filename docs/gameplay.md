@@ -126,6 +126,71 @@ func leave() -> void:
 - `current()` gives the path, such as `Fight/Shoot`. Put it in `agent_state()`: then a test or an agent sees what it thinks.
 - To let a neural network decide, see `docs/neural-networks.md`.
 
+## Places to use, and finding a good one
+
+`BcSpot` is a place that one character at a time can use: a seat, a lever, a bed. Put it where the feet go, with its -Z the
+way to look, and give it a `kind`. A bench for three has three. As a state of `BcStateTree`:
+
+```gdscript
+extends BcState
+
+var _seat: BcSpot
+
+
+func wanted() -> bool:
+	return _seat != null or BcSpot.nearest(&"sit", actor, 20.0) != null
+
+
+func enter() -> void:
+	_seat = BcSpot.nearest(&"sit", actor, 20.0)
+	if _seat:
+		_seat.claim(actor) # From now on nobody else goes there.
+
+
+func run(delta: float) -> int:
+	if not is_instance_valid(_seat) or _seat.user != actor:
+		return DONE
+	actor.global_position = actor.global_position.move_toward(_seat.global_position, 2.0 * delta)
+	return RUNNING
+
+
+func leave() -> void:
+	if is_instance_valid(_seat):
+		_seat.leave(actor)
+	_seat = null
+```
+
+`claim()` gives false when someone else was first. When the character leaves the game, or the spot does, it is free again by
+itself. `rest` keeps it empty for some seconds after use.
+
+`BcSearch` finds the best place for something. First add places, then say what is better and what is allowed:
+
+```gdscript
+extends CharacterBody3D
+
+
+func cover_from(player: Node3D) -> Vector3:
+	var search := BcSearch.new(self)
+	search.ring(global_position, 3.0, 15.0, 4, 16).on_ground()
+	search.near(global_position).far(player.global_position, 0.5)
+	search.room().unseen_from(player.global_position + Vector3.UP * 1.6)
+	var found := search.best()
+	if not found:
+		print(search.why) # Such as {"places": 64, "on_ground": 10, "unseen_from": 54}
+		return global_position
+	return found.place
+```
+
+- Places: `add`, `ring`, `grid`, and `spots(kind)` for free spots; then `found.spot` is the one. `on_ground()` puts them on the
+  ground and comes before what is better.
+- Better: `near`, `far`, and `prefer` with a function of your own. The last number is how much it counts.
+- Allowed: `within`, `seen_from`, `unseen_from`, `room` for a body that fits, `reachable` for a way over the navigation regions, and
+  `only` with a function of your own.
+- `why` tells how many places each rule refused. Look there first when nothing is found.
+- `reachable()` refuses everything in the first frames of a scene, because Godot is still making the map of ways.
+- Search when something changed or a few times each second, not in every frame. Measured on one core of a 2.1 GHz server
+  processor: 4.6 ms for 441 places with `on_ground`, `near`, `room` and `unseen_from`.
+
 ## Characters that move naturally
 
 `BcMotion` makes a character move with recorded clips, without a state machine. Ten times per second it looks for the moment in

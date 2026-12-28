@@ -27,6 +27,7 @@ Added for large games:
 - `BcWater` and `BcFloater`: a sea with waves on which things float. `BcCrowd`: thousands of figures that walk around walls and
   each other: `docs/open-worlds.md`.
 - `BcCaves`: caves and overhangs in a part of the ground, in which can be dug: `docs/open-worlds.md`.
+- `BcSpot` and `BcSearch`: places that characters can use, and finding the best place for something: `docs/gameplay.md`.
 - `BcMotion`: characters that move with recorded clips, without a state machine: `docs/gameplay.md`.
 - What to use for each function of Unreal Engine 5, and what is missing: `docs/unreal.md`.
 

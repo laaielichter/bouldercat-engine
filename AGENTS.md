@@ -48,7 +48,7 @@ For people there is `--text`.
 | Seeing and controlling a game | `docs/playing.md` |
 | A finished game for Windows, Linux or the web | `docs/export.md` |
 | Large open worlds: ground, caves, forests, water, crowds, loading in cells | `docs/open-worlds.md` |
-| Things that break, abilities, behavior of enemies, natural movement | `docs/gameplay.md` |
+| Things that break, abilities, behavior of enemies, finding cover or a seat, natural movement | `docs/gameplay.md` |
 | You know Unreal Engine 5: what to use here | `docs/unreal.md` |
 | Neural networks in a game, learning | `docs/neural-networks.md` |
 | Running well on every computer | `docs/every-computer.md` |
