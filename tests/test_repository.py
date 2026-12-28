@@ -11,6 +11,8 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 from bouldercat import cli, docs, mcp  # noqa: E402
 
+PICTURES_AND_FONTS = {".png", ".ico", ".gif", ".webp", ".woff2"}
+
 
 def files() -> list[Path]:
     listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=REPO, capture_output=True, text=True, check=True).stdout
@@ -28,15 +30,14 @@ class Repository(unittest.TestCase):
                 self.assertEqual(default == "true", listed[name], name)
 
     def test_no_binaries(self) -> None:
-        allowed = {".png", ".ico"}
         for path in files():
             if b"\0" in path.read_bytes()[:8000]:
-                self.assertIn(path.suffix, allowed, f"{path} is a binary")
+                self.assertIn(path.suffix, PICTURES_AND_FONTS, f"{path} is a binary")
 
     def test_no_paths_of_a_person(self) -> None:
         wrong = re.compile(r"[A-Z]:\\+Users\\|/home/[a-z]+/|/Users/[a-z]+/|claude\.ai/code/session", re.IGNORECASE)
         for path in files():
-            if path.suffix not in {".png", ".ico"} and path != Path(__file__).resolve():
+            if path.suffix not in PICTURES_AND_FONTS and path != Path(__file__).resolve():
                 self.assertIsNone(wrong.search(path.read_text(encoding="utf-8")), path)
 
     def test_links_in_the_documentation(self) -> None:

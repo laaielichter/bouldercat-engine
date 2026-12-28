@@ -1,12 +1,18 @@
-<p align="center"><img src="engine/branding/icon.svg" width="112" alt=""></p>
+<p align="center"><a href="https://laaielichter.github.io/bouldercat-engine/"><img src="site/img/social.png" alt="Bouldercat Engine: a game engine made for AI agents. A cat's head balances a pole."></a></p>
 
 <h1 align="center">Bouldercat Engine</h1>
 
 <p align="center">A game engine made for AI agents. Based on Godot 4.8, MIT licensed, for every kind of game.</p>
 
+<p align="center"><a href="https://laaielichter.github.io/bouldercat-engine/"><b>Website, with a neural network that plays live</b></a> · <a href="AGENTS.md">For agents</a> · <a href="#try-it">Try it</a> · <a href="#join-in">Join in</a></p>
+
 An agent is the first user here, and people watch along. Everything works through one command, without a click, and every
 answer is JSON with the cause and the place of a problem. Nothing depends on one company or model: it is a plain command
 line, plain text files and open standards.
+
+![An agent walks to the light in seven pictures. Each shows the step it sent and the state the game answered.](site/img/play.gif)
+
+*A real session with `play`. The game stands still until the agent sends the next step, so a slow model can play a fast game.*
 
 > **Experimental.** There are no ready-made downloads of the engine yet, and speed hasn't been measured on ordinary
 > computers. What was tested, and how, is [below](#what-was-tested).
@@ -86,6 +92,18 @@ changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
 | Frame rate on real graphics cards | not published yet |
 | A new agent with only this repository | Claude wrote a small game by hand that passed `check`, `run` and its tests at the first attempt, and trained a network to play it; what it stumbled over is repaired |
 | Other models than Claude, small local models | not tested yet; tell us how it goes |
+
+## Join in
+
+Everything here is open source, and work done with any model, or by hand, is welcome.
+
+- Pick a [good first issue](https://github.com/laaielichter/bouldercat-engine/labels/good%20first%20issue).
+- Let your agent make a game with only this repository, and
+  [tell us where it got stuck](https://github.com/laaielichter/bouldercat-engine/issues/12). Models other than Claude haven't been
+  tried yet, so every report is new.
+- Measure on your own graphics card with `bench`. There are no published measurements yet.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) is one short page. Say which model did the work and what you tested.
 
 ## Safety
 
