@@ -402,8 +402,11 @@ def run(result: Result, engine: str, project: Path, *, seconds: float, scene: st
 def test(result: Result, engine: str, project: Path, *, filter: str, seed: int, timeout: float) -> None:
     ensure_imported(engine, project, timeout)
     result.data.update(Game(engine, project, {"mode": "test", "filter": filter, "seed": seed}, result).finish(timeout))
+    from .recording import test as test_recordings
+
+    test_recordings(result, engine, project, filter=filter, timeout=timeout)
     if result.ok and not result.data.get("tests"):
-        result.problem("no_tests", "There are no tests.", hint="Make res://tests/test_something.gd with functions that begin with test_ and take one argument. See docs/testing.md.")
+        result.problem("no_tests", "There are no tests.", hint="Make res://tests/test_something.gd with functions that begin with test_ and take one argument, or save a game you played. See docs/testing.md.")
 
 
 def shot(result: Result, engine: str, project: Path, *, moments: list[float], output: str, size: str, scene: str, seed: int, renderer: str, timeout: float) -> None:
@@ -508,7 +511,22 @@ def compare_with(result: Result, before: dict[str, Any], tolerance: float) -> No
 
 
 _LOOK = ("image", "nodes", "limit")
-_FIELDS = {"step": ("frames", "actions", "keys", "mouse", *_LOOK), "state": _LOOK, "reset": ("seed", "reload", *_LOOK), "quit": ()}
+_FIELDS = {"step": ("frames", "until", "expect", "actions", "keys", "mouse", *_LOOK), "state": _LOOK, "reset": ("seed", "reload", *_LOOK), "save": ("name", "replace"), "quit": ()}
+_SIGNS = ("=", "!=", ">", ">=", "<", "<=", "has")
+
+
+def _wrong_condition(name: str, value: Any) -> str:
+    if not isinstance(value, dict) or not value:
+        return f'{name} is an object such as {{"score": 3, "player:x": {{">": 100}}}}.'
+    for key, wanted in value.items():
+        if not isinstance(wanted, dict):
+            continue
+        if not wanted or set(wanted) - set(_SIGNS):
+            return f"{name}, {key}: known signs are {', '.join(_SIGNS)}."
+        for sign, number in wanted.items():
+            if sign[0] in "<>" and (isinstance(number, bool) or not isinstance(number, (int, float))):
+                return f"{name}, {key}: {sign} needs a number."
+    return ""
 
 
 def wrong_step(command: dict[str, Any]) -> str:
@@ -523,6 +541,9 @@ def wrong_step(command: dict[str, Any]) -> str:
         return 'actions and keys are lists, such as ["jump"]; actions can also be an object with strengths, such as {"jump": 0.5}.'
     if not isinstance(command.get("frames", 1), int) or command.get("frames", 1) < 1:
         return "frames is a whole number from 1."
+    for name in ("until", "expect"):
+        if name in command and (wrong := _wrong_condition(name, command[name])):
+            return wrong
     mouse = command.get("mouse", {})
     if not isinstance(mouse, dict) or set(mouse) - {"x", "y", "click"} or mouse.get("click", "left") not in ("left", "right", "middle"):
         return 'mouse is an object such as {"x": 100, "y": 40, "click": "left"}; click is left, right or middle.'
@@ -535,9 +556,15 @@ class Session:
     def __init__(self, engine: str, project: Path, *, window: bool = False, size: str = "", scene: str = "", seed: int = 1, renderer: str = "", image_width: int = 0, timeout: float = 60.0, environment: dict[str, str] | None = None):
         ensure_imported(engine, project, timeout)
         self.result, self.timeout = Result("play"), timeout
+        self.engine, self.project = engine, project
+        self.start = {"scene": scene, "seed": seed, "size": size}
+        self.seed = seed
+        self.steps: list[dict[str, Any]] = []  # What was played since the start or the last reset, for save.
+        self.went_wrong = ""
         job = {"mode": "play", "scene": scene, "seed": seed, "output": str(output_folder(project) / "play_%d.png"), "image_width": image_width}
         self.game = Game(engine, project, job, self.result, window=window, size=size, renderer=renderer, environment=environment)
         self.first = self._answer()
+        self.frame = int(self.first.get("frame", 0))
 
     def _answer(self) -> dict[str, Any]:
         for message in self.game.messages(self.timeout):
@@ -559,8 +586,29 @@ class Session:
         wrong = wrong_step(command)
         if wrong:
             return {"event": "error", "message": wrong}
+        kind = command.get("cmd", "step")
+        if kind == "save":
+            from .recording import save
+
+            return save(self, str(command.get("name", "")), bool(command.get("replace")))
+        if kind == "reset":
+            self.seed = int(command.get("seed", self.seed))
+            self.steps, self.went_wrong = [], ""
+            command = {**command, "seed": self.seed}
         self.game.send(command)
-        return self._answer()
+        answer = self._answer()
+        if kind in ("step", "reset"):
+            step = {k: v for k, v in command.items() if k not in _LOOK}
+            frame = int(answer.get("frame", self.frame))
+            if "until" in step and "frames" not in step:
+                # A test must notice when something takes far longer than it did, but not fail over a small change.
+                step["frames"] = max(2 * (frame - self.frame), frame - self.frame + 30)
+            self.frame = frame
+            self.steps.append(step)
+            errors = [p["message"] for p in answer.get("problems", []) if p["severity"] == "error"]
+            if errors and not self.went_wrong:
+                self.went_wrong = errors[0]
+        return answer
 
     def close(self) -> None:
         self.game.send({"cmd": "quit"})

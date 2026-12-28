@@ -575,21 +575,29 @@ func _describe(node: Node, result: Array, texts: Array, limit: int) -> void:
 		_describe(child, result, texts, limit)
 
 
-func _observe(command: Dictionary) -> Dictionary:
-	var result := {"event": "observation", "frame": frame, "seconds": frame / 60.0}
+func _state() -> Dictionary:
 	var state := {}
 	for node in _agents("agent_state"):
 		var part: Variant = node.agent_state()
 		if part is Dictionary:
 			state.merge(part)
-	result["state"] = state
+	return state
+
+
+func _is_done() -> bool:
+	return _agents("agent_done").any(func(node: Node) -> bool: return bool(node.agent_done()))
+
+
+func _observe(command: Dictionary) -> Dictionary:
+	var result := {"event": "observation", "frame": frame, "seconds": frame / 60.0}
+	result["state"] = _state()
 	var rewarders := _agents("agent_reward")
 	if not rewarders.is_empty():
 		var reward := 0.0
 		for node in rewarders:
 			reward += float(node.agent_reward())
 		result["reward"] = reward
-	result["done"] = _agents("agent_done").any(func(node: Node) -> bool: return bool(node.agent_done()))
+	result["done"] = _is_done()
 	if command.get("nodes", true):
 		var nodes := []
 		var texts := []
@@ -600,12 +608,117 @@ func _observe(command: Dictionary) -> Dictionary:
 	return result
 
 
+# What a name in "until" or "expect" stands for: something from agent_state(), "done", or a property of a node, such as
+# "Main/Player:position:y". Returns [is it there, its value].
+func _look_up(name: String, state: Dictionary) -> Array:
+	var parts := name.split(":")
+	var value: Variant
+	var next := 1
+	if parts[0] in state:
+		value = state[parts[0]]
+	elif name == "done":
+		return [true, _is_done()]
+	else:
+		var node := root.get_node_or_null(parts[0])
+		if parts.size() == 1:
+			return [node != null or name.contains("/"), node != null]
+		if node == null:
+			return [false, null]
+		if parts[1] == "on_floor" and node.has_method("is_on_floor"):
+			value = node.is_on_floor()
+		elif parts[1] in node:
+			value = node.get(parts[1])
+		else:
+			return [false, null]
+		next = 2
+	value = _plain(value)
+	for part in parts.slice(next):
+		if value is Dictionary and value.has(part):
+			value = value[part]
+			continue
+		var index := int(part) if part.is_valid_int() else ["x", "y", "z", "w"].find(part)
+		if not value is Array or index < 0 or index >= value.size():
+			return [false, null]
+		value = value[index]
+	return [true, value]
+
+
+func _written(value: Variant) -> String:
+	return str(int(value)) if value is float and value == floorf(value) and absf(value) < 1e15 else JSON.stringify(value)
+
+
+func _is_number(value: Variant) -> bool:
+	return value is int or value is float
+
+
+func _same(actual: Variant, expected: Variant) -> bool:
+	if _is_number(actual) and _is_number(expected):
+		return absf(actual - expected) <= 0.0001
+	if typeof(actual) != typeof(expected):
+		return false
+	if actual is Array:
+		return actual.size() == expected.size() and range(actual.size()).all(func(i: int) -> bool: return _same(actual[i], expected[i]))
+	return actual == expected
+
+
+func _holds(actual: Variant, sign: String, expected: Variant) -> bool:
+	match sign:
+		"=":
+			return _same(actual, expected)
+		"!=":
+			return not _same(actual, expected)
+		"has":
+			return actual is String and actual.contains(str(expected))
+	if not _is_number(actual):
+		return false
+	match sign:
+		">":
+			return actual > expected
+		">=":
+			return actual >= expected
+		"<":
+			return actual < expected
+		"<=":
+			return actual <= expected
+	return false
+
+
+# What doesn't hold, in words. Empty when everything does.
+func _unmet(conditions: Dictionary) -> PackedStringArray:
+	var state := _state()
+	var result := PackedStringArray()
+	for name: String in conditions:
+		var found := _look_up(name, state)
+		if not found[0]:
+			result.append("there is no '%s' (agent_state() has: %s)" % [name, ", ".join(state.keys()) if state else "nothing"])
+			continue
+		var wanted: Variant = conditions[name]
+		var signs: Dictionary = wanted if wanted is Dictionary else {"=": wanted}
+		for sign: String in signs:
+			if not _holds(found[1], sign, signs[sign]):
+				result.append("%s is %s, expected %s%s" % [name, _written(found[1]), "" if sign == "=" else sign + " ", _written(signs[sign])])
+	return result
+
+
+func _step_done(step: Dictionary) -> void:
+	var unmet := _unmet(step.until) if step.has("until") else PackedStringArray()
+	if unmet:
+		_send({"event": "problem", "code": "not_reached", "message": "Not reached in %d frames: %s." % [int(step.frames), "; ".join(unmet)], "hint": "Hold other input, or allow more frames."})
+	if step.has("expect"):
+		for text in _unmet(step.expect):
+			_send({"event": "problem", "code": "not_as_expected", "message": text[0].to_upper() + text.substr(1) + "." if text.begins_with("there") else text + "."})
+	_answer(step)
+
+
 func _play_frame() -> void:
 	if frames_left > 0:
 		frames_left -= 1
+		var step: Dictionary = job.get("current", {})
+		if frames_left > 0 and step.has("until") and _unmet(step.until).is_empty():
+			frames_left = 0
 		if frames_left > 0:
 			return
-		_answer(job.get("current", {}))
+		_step_done(step)
 	elif frame == 1:
 		_answer({"actions_list": true})
 	# The game stands still while it waits for the next command.
@@ -626,9 +739,10 @@ func _play_frame() -> void:
 func _command(command: Dictionary) -> void:
 	match str(command.get("cmd", "step")):
 		"step":
+			command["frames"] = clampi(int(command.get("frames", 600 if command.has("until") else 1)), 1, 36000)
 			job["current"] = command
 			_apply_input(command)
-			frames_left = clampi(int(command.get("frames", 1)), 1, 36000)
+			frames_left = command.frames
 		"state":
 			_answer(command)
 		"reset":

@@ -64,9 +64,9 @@ class WithoutEngine(unittest.TestCase):
         self.assertAlmostEqual(compute(network, [0.1, -0.2])[0], 2 * 0.197375 - 1, places=5)
 
     def test_misspelled_steps_are_refused(self) -> None:
-        for good in ({}, {"frames": 3, "actions": ["jump"], "keys": ["A"], "mouse": {"x": 1, "click": "left"}, "image": True}, {"cmd": "reset", "seed": 3}, {"cmd": "state", "nodes": False}):
+        for good in ({}, {"frames": 3, "actions": ["jump"], "keys": ["A"], "mouse": {"x": 1, "click": "left"}, "image": True}, {"cmd": "reset", "seed": 3}, {"cmd": "state", "nodes": False}, {"until": {"score": 1, "player:x": {">": 1, "<": 5}}}, {"cmd": "save", "name": "a"}):
             self.assertEqual(wrong_step(good), "", good)
-        for wrong in ({"action": ["jump"]}, {"actions": "jump"}, {"frames": 0}, {"mouse": {"click": "lefft"}}, {"cmd": "restart"}, {"cmd": "reset", "frames": 3}):
+        for wrong in ({"action": ["jump"]}, {"actions": "jump"}, {"frames": 0}, {"mouse": {"click": "lefft"}}, {"cmd": "restart"}, {"cmd": "reset", "frames": 3}, {"until": {}}, {"expect": ["score"]}, {"expect": {"score": {"~": 1}}}, {"until": {"score": {">": "1"}}}):
             self.assertNotEqual(wrong_step(wrong), "", wrong)
 
     def test_mcp_versions(self) -> None:
@@ -398,6 +398,70 @@ theme_override_colors/font_colour = Color(1, 0, 0, 1)
         self.assertEqual(run("play", path, "--steps", steps, "--seed", "9")["data"], run("play", path, "--steps", steps, "--seed", "9")["data"])
 
     @unittest.skipUnless(has_screen() or shutil.which("xvfb-run"), "no screen")
+    def test_a_played_game_becomes_a_test(self) -> None:
+        path = self.new("2d")
+        script = Path(path, "player.gd")
+        original = script.read_text(encoding="utf-8")
+        steps = [
+            {"frames": 20, "actions": ["move_left"]},
+            {"cmd": "reset", "seed": 3},
+            {"actions": ["move_right"], "until": {"player:x": {">": 400}}, "image": False},
+            {"expect": {"Main/Player:position:x": {">": 400, "<": 410}, "score": 0, "done": False, "Main/Hud/Score:text": {"has": "Coins"}, "Main/Nothing": False}},
+            {"cmd": "save", "name": "walks_right"},
+        ]
+        answer = run("play", path, "--steps", json.dumps(steps))
+        self.assertEqual(answer["problems"], [])
+        self.assertEqual(answer["data"]["observations"][-1], {"event": "saved", "file": "res://tests/walks_right.play.json", "steps": 3})
+        saved = json.loads(Path(path, "tests", "walks_right.play.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["steps"][0], {"cmd": "reset", "seed": 3})  # What came before the reset is left out.
+        self.assertEqual(saved["steps"][1]["frames"], 52)  # It took 22.
+        answer = run("test", path, "--filter", "walks_right")
+        self.assertEqual((answer["problems"], answer["data"]["passed"]), ([], 1))
+
+        # Slower than it was, but not by much: still good. Far slower: not.
+        for speed, code in (("180.0", []), ("60.0", ["test_failed"])):
+            script.write_text(re.sub(r"SPEED := .*", f"SPEED := {speed}", original), encoding="utf-8")
+            answer = run("test", path, "--filter", "walks_right")
+            self.assertEqual(codes(answer), code, speed)
+        self.assertEqual((answer["problems"][0]["step"], answer["problems"][0]["file"]), (2, "res://tests/walks_right.play.json"))
+        self.assertIn("player:x is", answer["problems"][0]["message"])
+
+    def test_only_good_games_are_saved(self) -> None:
+        path = self.new("2d")
+        good = {"frames": 5, "expect": {"score": 0}}
+
+        def save(*steps: dict, name: str = "a", **more: object) -> dict:
+            return run("play", path, "--steps", json.dumps([*steps, {"cmd": "save", "name": name, **more}]))
+
+        for steps, name, why in (([], "a", "Nothing was played"), ([good], "../a", "only letters"), ([{"expect": {"score": 7}}], "a", "score is 0, expected 7"), ([{"until": {"scor": 1}, "frames": 3}], "a", "there is no 'scor'")):
+            answer = save(*steps, name=name)
+            self.assertIn(why, answer["data"]["observations"][-1]["message"])
+        self.assertFalse(list(Path(path).rglob("*.play.json")))
+        self.assertEqual(save(good)["problems"], [])
+        self.assertIn("there already", save(good)["problems"][0]["message"])
+        self.assertEqual(save(good, replace=True)["problems"], [])
+        self.assertEqual(codes(save({"frames": 5}, name="b")), ["test_checks_nothing"])
+
+        # A game that isn't the same each time: it counts how often it was started.
+        main = Path(path, "main.gd")
+        counter = json.dumps((self.folder / "starts").as_posix())
+        main.write_text(main.read_text(encoding="utf-8").replace("func _ready() -> void:", f"""var starts := 0
+
+
+func _ready() -> void:
+	starts = int(FileAccess.get_file_as_string({counter})) + 1
+	var file := FileAccess.open({counter}, FileAccess.WRITE)
+	file.store_string(str(starts))
+	file.close()""").replace('return {"player"', 'return {"starts": starts, "player"'), encoding="utf-8")
+        (self.folder / "starts").write_text("0", encoding="utf-8")
+        answer = save({"expect": {"starts": 1}}, name="c")
+        self.assertIn("went differently, at step 1: starts is 2, expected 1", answer["problems"][0]["message"])
+        self.assertFalse(Path(path, "tests", "c.play.json").exists())
+
+        Path(path, "tests", "broken.play.json").write_text('{"steps": [{"fames": 3}]}', encoding="utf-8")
+        answer = run("test", path, "--filter", "broken")
+        self.assertEqual((codes(answer), answer["problems"][0]["file"]), (["recording_not_loaded"], "res://tests/broken.play.json"))
+
     def test_shot(self) -> None:
         path = self.new("2d")
         answer = run("shot", path, "--at", "0.1,0.5", "--size", "320x180")

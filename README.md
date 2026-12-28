@@ -37,7 +37,7 @@ On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an a
 | Agent | How |
 |---|---|
 | Writes code | `check`, `run` and `test` report errors with file, line and a hint. [AGENTS.md](AGENTS.md) is one page. |
-| Sees and controls a game | `play`: the game stands still until the next step. Input in; state, reward and picture out. [More](docs/playing.md) |
+| Sees and controls a game | `play`: the game stands still until the next step. Input in; state, reward and picture out. A game that went well can be kept as a test. [More](docs/playing.md) |
 | Learns | `Env` with `reset` and `step`, and `train`, which needs no packages. [More](docs/neural-networks.md) |
 | Has a small context window | `docs <words>` returns only the sections that fit the question. |
 | Speaks MCP | `mcp`: the same commands as tools. [More](docs/mcp.md) |
@@ -51,7 +51,7 @@ On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an a
 | `new` | make a project: `2d`, `3d`, or `balance` to learn in |
 | `check` | load every script, scene, shader and resource, and find what Godot leaves out of a scene in silence |
 | `run` | run the game and report every error |
-| `test` | run `test_*` functions |
+| `test` | run `test_*` functions, and games that were kept as a test |
 | `shot` | make pictures |
 | `play` | control the game step by step |
 | `train` | let a small neural network learn to play |
