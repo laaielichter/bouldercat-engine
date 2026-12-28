@@ -184,12 +184,38 @@ them in between. The same `crowd_seed` gives the same walk each time.
 
 - `blocked` is asked for each square of `square` meters in `area`. Make walls about `radius` wider than they are. Outside
   `area` nobody knows of walls. After a change call `find_ways()`, which waits until the ways are found.
+- `dress()` lets them wear a model with a skeleton; see below.
 - `mesh` is your own figure, with its feet in the origin and looking to `-z`. A mesh has no skeleton here, so `crowd.gdshader`
   swings the legs and arms that UV2 names; look at `figure()` for how. Set `uses_limbs` to false for a mesh without that. A shader
   of your own includes `crowd.gdshaderinc`.
 - The figures have no collision. Take the near ones out when they need it.
 - Measured on 4 cores of a 2.1 GHz server processor, all threads together: 1.2 ms for each frame with 1,000 figures, 7.5 ms
   with 5,000 and 17 ms with 10,000. Drawing comes on top, and wasn't measured on a graphics card.
+
+### Figures with a skeleton
+
+```gdscript
+extends Node3D
+
+
+func dressed(person: PackedScene) -> BcCrowd:
+	var people := BcCrowd.new()
+	people.dress(person, {"Idle": 0.0, "Walk": 1.4, "Run": 3.6})
+	people.goals = [Vector3(-40, 0, 0), Vector3(40, 0, 0)]
+	add_child(people)
+	return people
+```
+
+`person` is a scene with a skeleton and an `AnimationPlayer`, such as an imported glTF file. Give one to four clips that loop,
+each with the speed in m/s that fits its feet. In between two speeds the figure mixes both clips. A wrong name gives an error
+that lists the names there are.
+
+- At the start all movements are written into a picture, and all meshes and hats of the model become one mesh. The graphics card
+  does the rest, so the scripts take as long as for figures without a skeleton.
+- Further away than `far_from` meters a figure uses `far_mesh`, with fewer triangles. It is made by itself when that is possible.
+- `colors` tints the whole figure, a little by default.
+- What is lost: transparency, normal maps, shine, blend shapes, and every bone after the fourth that a vertex follows.
+- Figures don't blend from one clip to another over time, only by speed, and all of them have the same clips.
 
 ## Limits
 

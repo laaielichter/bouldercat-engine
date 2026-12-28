@@ -31,6 +31,9 @@ const FRAMES := 6 # Every group decides once in this many physics frames.
 ## The width of a square of the map that the ways around walls are made on.
 @export_range(0.25, 20.0) var square := 1.0
 @export var shadows := true
+## A simpler shape for figures that are further away than far_from. dress() makes one when it can.
+@export var far_mesh: Mesh
+@export var far_from := 30.0
 
 ## Where nobody can walk: func(place: Vector3) -> bool. Asked once for each square of the area. Set it in _ready() of the
 ## scene; after a later change call find_ways().
@@ -44,6 +47,11 @@ var _map := Map.new()
 var _lines := Lines.new()
 var _lines_next := Lines.new()
 var _lines_task := -1
+var _model: PackedScene
+var _clips := {}
+var _forward := Vector3.BACK
+var _body: BcCrowdBody
+var _reach := 0.0 # How far a figure sticks out from its place, at most.
 
 
 ## Figures that decide together, on one thread. Only that thread touches them, until the main thread has waited for it.
@@ -61,11 +69,16 @@ class Group:
 	var tints := PackedColorArray()
 	var random := RandomNumberGenerator.new()
 	var buffer := PackedFloat32Array()
+	var drawn := 0 # How many figures there are in buffer.
+	var far_buffer := PackedFloat32Array()
+	var far_drawn := 0
+	var eye := Vector3.ZERO
 	var box := AABB()
 	var time := 0.0 # What moment the places are of. One frame ahead when a thread has just been waited for.
 	var shown_time := 0.0 # What moment the picture has.
 	var task := -1
 	var node: MultiMeshInstance3D
+	var far_node: MultiMeshInstance3D # Empty without a far_mesh.
 	var look: ShaderMaterial
 	var fear_place := Vector2.ZERO
 	var fear_radius := 0.0
@@ -96,6 +109,16 @@ func _init() -> void:
 func _ready() -> void:
 	_tick = 1.0 / Engine.physics_ticks_per_second
 	_begin.call_deferred() # So that _ready() of the scene can still set blocked.
+
+
+## Lets the figures wear a model with a skeleton. Call it before the crowd is in the game, or in _ready() of the scene.
+## clips: up to four names of clips that loop, with the speed in m/s that fits the feet, such as {"Idle": 0.0, "Walk": 1.4}.
+## forward: where the model looks. All of it becomes one mesh; see docs/open-worlds.md for what is lost.
+func dress(model: PackedScene, clips: Dictionary, forward := Vector3.BACK) -> void:
+	_model = model
+	_clips = clips
+	_forward = forward
+	colors = [Color.WHITE, Color(0.85, 0.85, 0.85), Color(0.7, 0.7, 0.7)]
 
 
 ## How many figures there are now.
@@ -206,8 +229,20 @@ func _now(group: Group, i: int) -> Vector2:
 
 
 func _begin() -> void:
+	if _model:
+		var worn := _model.instantiate() as Node3D
+		add_child(worn)
+		_body = BcCrowdBody.make(worn, _clips, _forward)
+		remove_child(worn)
+		worn.queue_free()
+		if _body:
+			mesh = _body.mesh
+			far_mesh = _body.far_mesh
+			if not material:
+				material = _body.material
 	if not mesh:
 		mesh = figure()
+	_reach = (_body.box if _body else mesh.get_aabb()).size.length()
 	if not material:
 		material = ShaderMaterial.new()
 		material.shader = preload("res://addons/bouldercat/crowd.gdshader")
@@ -238,21 +273,29 @@ func _begin() -> void:
 		group.gone.resize(group.places.size())
 		group.buffer.resize(group.places.size() * 20)
 		group.look = material.duplicate()
-		group.look.set_shader_parameter(&"bc_vertex_margin", mesh.get_aabb().size.length() + speed * 3.0 * _tick * (FRAMES + 1))
-		var many := MultiMesh.new()
-		many.transform_format = MultiMesh.TRANSFORM_3D
-		many.use_colors = true
-		many.use_custom_data = true
-		many.mesh = mesh
-		many.instance_count = group.places.size()
-		group.node = MultiMeshInstance3D.new()
-		group.node.multimesh = many
-		group.node.material_override = group.look
-		group.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(group.node)
+		group.look.set_shader_parameter(&"bc_vertex_margin", _reach + speed * 3.0 * _tick * (FRAMES + 1))
+		group.node = _drawing(group, mesh)
+		if far_mesh:
+			group.far_buffer.resize(group.buffer.size())
+			group.far_node = _drawing(group, far_mesh)
 		_groups.append(group)
 		_write(group)
 		_show(group)
+
+
+func _drawing(group: Group, shape: Mesh) -> MultiMeshInstance3D:
+	var many := MultiMesh.new()
+	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.use_colors = true
+	many.use_custom_data = true
+	many.mesh = shape
+	many.instance_count = group.places.size()
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = many
+	node.material_override = group.look
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	return node
 
 
 func _physics_process(_delta: float) -> void:
@@ -275,7 +318,10 @@ func _physics_process(_delta: float) -> void:
 			_lines_next.places.append_array(group.places)
 			absent.append_array(group.gone)
 		_lines_task = WorkerThreadPool.add_task(_sort.bind(_lines_next, absent), true, "BcCrowd")
+	var camera := get_viewport().get_camera_3d()
 	for i in range(_frame % FRAMES, _groups.size(), FRAMES):
+		if camera:
+			_groups[i].eye = camera.global_position
 		_groups[i].task = WorkerThreadPool.add_task(_decide.bind(_groups[i], _clock + _tick), true, "BcCrowd")
 	_frame += 1
 
@@ -284,12 +330,22 @@ func _process(_delta: float) -> void:
 	var now := _clock + Engine.get_physics_interpolation_fraction() * _tick
 	for group in _groups:
 		group.look.set_shader_parameter(&"bc_age", now - group.shown_time)
+		if _body:
+			group.look.set_shader_parameter(&"stand_phase", fposmod(now / _body.lengths[0], 1.0))
 
 
 func _show(group: Group) -> void:
-	group.node.multimesh.custom_aabb = group.box
-	group.node.multimesh.buffer = group.buffer
+	_give(group.node.multimesh, group.buffer, group.drawn, group.box)
+	if group.far_node:
+		_give(group.far_node.multimesh, group.far_buffer, group.far_drawn, group.box)
 	group.shown_time = group.time
+
+
+func _give(many: MultiMesh, buffer: PackedFloat32Array, drawn: int, box: AABB) -> void:
+	many.visible_instance_count = drawn
+	if drawn > 0:
+		many.custom_aabb = box
+		many.buffer = buffer
 
 
 func _wait(group: Group) -> void:
@@ -484,23 +540,24 @@ func _decide(group: Group, time: float) -> void:
 					going = Vector2.ZERO
 		group.places[i] = place
 		group.looks[i] = wrapf(group.looks[i] + group.turns[i] * past, -PI, PI)
-		group.walks[i] = fposmod(group.walks[i] + group.speeds[i].length() * past / 1.5, 1.0)
+		var went := group.speeds[i].length()
+		group.walks[i] = fposmod(group.walks[i] + went * past / (_body.stride_at(went) if _body else 1.5), 1.0)
 		group.speeds[i] = going
 	group.time = time
 	_write(group)
 
 
-## Writes a group the way the graphics card wants it.
+## Writes a group the way the graphics card wants it: the near figures in one list and the far ones in another.
 func _write(group: Group) -> void:
 	var ahead := FRAMES * _tick
-	var buffer := group.buffer
+	var near_buffer := group.buffer
+	var far_buffer := group.far_buffer
+	var has_far := not far_buffer.is_empty()
+	var near_at := 0
+	var far_at := 0
 	var box := AABB()
-	var first := true
 	for i in group.places.size():
-		var at := i * 20
 		if group.gone[i] != 0:
-			for k in 12: # Without size nothing is drawn.
-				buffer[at + k] = 0.0
 			continue
 		var place := group.places[i]
 		var going := group.speeds[i]
@@ -513,6 +570,15 @@ func _write(group: Group) -> void:
 		if going.length_squared() > 0.04:
 			turn = clampf(angle_difference(group.looks[i], atan2(-going.x, -going.y)) / ahead, -5.0, 5.0)
 		group.turns[i] = turn
+		var here := Vector3(place.x, y, place.y)
+		box = AABB(here, Vector3.ZERO) if near_at + far_at == 0 else box.expand(here)
+		var is_far := has_far and here.distance_squared_to(group.eye) > far_from * far_from
+		var buffer := far_buffer if is_far else near_buffer
+		var at := far_at if is_far else near_at
+		if is_far:
+			far_at += 20
+		else:
+			near_at += 20
 		var c := cos(group.looks[i])
 		var s := sin(group.looks[i])
 		buffer[at] = c
@@ -536,8 +602,10 @@ func _write(group: Group) -> void:
 		buffer[at + 17] = climb
 		buffer[at + 18] = going.y
 		buffer[at + 19] = turn
-		var here := Vector3(place.x, y, place.y)
-		box = AABB(here, Vector3.ZERO) if first else box.expand(here)
-		first = false
-	group.buffer = buffer
-	group.box = box.grow(mesh.get_aabb().size.length() + speed)
+	group.buffer = near_buffer
+	group.far_buffer = far_buffer
+	@warning_ignore("integer_division")
+	group.drawn = near_at / 20
+	@warning_ignore("integer_division")
+	group.far_drawn = far_at / 20
+	group.box = box.grow(_reach + speed)

@@ -15,6 +15,11 @@ void bc_crowd(inout vec3 mesh_vertex, inout vec3 mesh_normal, vec4 custom, mat4 
 	mesh_normal = turned * mesh_normal;
 }
 
+// The color of a figure, from COLOR.rgb. The Compatibility renderer works with colors as they are on the screen.
+vec3 bc_crowd_color(vec3 color, bool output_is_srgb) {
+	return output_is_srgb ? mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color)) : color;
+}
+
 // How far a figure is in its walk, from 0 to 1 for two steps. color_a is COLOR.a, stride the length of two steps in meters.
 float bc_crowd_walk(float color_a, vec4 custom, float stride) {
 	return fract(color_a + length(custom.xz) * bc_age / stride);

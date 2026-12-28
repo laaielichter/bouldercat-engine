@@ -25,7 +25,7 @@ void vertex() {
 		VERTEX = vec3(VERTEX.x, pivot + arm.y * cos(angle) - arm.z * sin(angle), arm.y * sin(angle) + arm.z * cos(angle));
 	}
 	VERTEX.y += abs(walk) * 0.03;
-	tint = uses_limbs && abs(UV2.y - 0.5) < 0.1 ? skin : COLOR.rgb;
+	tint = uses_limbs && abs(UV2.y - 0.5) < 0.1 ? skin : bc_crowd_color(COLOR.rgb, OUTPUT_IS_SRGB);
 	bc_crowd(VERTEX, NORMAL, INSTANCE_CUSTOM, MODEL_MATRIX);
 }
 
