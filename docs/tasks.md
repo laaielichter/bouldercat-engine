@@ -34,6 +34,9 @@ Each task gets a new folder and at most `--limit` seconds. The projects, the out
 
 ## Comparing honestly
 
+- Choose an `--output` outside this repository. The agent gets its own copy of the engine and the tools, but can see where
+  it works.
+- Your own settings of an agent, such as a general `AGENTS.md`, count too. Switch them off if you can, and say so if not.
 - The agent runs with your rights, not in a sandbox. Use a container for one you don't trust.
 - It gets a copy of the tools without the tests and solutions. But they are public in this repository, so an agent that goes
   looking can find them, and a later model may have learned from them. Read the logs before you publish a score.

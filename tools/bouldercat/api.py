@@ -13,13 +13,12 @@ import json
 import os
 import re
 import subprocess
-import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
 from .engine import STATE
-from .result import Result, Stop
+from .result import Result, Stop, TemporaryFolder
 
 FORMAT = 2  # Higher when what is kept changes.
 LISTS = {"constructors": "constructor", "properties": "member", "methods": "method", "signals": "signal", "constants": "constant", "annotations": "annotation", "theme_items": "theme_item"}
@@ -89,7 +88,7 @@ def _explanations(described: dict[str, Any]) -> dict[tuple[str, str, str], str]:
 
 
 def _make(engine: str) -> dict[str, Any]:
-    with tempfile.TemporaryDirectory(prefix="bouldercat_", ignore_cleanup_errors=True) as folder:
+    with TemporaryFolder() as folder:
         for option in (["--doctool", folder], ["--dump-extension-api-with-docs"]):
             try:
                 subprocess.run([engine, "--headless", *option], cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
@@ -114,19 +113,27 @@ def _make(engine: str) -> dict[str, Any]:
         return classes
 
 
-def load(engine: str) -> dict[str, Any]:
+def place(engine: str) -> Path:
+    """Where the classes of this engine are kept."""
     about = Path(engine).stat()
     mark = hashlib.sha256(f"{FORMAT} {engine} {about.st_size} {about.st_mtime_ns}".encode()).hexdigest()[:12]
-    kept = STATE / f"api-{mark}.json"
+    return STATE / f"api-{mark}.json"
+
+
+def load(engine: str) -> dict[str, Any]:
+    kept = place(engine)
     try:
         return json.loads(kept.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
     classes = _make(engine)
-    STATE.mkdir(exist_ok=True)
     half = kept.with_name(f"{kept.name}.{os.getpid()}")  # In two steps: another command may be reading.
-    half.write_text(json.dumps(classes, ensure_ascii=False), encoding="utf-8")
-    os.replace(half, kept)
+    try:
+        STATE.mkdir(exist_ok=True)
+        half.write_text(json.dumps(classes, ensure_ascii=False), encoding="utf-8")
+        os.replace(half, kept)
+    except OSError:
+        pass  # In a sandbox this folder may be closed. The next time then takes as long as this one.
     return classes
 
 

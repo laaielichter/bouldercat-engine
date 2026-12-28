@@ -9,13 +9,12 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
 
 from . import engine, project
-from .result import Result, Stop
+from .result import Result, Stop, TemporaryFolder
 
 PIN = json.loads((engine.ENGINE / "templates.json").read_text(encoding="utf-8"))
 PLATFORMS = {"windows": ("Windows Desktop", ".exe"), "linux": ("Linux", ".x86_64"), "web": ("Web", ".html")}
@@ -107,7 +106,7 @@ def export(result: Result, path: str, folder: Path, *, platform: str, output: st
         return
     custom = template(platform)
     file = target / ("index.html" if platform == "web" else title + PLATFORMS[platform][1])
-    with tempfile.TemporaryDirectory(prefix="bouldercat_", ignore_cleanup_errors=True) as place:
+    with TemporaryFolder() as place:
         # In a copy, so that nothing in the project changes, such as an export_presets.cfg of its own.
         copy, made = Path(place) / "project", Path(place) / "made"
         shutil.copytree(folder, copy, ignore=LEAVE)

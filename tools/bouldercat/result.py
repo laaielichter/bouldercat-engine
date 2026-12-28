@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
+import shutil
+import tempfile
+import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,6 +29,26 @@ def usable_cores() -> int:
     except (OSError, ValueError):
         pass  # Not Linux, or no limit ("max").
     return max(1, count)
+
+
+class TemporaryFolder:
+    """Like tempfile.TemporaryDirectory, but also usable in the sandbox of an agent on Windows. Since Python 3.12.4 the folders
+    of tempfile are closed there to everyone but the user, and such a sandbox counts as someone else. The folder of the user
+    that holds them is closed to others already."""
+
+    def __init__(self) -> None:
+        if os.name == "nt":
+            self.name = os.path.join(tempfile.gettempdir(), f"bouldercat_{secrets.token_hex(8)}")
+            os.mkdir(self.name)
+        else:
+            self.name = tempfile.mkdtemp(prefix="bouldercat_")
+        self.cleanup = weakref.finalize(self, shutil.rmtree, self.name, ignore_errors=True)
+
+    def __enter__(self) -> str:
+        return self.name
+
+    def __exit__(self, *_: object) -> None:
+        self.cleanup()
 
 
 class Stop(Exception):

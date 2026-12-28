@@ -337,9 +337,9 @@ class Tester:
 			_press(action, true)
 		for i in count:
 			await tree.physics_frame
+		await tree.process_frame # The signal comes before the last frame, and that has to see the actions too.
 		for action: String in actions:
 			_press(action, false)
-		await tree.process_frame
 
 	# As an event, so that _input() and _unhandled_input() of the game get it too.
 	func _press(action: String, pressed: bool) -> void:

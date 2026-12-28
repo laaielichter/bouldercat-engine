@@ -28,7 +28,7 @@ func test_scene_opens(t) -> void:
 | `t.near(actual, expected, margin, message)` | is about equal; for numbers with decimals |
 | `t.fail(message)` | always wrong |
 | `await t.scene(path)` | opens a scene, removed again after the test |
-| `await t.frames(count, actions)` | lets the game run for that many frames of 1/60 s while these input actions are held |
+| `await t.frames(count, actions)` | lets the game run for that many frames of 1/60 s; these input actions are held in all of them |
 | `await t.layout()` | every text and button on the screen can be read and clicked, see `docs/playing.md` |
 
 A test with a script error has failed, even if all its checks pass, because the rest of it was skipped. A test without checks

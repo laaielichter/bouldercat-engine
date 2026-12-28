@@ -12,14 +12,13 @@ import platform
 import shlex
 import shutil
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
-from . import __version__, project
+from . import __version__, api, project
 from .engine import version
-from .result import REPO, Result, Stop
+from .result import REPO, Result, Stop, TemporaryFolder
 
 TASKS = REPO / "tasks"
 HIDDEN = "bouldercat_score"  # The folder of the tests in the copy that is scored.
@@ -57,7 +56,7 @@ def start(result: Result, name: str, folder: str) -> Path:
 def score(engine: str, name: str, folder: str | Path, timeout: float) -> dict[str, Any]:
     """Runs the tests of the task on a copy, so that nothing of them stays behind in the project."""
     source, given = _task(name), project.locate(folder)
-    with tempfile.TemporaryDirectory(prefix="bouldercat_", ignore_cleanup_errors=True) as place:
+    with TemporaryFolder() as place:
         copy = Path(place) / "project"
         shutil.copytree(given, copy, ignore=LEAVE)
         checked, tested = Result("check"), Result("test")
@@ -77,6 +76,22 @@ def score_one(result: Result, engine: str, name: str, folder: str, timeout: floa
     result.data.update(found)
 
 
+def _own_engine(engine: str, tools: Path) -> str:
+    """A copy of an engine from this repository, because its path would show the agent where the tests are."""
+    state = tools / ".bouldercat"
+    state.mkdir()
+    path = Path(engine)
+    if not path.is_relative_to(REPO):
+        return engine
+    folder = state / "godot"
+    folder.mkdir()
+    name = path.name.replace(".console", "").replace("_console", "").removesuffix(".exe")
+    for file in path.parent.iterdir():  # On Windows an engine can have libraries, and a second program for the console.
+        if file.is_file() and (file.name.startswith(name) or file.suffix == ".dll"):
+            shutil.copy2(file, folder)
+    return str(folder / path.name)
+
+
 def run(result: Result, engine: str, *, agent: str, model: str, chosen: list[str], output: str, limit: float, timeout: float) -> None:
     """Lets an agent do the tasks, each in a folder of its own, and scores them. The agent is any command that takes the
     assignment as its last argument. It is not started through a shell."""
@@ -84,7 +99,9 @@ def run(result: Result, engine: str, *, agent: str, model: str, chosen: list[str
         command = shlex.split(agent)
     except ValueError as e:
         raise Stop("usage", f"--agent can't be read: {e}", exit_code=2) from None
-    if not command or not shutil.which(command[0]):
+    # The whole path, because Windows finds codex.cmd for 'codex' only this way, and the agent starts in another folder.
+    program = shutil.which(command[0]) if command else None
+    if not program:
         raise Stop("agent_not_found", f"There is no program '{command[0] if command else ''}'.", "Pass the command of an agent that takes the assignment as its last argument, for example --agent 'claude -p'.", 2)
     for name in chosen:
         _task(name)
@@ -94,14 +111,23 @@ def run(result: Result, engine: str, *, agent: str, model: str, chosen: list[str
     # The agent gets the tools without tasks/, because the tests and solutions are in there.
     tools = top / "tools"
     shutil.copytree(REPO, tools, ignore=lambda folder, inside: {".git", ".bouldercat", "tasks", "tests", "site"} & set(inside) if Path(folder) == REPO else {"src", "upstream.patch", "__pycache__"} & set(inside))
+    engine = _own_engine(engine, tools)
     environment = {**os.environ, "BOULDERCAT_ENGINE": engine}
+    # The sandbox of an agent may not let it write outside its project, so what 'api' keeps is made here.
+    try:
+        api.load(engine)
+        shutil.copy2(api.place(engine), tools / ".bouldercat")
+        if Path(engine).is_relative_to(tools):
+            api.place(engine).unlink()
+    except (OSError, Stop):
+        pass  # Then the agent has to do without 'api', as with an engine that isn't an editor.
     done = []
     for name in chosen or names():
         folder = start(Result("task"), name, str(top / name))
         began, ended = time.monotonic(), "by itself"
         with (top / f"{name}.log").open("wb") as log:
             try:
-                code = subprocess.run([*command, PROMPT.format(repo=tools)], cwd=folder, env=environment, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=limit).returncode
+                code = subprocess.run([os.path.abspath(program), *command[1:], PROMPT.format(repo=tools)], cwd=folder, env=environment, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=limit).returncode
                 ended = "by itself" if code == 0 else f"with exit code {code}"
             except subprocess.TimeoutExpired:
                 ended = "out of time"

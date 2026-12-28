@@ -11,13 +11,12 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
 from typing import Any, Iterator
 
-from .result import REPO, Result, Stop
+from .result import REPO, Result, Stop, TemporaryFolder
 from .scenes import Scenes
 
 HARNESS = REPO / "runtime" / "harness.gd"
@@ -65,7 +64,7 @@ _HINTS = [
     ("Could not find type", "Is class_name set in that script? Run check again after adding it: the class list is made during the import."),
 ]
 # Remarks of the engine that say nothing about the project.
-_IGNORE = ("ObjectDB instances leaked at exit", "resources still in use at exit", "RID allocations of type", "Pages in use exist at exit", "were leaked at exit", "changing V-Sync mode is not supported", "Plugin is not attached to debugger")
+_IGNORE = ("ObjectDB instances leaked at exit", "resources still in use at exit", "RID allocations of type", "Pages in use exist at exit", "were leaked at exit", "changing V-Sync mode is not supported", "Failed to read the root certificate store", "Plugin is not attached to debugger")
 
 # Godot 4.8 sometimes crashes while quitting after an import, when all work is done: the thread that reads the class
 # reference still asks for the editor.
@@ -172,7 +171,7 @@ class Saves:
     VARIABLE = {"win32": "APPDATA", "darwin": "HOME"}.get(sys.platform, "XDG_DATA_HOME")
 
     def __init__(self, project: Path, drawing: bool):
-        self.folder = tempfile.TemporaryDirectory(prefix="bouldercat_", ignore_cleanup_errors=True)
+        self.folder = TemporaryFolder()
         self.shaders = output_folder(project) / "shaders" if drawing else None
         if self.shaders and self.shaders.is_dir():
             shutil.copytree(self.shaders, self.folder.name, dirs_exist_ok=True)
@@ -420,7 +419,7 @@ def check(result: Result, engine: str, project: Path, timeout: float) -> None:
     before = {(p["code"], p["message"], p.get("file"), p.get("line")) for p in result.problems}
     second = Result("check")
     scenes = Scenes(project)
-    with tempfile.TemporaryDirectory(prefix="bouldercat_") as folder:  # Too long for a variable in the environment.
+    with TemporaryFolder() as folder:  # Too long for a variable in the environment.
         types = Path(folder) / "types.json"
         types.write_text(json.dumps(scenes.types()), encoding="utf-8")
         answer = Game(engine, project, {"mode": "check", "types": str(types)}, second).finish(timeout)

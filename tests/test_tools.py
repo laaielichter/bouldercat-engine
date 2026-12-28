@@ -264,6 +264,32 @@ func _ready() -> void:
         data = run("test", path)["data"]
         self.assertEqual(([t["ok"] for t in data["tests"]], data["passed"], data["failed"]), ([True, False], 1, 1))
 
+    def test_actions_are_held_for_all_frames(self) -> None:
+        path = self.write({"main.gd": """extends Node2D
+var held := 0
+var frames := 0
+var first := 0
+
+
+func _physics_process(_delta: float) -> void:
+	frames += 1
+	held += int(Input.is_action_pressed("ui_right"))
+	first += int(Input.is_action_just_pressed("ui_right"))
+""", "test_a.gd": """extends RefCounted
+
+
+func test_held(t) -> void:
+	var main = await t.scene("res://main.tscn")
+	var before: int = main.frames
+	await t.frames(5, ["ui_right"])
+	t.eq([main.held, main.first, main.frames - before], [5, 1, 5])
+	await t.frames(3)
+	await t.frames(1, ["ui_right"])
+	t.eq([main.held, main.first, main.frames - before], [6, 2, 9])
+"""})
+        answer = run("test", path)
+        self.assertTrue(answer["ok"], answer)
+
     def test_tasks_can_be_done_and_not_by_doing_nothing(self) -> None:
         def both(name: str) -> tuple[dict, dict]:
             path = self.folder / name
@@ -280,10 +306,18 @@ func _ready() -> void:
 
     def test_an_agent_does_a_task(self) -> None:
         agent = self.folder / "agent.py"
-        agent.write_text("import pathlib, sys\nassert 'TASK.md' in sys.argv[-1] and pathlib.Path('TASK.md').is_file()\n"
+        agent.write_text("import os, pathlib, sys\nassert 'TASK.md' in sys.argv[-1] and pathlib.Path('TASK.md').is_file()\n"
+                         f"assert not os.environ['BOULDERCAT_ENGINE'].startswith({str(REPO)!r}), 'the way to the tests'\n"
+                         "assert list(pathlib.Path(os.environ['BOULDERCAT_ENGINE']).parents[1].glob('api-*.json'))\n"
                          f"pathlib.Path('inventory.gd').write_text(pathlib.Path({str(REPO / 'tasks/inventory/solution/inventory.gd')!r}).read_text())\n", encoding="utf-8")
+        # On Windows most agents are a .cmd, that is called without saying so.
+        name = self.folder / "bin" / ("my_agent.cmd" if os.name == "nt" else "my_agent")
+        name.parent.mkdir()
+        name.write_text(f'@"{sys.executable}" "{agent}" %*\n' if os.name == "nt" else f'#!/bin/sh\nexec "{sys.executable}" "{agent}" "$@"\n', encoding="utf-8")
+        name.chmod(0o755)
         output = self.folder / "out"
-        answer = run("task", "run", "inventory", "--agent", shlex.join([sys.executable, str(agent)]), "--model", "none", "--output", str(output))
+        with unittest.mock.patch.dict(os.environ, {"PATH": str(name.parent) + os.pathsep + os.environ["PATH"]}):
+            answer = run("task", "run", "inventory", "--agent", "my_agent", "--model", "none", "--output", str(output))
         self.assertEqual((answer["data"]["solved"], answer["data"]["of"]), (1, 1), answer)
         self.assertEqual(answer["data"]["results"][0]["ended"], "by itself")
         self.assertNotIn(str(self.folder), (output / "result.json").read_text(encoding="utf-8"))
