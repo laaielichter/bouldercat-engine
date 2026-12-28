@@ -1,0 +1,25 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="main.gd" id="1"]
+[ext_resource type="Script" path="player.gd" id="2"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Player" type="Node2D" parent="."]
+position = Vector2(320, 330)
+script = ExtResource("2")
+
+[node name="Enemies" type="Node2D" parent="."]
+
+[node name="Bullets" type="Node2D" parent="."]
+
+[node name="Spawn" type="Timer" parent="."]
+process_callback = 0
+wait_time = 1.1
+autostart = true
+
+[node name="Combo" type="Timer" parent="."]
+process_callback = 0
+wait_time = 1.5
+one_shot = true

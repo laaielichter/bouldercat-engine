@@ -1,6 +1,6 @@
 # Tasks with a score
 
-Six small jobs of making a game, to compare agents, models and people on the same work. The tests that give the score play the
+Eight jobs of making a game, to compare agents, models and people on the same work. The tests that give the score play the
 game: they press the input actions and look at what happens. How the code looks doesn't count.
 
 ```sh
@@ -19,6 +19,11 @@ A task is `solved` when every test passes and `check` finds no errors. `passed` 
 | `best_score` | saving, and surviving a broken file |
 | `guard_3d` | a guard in 3D that walks a round, chases and gives up |
 | `inventory` | rules without a picture: stacks, slots and a signal |
+| `conveyor_belts` | belts, splitters and loops that all move at once, whatever the order in which they were placed |
+| `save_anywhere` | saving a running game at any moment, and going on exactly the same |
+
+The last two came later and are meant to be harder. Whether they are for your model, nobody has measured yet. A result names its
+tasks, so compare only the same ones.
 
 ## Letting an agent do them
 
@@ -42,7 +47,7 @@ Each task gets a new folder and at most `--limit` seconds. The projects, the out
   looking can find them, and a later model may have learned from them. Read the logs before you publish a score.
 - One try says little. Do several, and give the model, its version, the date and the limit with the result.
 - A claim about people needs people who did the same tasks, with the same time.
-- Six small tasks say something about these tasks, not about making games as a whole.
+- Eight tasks say something about these tasks, not about making games as a whole.
 
 ## Sharing a result
 
