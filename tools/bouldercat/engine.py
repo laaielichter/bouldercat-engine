@@ -16,7 +16,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from .result import REPO, Result, Stop
+from .result import REPO, Result, Stop, TemporaryFolder
 
 STATE = REPO / ".bouldercat"  # Everything that is downloaded or built. Not in git.
 SOURCE = STATE / "source"
@@ -34,6 +34,16 @@ def host() -> str:
 
 def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, text=True, encoding="utf-8", errors="replace", **options)
+
+
+USER_FOLDER = {"win32": "APPDATA", "darwin": "HOME"}.get(sys.platform, "XDG_DATA_HOME")
+
+
+def work(command: list[str], timeout: float, cwd: str | Path | None = None) -> subprocess.CompletedProcess[bytes]:
+    """Runs the editor for a job without a game, such as an import. With a user folder of its own, because the sandbox of an
+    agent can close the real one."""
+    with TemporaryFolder() as own:
+        return subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, env={**os.environ, USER_FOLDER: own})
 
 
 def git(*arguments: str, cwd: Path = SOURCE) -> str:

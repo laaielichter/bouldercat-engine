@@ -10,12 +10,12 @@ import queue
 import re
 import shutil
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any, Iterator
 
+from .engine import USER_FOLDER, work
 from .result import REPO, Result, Stop, TemporaryFolder
 from .scenes import Scenes
 
@@ -168,7 +168,7 @@ class Saves:
     """A user:// folder for one run, so that tests and training never touch the saved games of the player, and every run
     begins the same. Only the shaders the engine has built are kept, in .bouldercat/shaders."""
 
-    VARIABLE = {"win32": "APPDATA", "darwin": "HOME"}.get(sys.platform, "XDG_DATA_HOME")
+    VARIABLE = USER_FOLDER
 
     def __init__(self, project: Path, drawing: bool):
         self.folder = TemporaryFolder()
@@ -344,9 +344,9 @@ def import_project(engine: str, project: Path, result: Result, timeout: float) -
     log = Log(result, project)
     command = [engine, "--headless", "--path", str(project), "--import"]
     try:
-        done = subprocess.run(command, capture_output=True, timeout=timeout)
+        done = work(command, timeout)
         if done.returncode != 0:  # See _IGNORE_FROM. The second time only does what wasn't finished.
-            done = subprocess.run(command, capture_output=True, timeout=timeout)
+            done = work(command, timeout)
     except subprocess.TimeoutExpired:
         raise Stop("timeout", f"The import took longer than {timeout:.0f} seconds.", "Pass --timeout.", 1) from None
     for line in (done.stdout + done.stderr).decode("utf-8", "replace").splitlines():

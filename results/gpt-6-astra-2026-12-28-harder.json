@@ -1,0 +1,31 @@
+{
+ "model": "gpt-6-astra",
+ "agent": "codex",
+ "date": "2026-12-28",
+ "bouldercat": "0.1.0",
+ "engine": "4.8.stable.official.6b1d9928d",
+ "system": "Windows",
+ "limit": 1800.0,
+ "solved": 2,
+ "of": 2,
+ "results": [
+  {
+   "task": "conveyor_belts",
+   "solved": true,
+   "passed": 7,
+   "tests": 7,
+   "problems": [],
+   "seconds": 232.3,
+   "ended": "by itself"
+  },
+  {
+   "task": "save_anywhere",
+   "solved": true,
+   "passed": 6,
+   "tests": 6,
+   "problems": [],
+   "seconds": 266.8,
+   "ended": "by itself"
+  }
+ ]
+}

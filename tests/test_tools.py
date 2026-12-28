@@ -24,7 +24,7 @@ from bouldercat import api, engine, tasks  # noqa: E402
 from bouldercat.cli import call, parser  # noqa: E402
 from bouldercat.env import Env  # noqa: E402
 from bouldercat.mcp import Server  # noqa: E402
-from bouldercat.project import has_screen, wrong_step  # noqa: E402
+from bouldercat.project import Saves, has_screen, wrong_step  # noqa: E402
 from bouldercat.result import Stop  # noqa: E402
 from bouldercat.train import compute  # noqa: E402
 
@@ -46,7 +46,7 @@ def codes(answer: dict) -> list[str]:
 class WithoutEngine(unittest.TestCase):
     def test_new_games_start_with_our_logo(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            for template in ("2d", "3d", "balance"):
+            for template in ("2d", "3d", "world", "balance"):
                 game = Path(folder) / template
                 self.assertTrue(run("new", str(game), "--template", template)["ok"])
                 picture = re.search(r'^boot_splash/image="res://(.+)"$', (game / "project.godot").read_text(encoding="utf-8"), re.M)
@@ -135,7 +135,7 @@ class WithEngine(unittest.TestCase):
         return path
 
     def test_templates(self) -> None:
-        for template in ("2d", "3d", "balance"):
+        for template in ("2d", "3d", "world", "balance"):
             path = self.new(template)
             for command in ("check", "run", "test"):
                 answer = run(command, path)
@@ -263,6 +263,14 @@ func _ready() -> void:
         path = self.write({"main.gd": "extends Node2D\n", "test_a.gd": "extends RefCounted\n\n\nfunc test_good(t) -> void:\n\tt.ok(true)\n\n\nfunc test_ends(t) -> void:\n\tt.ok(true)\n\tvar nothing: Variant = null\n\tnothing.call_it()\n\tt.ok(false)\n"})
         data = run("test", path)["data"]
         self.assertEqual(([t["ok"] for t in data["tests"]], data["passed"], data["failed"]), ([True, False], 1, 1))
+
+    def test_check_without_the_folder_of_the_user(self) -> None:
+        """The sandbox of an agent on Windows closes it."""
+        path = self.new("2d")
+        (self.folder / "closed").write_text("", encoding="utf-8")
+        with unittest.mock.patch.dict(os.environ, {Saves.VARIABLE: str(self.folder / "closed" / "inside")}):
+            answer = run("check", path)
+        self.assertEqual(answer["problems"], [])
 
     def test_actions_are_held_for_all_frames(self) -> None:
         path = self.write({"main.gd": """extends Node2D
@@ -771,6 +779,16 @@ func test_a_level_that_was_too_heavy_waits(t) -> void:
         self.assertIn("cpu_ms_median", answer["data"]["measured"])
         self.assertIn("no_adapt", codes(run("bench", self.new("2d"), *options, "--adapt")))
 
+    def test_building_blocks_of_the_add_on(self) -> None:
+        for name, count in (("open_world", 11), ("gameplay", 12)):
+            path = self.folder / name
+            shutil.copytree(REPO / "tests" / "projects" / name, path)
+            shutil.copytree(REPO / "addons", path / "addons")
+            for command in ("check", "test"):
+                answer = run(command, str(path))
+                self.assertEqual(answer["problems"], [], (name, command))
+            self.assertEqual(answer["data"]["passed"], count)
+
     def test_scripts_do_what_they_do_in_godot(self) -> None:
         path = self.folder / "scripts"
         shutil.copytree(REPO / "tests" / "projects" / "scripts", path)
@@ -848,6 +866,24 @@ func _ready() -> void:
             self.assertEqual(answer["problems"], [])
             pictures.append(Path(answer["data"]["pictures"][0]["path"]).read_bytes())
         self.assertEqual(*pictures)
+
+    @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
+    def test_particles_follow_a_camera_that_is_far_away(self) -> None:
+        path = self.write({"main.gd": "extends Node2D\n", "test_far.gd": """extends RefCounted
+
+
+func test_far(t) -> void:
+	var camera := Camera3D.new()
+	t.tree.root.add_child(camera)
+	var ground := GPUParticlesCollisionHeightField3D.new()
+	ground.follow_camera_enabled = true
+	t.tree.root.add_child(ground)
+	for place: Array in [[0.5, 0.0], [1.5, 1.0], [-7.25, -7.0], [3.0e7, 3.0e7], [-5.0e9, -5.0e9], [0.0, 0.0]]:
+		camera.position = Vector3(place[0], 5.0, -place[0])
+		await t.frames(2)
+		t.eq(ground.position, Vector3(place[1], 0.0, -place[1]))
+"""})
+        self.assertEqual(run("test", path, "--timeout", "30")["problems"], [])
 
     @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
     def test_quitting_while_scripts_run_on_other_threads(self) -> None:

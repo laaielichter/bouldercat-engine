@@ -31,10 +31,24 @@ What works is in `README.md`. This is what comes next, in this order. Nothing he
 - [ ] ONNX files in the game without .NET, first on the processor, then on the graphics card
 - [ ] Trying Godot RL Agents and Godot Native RL with this engine before writing anything of our own
 
-## 4. The engine
+## 4. Large games
+
+What Unreal Engine 5 has and Godot hasn't. The whole list is in `docs/unreal.md`.
+
+- [x] Endless ground, forests by rules, a world that is loaded in cells: `docs/open-worlds.md`
+- [x] Things that break, abilities and effects, behavior: `docs/gameplay.md`
+- [x] Thousands of characters at once: `docs/open-worlds.md`
+- [x] Water, with floating: `docs/open-worlds.md`
+- [x] Motion matching: `docs/gameplay.md`
+- [ ] Trying it with recorded movements
+- [ ] Caves and overhangs
+
+## 5. The engine
 
 - [ ] Measurements on ordinary computers, not only on the fastest
 - [ ] Ready-made downloads for Windows and Linux
 - [x] Skipping what is hidden behind something else, on the graphics card
 - [ ] The same for the shadow maps, and for parts of one heavy mesh
+- [ ] Triangles in clusters, as Nanite has them, after the measurements above
+- [ ] Better indirect light than SDFGI
 - [ ] Automatic guarding of speed with `bench --baseline`

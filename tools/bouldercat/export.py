@@ -114,7 +114,7 @@ def export(result: Result, path: str, folder: Path, *, platform: str, output: st
         (copy / "export_presets.cfg").write_text(_preset(platform, custom, ",".join(x for x in (DATA, include) if x)), encoding="utf-8")
         log = project.Log(result, copy)
         try:
-            done = subprocess.run([path, "--headless", "--path", str(copy), "--export-release", "bouldercat", str(made / file.name)], stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+            done = engine.work([path, "--headless", "--path", str(copy), "--export-release", "bouldercat", str(made / file.name)], timeout)
         except subprocess.TimeoutExpired:
             raise Stop("timeout", f"The export took longer than {timeout:.0f} seconds.", "Pass --timeout.", 1) from None
         for line in (done.stdout + done.stderr).decode("utf-8", "replace").splitlines():

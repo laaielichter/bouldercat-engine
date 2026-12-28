@@ -1,0 +1,87 @@
+# Coming from Unreal Engine 5
+
+You know what it is called in Unreal; this is what to use here. Everything works in the official Godot too, unless it says
+Bouldercat Engine. Look up a class with `./bouldercat api <name>`.
+
+**There**: does the same job. **Partly**: does it less well, or a part of it. **Missing**: not here. The judgement comes from
+documentation and our own tests, not from a side by side comparison of pictures or speed. Unreal Engine is a trademark of Epic
+Games. Nothing of theirs is in this repository; what is alike was written from what is publicly known about the techniques.
+
+## Drawing
+
+| Unreal | Here | State |
+|---|---|---|
+| Nanite | meshes get coarser with distance by themselves on import; Bouldercat Engine skips hidden objects and instances. No streaming of triangles in clusters | Partly |
+| Lumen | `Environment.sdfgi_enabled` for large worlds, `VoxelGI` for rooms, `LightmapGI` baked; `ssr_enabled`, `ssil_enabled`. Coarser, and slower to follow changes | Partly |
+| MegaLights | clustered lights in Forward+: many lamps, but few with shadows | Partly |
+| Virtual Shadow Maps | cascades; Bouldercat Engine leaves out what casts no visible shadow | Partly |
+| Hardware ray tracing | only by hand through `RenderingDevice` | Missing |
+| TSR | FSR 2 and TAA; DLSS, FSR 4.1 and XeSS 3 in Bouldercat Engine on Windows | There |
+| Virtual textures | `TextureStreaming` loads less of a texture that is far away. No runtime virtual textures | Partly |
+| Material Editor | shaders as text, or `VisualShader` | There |
+| Substrate | one layer of `StandardMaterial3D` with clearcoat and subsurface scattering | Partly |
+| Volumetric fog, decals, post process | `Environment`, `FogVolume`, `Decal`, `CompositorEffect` | There |
+| Niagara | `GPUParticles3D` with process shaders, `Trail3D` | Partly |
+| Movie Render Graph | `--write-movie`, frame by frame. No layers | Partly |
+
+## Worlds
+
+| Unreal | Here | State |
+|---|---|---|
+| World Partition, Level Streaming | `BcWorld`: `docs/open-worlds.md` | There |
+| HLOD | `far_distance` of `BcWorld`, with scenes you make yourself | Partly |
+| Landscape | `BcTerrain`. No painting by hand, no holes | Partly |
+| Mesh Terrain | nothing for caves and overhangs, other than meshes | Missing |
+| PCG, Foliage | `BcScatter`: rules in a script instead of a graph | Partly |
+| Large World Coordinates | only when Godot is built with `precision=double` | Partly |
+| Water | `BcWater` and `BcFloater`: `docs/open-worlds.md`. No rivers with a current, no view from below | Partly |
+| Sky Atmosphere, volumetric clouds | `PhysicalSkyMaterial`; clouds with a sky shader of your own | Partly |
+| Modeling tools | `CSGShape3D`, `GridMap`, `SurfaceTool`; models from Blender through glTF | Partly |
+
+## Physics
+
+| Unreal | Here | State |
+|---|---|---|
+| Chaos rigid bodies, joints, ragdoll | `RigidBody3D`, `Joint3D`, `PhysicalBoneSimulator3D`. For many bodies set `3d/physics_engine="Jolt Physics"` under `[physics]` | There |
+| Chaos Destruction | `BcBreakable`: `docs/gameplay.md`. Convex shapes, one level of pieces | Partly |
+| Chaos Cloth | `SoftBody3D`, `SpringBoneSimulator3D` for hair and capes | Partly |
+| Chaos Vehicles | `VehicleBody3D`, simple | Partly |
+| Fluids | no | Missing |
+
+## Characters
+
+| Unreal | Here | State |
+|---|---|---|
+| Animation Blueprint, blend spaces, montages | `AnimationTree` with state machines, `AnimationNodeBlendSpace2D`, one shots | There |
+| Control Rig, IK | `TwoBoneIK3D`, `FABRIK3D`, `LookAtModifier3D`, in a game; no rig editor | Partly |
+| IK Retargeter | retargeting on import, `RetargetModifier3D` | There |
+| Motion Matching | `BcMotion`: `docs/gameplay.md`. Tested with made up clips only | Partly |
+| MetaHuman | no; bring a character as glTF | Missing |
+| Sequencer | `AnimationPlayer` can move anything and call functions | Partly |
+
+## Games
+
+| Unreal | Here | State |
+|---|---|---|
+| Blueprints | GDScript, plain text; for an agent that is easier than a graph | There |
+| Gameplay Ability System | `BcAbilities`: `docs/gameplay.md`. No prediction over a network | Partly |
+| StateTree, Behavior Tree | `BcStateTree`: `docs/gameplay.md` | There |
+| Navigation, crowd avoidance | `NavigationRegion3D`, `NavigationAgent3D` | There |
+| EQS, Smart Objects | write it in a script | Missing |
+| Mass, for tens of thousands of characters | `BcCrowd`: `docs/open-worlds.md`. Thousands, not tens of thousands, and no skeletons | Partly |
+| Learning Agents | `train` and `Env`: `docs/neural-networks.md` | There |
+| Enhanced Input | input actions in `project.godot`. No chords or combos | Partly |
+| Replication | `MultiplayerSpawner`, `MultiplayerSynchronizer`, RPC. No prediction, no Iris | Partly |
+| MetaSounds, Quartz | `AudioStreamInteractive`, `AudioStreamSynchronized`, `AudioStreamGenerator`; no graph | Partly |
+| UMG, Slate | `Control` nodes and themes | There |
+| Scalability, Dynamic Resolution | `docs/every-computer.md` | There |
+| Automation tests, Gauntlet | `test`, `play` and tasks: `docs/testing.md` | There |
+| Unreal Insights | `bench`: `docs/measuring.md`, and the profiler in the editor | Partly |
+| MCP plugin | `docs/mcp.md`. No editor has to be open | There |
+| Consoles | through companies that port Godot games | Missing |
+
+## What comes next
+
+In this order: caves, skeletons in crowds, places that characters can use (Smart Objects). Triangle clusters as in Nanite, and
+better light as in Lumen, are changes to the engine itself that take far more work and need measurements on real graphics
+cards first. See `docs/ROADMAP.md`.

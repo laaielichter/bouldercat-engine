@@ -7,7 +7,7 @@ First version, experimental.
 - Engine: Godot 4.8 with changes for shadows, MultiMesh, shaders, motion, processors and NVIDIA RTX. See
   `docs/engine/overview.md`.
 - `./bouldercat`: doctor, setup, build, new, check, run, test, shot, bench, play, train, features, docs and mcp.
-- Templates: 2d, 3d and balance.
+- Templates: 2d, 3d, world and balance.
 - A game made with `new` starts with the logo of Bouldercat, also on the official Godot. See `docs/writing-games.md`.
 
 Added for every computer:
@@ -18,6 +18,16 @@ Added for every computer:
   `balance` example took 9 seconds instead of 16, for 8 generations.
 - Engine: FSR 4.1 of AMD and XeSS 3 of Intel on Windows, next to DLSS. The card decides which one: `docs/engine/upscalers.md`.
 - Engine: the automatic choice of DLSS follows `scaling_3d_scale` of the project, so adapting works with it.
+
+Added for large games:
+
+- `BcTerrain`, `BcScatter` and `BcWorld`: endless ground, forests by rules, and a world in cells. Template `world`:
+  `docs/open-worlds.md`.
+- `BcBreakable`, `BcAbilities` and `BcStateTree`: things that break, abilities with effects, and behavior: `docs/gameplay.md`.
+- `BcWater` and `BcFloater`: a sea with waves on which things float. `BcCrowd`: thousands of figures that walk around walls and
+  each other: `docs/open-worlds.md`.
+- `BcMotion`: characters that move with recorded clips, without a state machine: `docs/gameplay.md`.
+- What to use for each function of Unreal Engine 5, and what is missing: `docs/unreal.md`.
 
 Playing and testing:
 
@@ -32,8 +42,8 @@ Repaired after a new agent built a game with only this repository:
 
 - `t.frames(count, actions)` holds the actions in every frame. They were released before the last one, so with a count of 1
   `_physics_process` never saw them held.
-- `check` and `test` work in the sandbox of an agent on Windows. There they had no access to their own temporary folder, and
-  a remark about certificates counted as an error.
+- `check` and `test` work in the sandbox of an agent on Windows. There they had no access to their own temporary folder and
+  the user folder of Godot, and a remark about certificates counted as an error.
 - `task run` finds an agent that is a `.cmd` on Windows, and no longer shows the agent where the tests of the tasks are.
 - A click in `play` lands where `texts` says, whatever the size of the window. Without a window the game has its own size.
 - Tests, `play`, `train` and the other runs no longer write in the saved games of the player.
@@ -75,6 +85,8 @@ Repaired in the engine, later:
   arrays and dictionaries included, and an error with the line. It could give an old value, or crash a line later. An object
   that was freed is only recognized with
   `BOULDERCAT_SCRIPT_CHECK=1`.
+- A game hung when the camera was so far away that `GPUParticlesCollisionHeightField3D` could not follow it in small steps.
+- A surface of a mesh that needs more than 2 GiB gives an error, and the game goes on. It crashed.
 - `build` says what to do when the Python package `zstandard` is missing.
 
 Repaired in the tools:

@@ -2638,6 +2638,39 @@ index 1604460e97e6205216efca7ae1b6744bd327f128..055552527966d464ae66934a2aaee258
  	WinRTUtils::cleanup();
  	CoUninitialize();
  }
+diff --git a/scene/3d/gpu_particles_collision_3d.cpp b/scene/3d/gpu_particles_collision_3d.cpp
+index 3e2c11e0934a97bf4fffd1f4820d00a0f01771d4..de29372f6e7ff701cf480cab1947518db11d1143 100644
+--- a/scene/3d/gpu_particles_collision_3d.cpp
++++ b/scene/3d/gpu_particles_collision_3d.cpp
+@@ -687,19 +687,15 @@ void GPUParticlesCollisionHeightField3D::_notification(int p_what) {
+ 					Vector3 cam_pos = cam->get_global_transform().origin;
+ 					Transform3D new_xform = xform;
+ 
+-					while (x_axis.dot(cam_pos - new_xform.origin) > x_len) {
+-						new_xform.origin += x_axis * x_len;
+-					}
+-					while (x_axis.dot(cam_pos - new_xform.origin) < -x_len) {
+-						new_xform.origin -= x_axis * x_len;
+-					}
+-
+-					while (z_axis.dot(cam_pos - new_xform.origin) > z_len) {
+-						new_xform.origin += z_axis * z_len;
+-					}
+-					while (z_axis.dot(cam_pos - new_xform.origin) < -z_len) {
+-						new_xform.origin -= z_axis * z_len;
+-					}
++					// In one go. A step at a time takes forever when the camera is so far away that a step is lost in rounding.
++					const auto follow = [&](const Vector3 &p_axis, float p_len) {
++						const real_t distance = p_axis.dot(cam_pos - new_xform.origin);
++						if (p_len > 0.0f && Math::is_finite(distance) && Math::abs(distance) > p_len) {
++							new_xform.origin += p_axis * (SIGN(distance) * Math::ceil(Math::abs(distance) / p_len - 1) * p_len);
++						}
++					};
++					follow(x_axis, x_len);
++					follow(z_axis, z_len);
+ 
+ 					if (new_xform != xform) {
+ 						set_global_transform(new_xform);
 diff --git a/scene/main/node.cpp b/scene/main/node.cpp
 index e52a1a111234330e65ad2cc046c813049be10e82..4e8c6dc8afdd72251bb831026cfae69e3723be53 100644
 --- a/scene/main/node.cpp
@@ -7375,6 +7408,51 @@ index 3c0215f14ea1a0e7b5493311df824c98ab525394..6fd46e73b38a2abbb5b374a0af71f37c
  	void add_draw_list_draw_indirect(RDD::BufferID p_buffer, uint32_t p_offset, uint32_t p_draw_count, uint32_t p_stride);
  	void add_draw_list_draw_indexed_indirect(RDD::BufferID p_buffer, uint32_t p_offset, uint32_t p_draw_count, uint32_t p_stride);
  	void add_draw_list_execute_commands(RDD::CommandBufferID p_command_buffer);
+diff --git a/servers/rendering/rendering_server.cpp b/servers/rendering/rendering_server.cpp
+index 9883103dfdb91a976acadb3ffbe04eb85d592e40..49a548ad2dc4017ee458fcbf073b356415df760f 100644
+--- a/servers/rendering/rendering_server.cpp
++++ b/servers/rendering/rendering_server.cpp
+@@ -1289,22 +1289,27 @@ Error RenderingServer::mesh_create_surface_data_from_arrays(RenderingServerTypes
+ 		ERR_FAIL_COND_V_MSG(!(format & RSE::ARRAY_FORMAT_NORMAL), ERR_INVALID_PARAMETER, "Can't use compression flag 'RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES' while using tangents without normal array.");
+ 	}
+ 
++	// The sizes below are 32 bits. One that doesn't fit gives an array without memory, and then writing to it crashes.
++	const uint64_t largest_size = MAX(MAX(uint64_t(vertex_element_size + normal_element_size) * array_len * MAX(1, p_blend_shapes.size()), uint64_t(attrib_element_size) * array_len),
++			MAX(uint64_t(skin_element_size) * array_len, index_array_len > 0 ? uint64_t(offsets[RSE::ARRAY_INDEX]) * index_array_len : 0));
++	ERR_FAIL_COND_V_MSG(largest_size > INT32_MAX, ERR_INVALID_PARAMETER, vformat("A surface with %d vertices and %d indices needs more than 2 GiB. Split it into several surfaces.", array_len, index_array_len));
++
+ 	int vertex_array_size = (vertex_element_size + normal_element_size) * array_len;
+ 	int attrib_array_size = attrib_element_size * array_len;
+ 	int skin_array_size = skin_element_size * array_len;
+ 	int index_array_size = offsets[RSE::ARRAY_INDEX] * index_array_len;
+ 
+ 	Vector<uint8_t> vertex_array;
+-	vertex_array.resize(vertex_array_size);
++	ERR_FAIL_COND_V(vertex_array.resize(vertex_array_size) != OK, ERR_OUT_OF_MEMORY);
+ 
+ 	Vector<uint8_t> attrib_array;
+-	attrib_array.resize(attrib_array_size);
++	ERR_FAIL_COND_V(attrib_array.resize(attrib_array_size) != OK, ERR_OUT_OF_MEMORY);
+ 
+ 	Vector<uint8_t> skin_array;
+-	skin_array.resize(skin_array_size);
++	ERR_FAIL_COND_V(skin_array.resize(skin_array_size) != OK, ERR_OUT_OF_MEMORY);
+ 
+ 	Vector<uint8_t> index_array;
+-	index_array.resize(index_array_size);
++	ERR_FAIL_COND_V(index_array.resize(index_array_size) != OK, ERR_OUT_OF_MEMORY);
+ 
+ 	AABB aabb;
+ 	Vector<AABB> bone_aabb;
+@@ -1320,7 +1325,7 @@ Error RenderingServer::mesh_create_surface_data_from_arrays(RenderingServerTypes
+ 		uint32_t bs_format = format & RSE::ARRAY_FORMAT_BLEND_SHAPE_MASK;
+ 		for (int i = 0; i < p_blend_shapes.size(); i++) {
+ 			Vector<uint8_t> vertex_array_shape;
+-			vertex_array_shape.resize(vertex_array_size);
++			ERR_FAIL_COND_V(vertex_array_shape.resize(vertex_array_size) != OK, ERR_OUT_OF_MEMORY);
+ 			Vector<uint8_t> noindex;
+ 			Vector<uint8_t> noattrib;
+ 			Vector<uint8_t> noskin;
 diff --git a/servers/rendering/rendering_server_default.cpp b/servers/rendering/rendering_server_default.cpp
 index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..4f00ac7ca36a46bf5c1736a61c2cb271a6dcef44 100644
 --- a/servers/rendering/rendering_server_default.cpp
