@@ -266,6 +266,34 @@ func _ready() -> void:
         self.assertFalse((output / "tools" / "tasks").exists())
         self.assertEqual(codes(run("task", "run", "--agent", "no_such_program")), ["agent_not_found"])
 
+    def test_export(self) -> None:
+        path = Path(self.new("balance"))
+        (path / "policy.json").write_text('{"layers": [{"weights": [[1, 1, 1, 1]], "bias": [0]}]}', encoding="utf-8")
+
+        def files() -> set[Path]:
+            return {p.relative_to(path) for p in path.rglob("*") if not {".godot", ".bouldercat"} & set(p.parts)}
+
+        run("check", str(path))  # This makes the .import files.
+        before = files()
+        answer = run("export", str(path))
+        self.assertEqual((answer["problems"], answer["data"].get("tried")), ([], True), answer)
+        self.assertIn(b"policy.json", Path(answer["data"]["game"]).read_bytes())
+        self.assertEqual(files(), before)
+        answer = run("export", str(path), "--platform", "web", "--output", str(self.folder / "web"))
+        self.assertTrue(answer["ok"], answer)
+        self.assertTrue({"index.html", "index.pck", "index.wasm"} <= set(answer["data"]["files"]))
+        self.assertEqual(codes(run("export", str(path), "--output", str(self.folder / "web"))), ["folder_not_empty"])
+        self.assertEqual(codes(run("export", str(path), "--output", str(path / "made"))), ["usage"])
+        # Only wrong in the finished game, so only starting it finds this.
+        main = path / "main.gd"
+        text = main.read_text(encoding="utf-8")
+        main.write_text(text + '\n\nfunc _enter_tree() -> void:\n\tif not OS.has_feature("editor"):\n\t\tget_node("Nobody")\n', encoding="utf-8")
+        self.assertFalse(run("export", str(path))["ok"])
+        main.write_text(text + "\nvar wrong: int = nothing_here\n", encoding="utf-8")
+        answer = run("export", str(path))
+        self.assertIn("script_error", codes(answer))
+        self.assertNotIn("game", answer["data"])
+
     def test_looking_up_the_engine(self) -> None:
         def first(*words: str) -> dict:
             return run("api", *words)["data"]["found"][0]

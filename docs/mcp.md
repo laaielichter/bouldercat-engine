@@ -15,12 +15,13 @@ On Windows: `"command": "py"` and the path of `bouldercat` as the first argument
 
 ## Tools
 
-`doctor`, `docs`, `api`, `features`, `new`, `check`, `run`, `test`, `shot`, `bench`, `play_start`, `play_step`, `play_stop`. Pictures
-come back as images. The fields of `play_step` are in `docs/playing.md`; `"reset": 3` starts again with seed 3. The list of tools takes about 6,200 characters of context.
+`doctor`, `docs`, `api`, `features`, `new`, `check`, `run`, `test`, `shot`, `export`, `bench`, `play_start`, `play_step`, `play_stop`. Pictures
+come back as images. The fields of `play_step` are in `docs/playing.md`; `"reset": 3` starts again with seed 3. The list of tools takes about 6,600 characters of context.
 
 ## What it can't do
 
-- It opens no network port, and starts nothing but the engine.
+- It opens no network port, and starts nothing but the engine and the games it exports. Only `export` downloads something: see
+  `docs/export.md`.
 - Paths outside `--root` are refused, also through `..` and symbolic links.
 - There is no tool that runs a shell command or a piece of code. But a game is code: `check`, `run`, `test`, `shot`, `bench`
   and `play` run the scripts of the project with your rights. Only point it at projects you trust, or use a container.

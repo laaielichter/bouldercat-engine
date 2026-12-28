@@ -46,6 +46,7 @@ For people there is `--text`.
 | Writing scenes and scripts without the editor, common mistakes | `docs/writing-games.md` |
 | Tests | `docs/testing.md` |
 | Seeing and controlling a game | `docs/playing.md` |
+| A finished game for Windows, Linux or the web | `docs/export.md` |
 | Neural networks in a game, learning | `docs/neural-networks.md` |
 | Tasks with a score, to compare agents | `docs/tasks.md` |
 | Measuring speed | `docs/measuring.md` |
