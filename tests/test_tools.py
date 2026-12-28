@@ -656,7 +656,10 @@ func _ready() -> void:
         answer = run("play", path, "--steps", '[{"frames": 40, "strip": 4}, {"strip": 1}]')
         image = answer["data"]["observations"][1]["image"]
         self.assertEqual((image["frames"], Path(image["path"]).is_file()), ([11, 21, 31, 41], True))
-        self.assertEqual(codes(answer), ["bad_step"])
+        # Windows without a graphics card gives a warning for every window, also without a strip.
+        usual = run("play", path, "--steps", '[{"image": true}]')["problems"]
+        self.assertEqual([p["message"] for p in answer["problems"] if p["code"] != "bad_step"], [p["message"] for p in usual])
+        self.assertIn("bad_step", codes(answer))
 
     def test_layout(self) -> None:
         """Main/Far overlaps the box of another label, but not its text."""
