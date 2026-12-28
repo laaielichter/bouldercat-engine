@@ -137,12 +137,12 @@ func test_a_free_seat_that_can_be_reached(t) -> void:
 	var taken := spot(main, Vector3(6, 0, 0))
 	var good := spot(main, Vector3(-3, 0, 0))
 	taken.claim(actor(main, Vector3(6, 0, 0)))
-	# Godot makes the map of ways on other threads, some frames later.
+	# By itself Godot makes the map of ways on other threads, and how many frames that takes depends on the computer.
 	var map := main.get_world_3d().navigation_map
-	for i in 200:
-		await t.frames(1)
-		if not NavigationServer3D.map_get_path(map, guard.position, good.position, true).is_empty():
-			break
+	NavigationServer3D.map_set_use_async_iterations(map, false)
+	NavigationServer3D.region_set_use_async_iterations(region.get_rid(), false)
+	await t.frames(4)
+	t.ok(not NavigationServer3D.map_get_path(map, guard.position, good.position, true).is_empty(), "the map is ready")
 	var search := BcSearch.new(guard).spots(&"sit").near(guard.position).reachable()
 	var found := search.best()
 	t.ok(found != null and found.spot == good, str(search.why))

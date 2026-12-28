@@ -188,6 +188,8 @@ func cover_from(player: Node3D) -> Vector3:
   `only` with a function of your own.
 - `why` tells how many places each rule refused. Look there first when nothing is found.
 - `reachable()` refuses everything in the first frames of a scene, because Godot is still making the map of ways.
+  It does so on other threads; in a test, turn that off with `NavigationServer3D.map_set_use_async_iterations(map, false)` and
+  `region_set_use_async_iterations(region, false)`, or the result depends on how busy the computer is.
 - Search when something changed or a few times each second, not in every frame. Measured on one core of a 2.1 GHz server
   processor: 4.6 ms for 441 places with `on_ground`, `near`, `room` and `unseen_from`.
 
