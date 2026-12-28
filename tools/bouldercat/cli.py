@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import __version__, api, docs, engine, project, tasks
+from . import __version__, api, docs, engine, export, project, tasks
 from .result import EXIT_USAGE, REPO, Result, Stop, usable_cores
 
 
@@ -74,6 +74,10 @@ def parser() -> Parser:
     p.add_argument("--window", action="store_true", help="needed for pictures; on by itself when a step asks for one")
     p.add_argument("--image-width", type=int, default=0, help="make pictures smaller")
     p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
+    p = add("export", "Make a finished game that runs on its own, for Windows, Linux or a web page.", True)
+    p.add_argument("--platform", default="", choices=["", *export.PLATFORMS], help="default: this computer")
+    p.add_argument("--output", default="", help="a new folder (default <project>/.bouldercat/export/<platform>)")
+    p.add_argument("--include", default="", help="more files to take along, such as '*.bin,levels/*'; json, txt, csv and cfg go along by themselves")
     p = add("train", "Let a small neural network learn to play the game. Writes a policy that runs inside the game.", True)
     p.add_argument("--axes", default="", help="what the network controls, for example move_left:move_right,jump")
     p.add_argument("--observe", default="", help="names from agent_state(), separated by commas (default: all)")
@@ -192,6 +196,11 @@ def execute(a: argparse.Namespace, result: Result) -> None:
             project.bench(result, path, folder, rounds=max(1, a.rounds), compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":
             project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, timeout=a.timeout)
+        elif a.command == "export":
+            platform_name = a.platform or engine.host()
+            if platform_name not in export.PLATFORMS:
+                raise Stop("usage", f"There is no export for {platform_name} yet.", f"Pass --platform with one of: {', '.join(export.PLATFORMS)}.", EXIT_USAGE)
+            export.export(result, path, folder, platform=platform_name, output=a.output, include=a.include, timeout=a.timeout)
         elif a.command == "train":
             from .train import train
 

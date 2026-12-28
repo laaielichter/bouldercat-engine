@@ -54,6 +54,7 @@ On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an a
 | `test` | run `test_*` functions, and games that were kept as a test |
 | `shot` | make pictures |
 | `play` | control the game step by step |
+| `export` | make a finished game for Windows, Linux or a web page |
 | `train` | let a small neural network learn to play |
 | `bench` | measure frame times, tell whether the processor or the graphics card is the slow one, compare with an earlier measurement |
 | `docs` | search the documentation |

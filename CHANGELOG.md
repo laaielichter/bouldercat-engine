@@ -34,6 +34,7 @@ Repaired after a new agent built a game with only this repository:
 
 Added to the tools:
 
+- `export` makes a finished game for Windows, Linux or a web page, and starts it to see whether it runs: `docs/export.md`.
 - `task` gives small jobs of making a game and scores the result, for any agent, model or person: `docs/tasks.md`.
 - A test that ends with a script error counts as failed. Before, only the answer as a whole was not ok.
 - `api` looks up classes, functions, properties and signals of Godot without the internet: `docs/writing-games.md`.
