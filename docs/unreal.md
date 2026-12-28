@@ -30,8 +30,8 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 |---|---|---|
 | World Partition, Level Streaming | `BcWorld`: `docs/open-worlds.md` | There |
 | HLOD | `far_distance` of `BcWorld`, with scenes you make yourself | Partly |
-| Landscape | `BcTerrain`. No painting by hand, no holes | Partly |
-| Mesh Terrain | nothing for caves and overhangs, other than meshes | Missing |
+| Landscape | `BcTerrain`. No painting by hand, holes with `BcCaves` | Partly |
+| Mesh Terrain | `BcCaves`: caves, overhangs and digging in a part of the ground. No painting by hand, not coarser far away | Partly |
 | PCG, Foliage | `BcScatter`: rules in a script instead of a graph | Partly |
 | Large World Coordinates | only when Godot is built with `precision=double` | Partly |
 | Water | `BcWater` and `BcFloater`: `docs/open-worlds.md`. No rivers with a current, no view from below | Partly |
@@ -82,6 +82,6 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 
 ## What comes next
 
-In this order: caves, skeletons in crowds, places that characters can use (Smart Objects). Triangle clusters as in Nanite, and
+In this order: places that characters can use (Smart Objects), skeletons in crowds. Triangle clusters as in Nanite, and
 better light as in Lumen, are changes to the engine itself that take far more work and need measurements on real graphics
 cards first. See `docs/ROADMAP.md`.

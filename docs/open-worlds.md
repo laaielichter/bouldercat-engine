@@ -2,11 +2,12 @@
 
 Nodes that make a world without an end, with only what is near in the game. They are in `addons/bouldercat`, so a game
 made with `new` has them, and they work in the official Godot too. `./bouldercat new my_world --template world` is a small
-game with the first four.
+game with ground, trees, water and lights in cells.
 
 | Node | What it does |
 |---|---|
 | `BcTerrain` | ground with hills: fine near by, coarse far away, solid near the player |
+| `BcCaves` | a part with caves and overhangs, in which can be dug |
 | `BcScatter` | strews trees, stones or grass by rules |
 | `BcWorld` | cuts everything else into cells, and has only the near ones in the game |
 | `BcWater` | a sea or a lake with waves, on which things float |
@@ -46,7 +47,39 @@ Without more it makes hills from noise. There are three other ways to give it a 
 `rebuild()`. Give `material` a shader for textures; without one the colors come from `low_color`, `high_color` and `steep_color`.
 
 `quads` is how fine it is, `view_distance` how far it goes. Twice as far costs only a few pieces more, because a piece
-twice as far away is twice as wide. Holes and caves are not possible: each place has one height.
+twice as far away is twice as wide. Each place has one height; for holes and caves see below.
+
+## Caves and digging
+
+`BcCaves` takes over a part of the ground, and gives it any shape. The terrain leaves a gap there, and trees stay away from
+the mouths of caves.
+
+```gdscript
+extends Node3D
+
+
+func hollow(ground: BcTerrain, player: Node3D) -> BcCaves:
+	var caves := BcCaves.new()
+	caves.terrain = ground
+	caves.area = AABB(Vector3(-48, -30, -48), Vector3(96, 80, 96)) # Above the highest hill in it.
+	caves.follow = [player]
+	add_child(caves)
+	caves.dig(ground.on_ground(Vector3(6, 0, 4)), 4.0)
+	return caves
+```
+
+- `cave_width` and `cave_spacing` say how wide the tunnels are, and how far apart. With `cave_width` 0 there is nothing but what
+  you dig.
+- `shape` is a form of your own, in place of the tunnels: `func(place: Vector3) -> float`, above 0 in the ground and below 0 in
+  the air, about as many meters as it is to the surface. It runs on several threads at once, so it may only read.
+- `dig(place, radius)` and `fill(place, radius)` change it in the game, also what is solid. `is_solid(place)` asks. The sides
+  and the bottom always stay solid.
+- `changes` holds all that was dug and filled. Keep it in the saved game, and set it again before the first frame.
+- `square` is how fine it is. Half as large is eight times the work. The whole area is in memory, and isn't coarser far away, so
+  use it for places and not for the whole world.
+- Rays and bodies meet the surface from the air. From inside the rock they go through.
+- Measured on 4 cores of a 2.1 GHz server processor: 1.1 seconds to make an area of 96 x 50 x 96 m at the start. A hole with a
+  radius of 2 m takes 0.5 ms at once, and about 6 ms on other threads before it is seen.
 
 ## Trees and stones
 

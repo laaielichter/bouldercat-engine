@@ -46,6 +46,7 @@ var _coming: Dictionary[Vector2i, Piece] = {}
 var _places: Array[Vector3] = []
 var _seen: Array[Vector3] = []
 var _always_wait := false
+var _caves: Array[BcCaves] = []
 
 
 ## One piece of ground, made on another thread.
@@ -88,6 +89,38 @@ func normal_at(x: float, z: float) -> Vector3:
 ## The place on the ground below or above a place.
 func on_ground(place: Vector3) -> Vector3:
 	return Vector3(place.x, height_at(place.x, place.z), place.z)
+
+
+## False where the mouth of a cave is, so that no tree stands there. What was dug later doesn't count.
+func is_ground(x: float, z: float) -> bool:
+	for caves in _caves:
+		if caves.covers(x, z) and caves.density_at(Vector3(x, height_at(x, z) - caves.square, z)) < 0.0:
+			return false
+	return true
+
+
+## The color of ground that a height and a slope give. up is the y of its normal.
+func color_at(y: float, up: float) -> Color:
+	return low_color.lerp(high_color, smoothstep(0.0, 1.0, y / maxf(height, 0.001))).lerp(steep_color, smoothstep(0.12, 0.35, 1.0 - up))
+
+
+## The width of the smallest squares of the ground.
+func step() -> float:
+	return tile_size / quads
+
+
+## Leaves the ground open where caves have their own. BcCaves calls it by itself.
+func add_caves(caves: BcCaves) -> void:
+	if not _caves.has(caves):
+		_caves.append(caves)
+		rebuild()
+
+
+func remove_caves(caves: BcCaves) -> void:
+	if _caves.has(caves):
+		_wait_for_all() # Other threads read the list.
+		_caves.erase(caves)
+		rebuild()
 
 
 ## Makes all the ground again, after shape, noise or a color was changed.
@@ -221,7 +254,9 @@ func _cut(key: Vector3i) -> void:
 		nearest = minf(nearest, Vector3(x, y, z).length())
 	if nearest > view_distance:
 		return
-	if key.z == 0 or nearest >= width:
+	# Where caves leave a gap the ground is always fine, because the gap follows the smallest squares.
+	var gap := _caves.any(func(caves: BcCaves) -> bool: return caves.gap().intersects(Rect2(key.x * width, key.y * width, width, width)))
+	if key.z == 0 or nearest >= width and not gap:
 		_wanted[key] = true
 		return
 	for part: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
@@ -354,11 +389,15 @@ func _make(piece: Piece, key: Vector3i, solid: bool) -> void:
 			if not solid:
 				var normal := Vector3(heights[i - 1] - heights[i + 1], 2.0 * step, heights[i - wide] - heights[i + wide]).normalized()
 				normals.append(normal)
-				colors.append(low_color.lerp(high_color, smoothstep(0.0, 1.0, heights[i] / maxf(height, 0.001))).lerp(steep_color, smoothstep(0.12, 0.35, 1.0 - normal.y)))
+				colors.append(color_at(heights[i], normal.y))
+	var triangles := _triangles
+	for caves in _caves:
+		if caves.gap().intersects(Rect2(corner, Vector2.ONE * step * quads)):
+			triangles = _with_gap(triangles, points, corner, caves.gap())
 	if solid:
-		piece.faces.resize(quads * quads * 6)
-		for i in piece.faces.size():
-			piece.faces[i] = points[_triangles[i]]
+		for i in range(0, triangles.size(), 3):
+			if triangles[i] < points.size() and triangles[i + 1] < points.size() and triangles[i + 2] < points.size(): # Not the strip.
+				piece.faces.append_array([points[triangles[i]], points[triangles[i + 1]], points[triangles[i + 2]]])
 		return
 	for i in _around():
 		points.append(points[i] - Vector3(0, step * 2.0, 0))
@@ -368,7 +407,23 @@ func _make(piece: Piece, key: Vector3i, solid: bool) -> void:
 	piece.arrays[Mesh.ARRAY_VERTEX] = points
 	piece.arrays[Mesh.ARRAY_NORMAL] = normals
 	piece.arrays[Mesh.ARRAY_COLOR] = colors
-	piece.arrays[Mesh.ARRAY_INDEX] = _triangles
+	piece.arrays[Mesh.ARRAY_INDEX] = triangles
+
+
+## The triangles without the squares inside a gap, and without the strip below those.
+func _with_gap(triangles: PackedInt32Array, points: PackedVector3Array, corner: Vector2, gap: Rect2) -> PackedInt32Array:
+	var found := PackedInt32Array()
+	var inner := gap.grow(0.01)
+	var count := points.size()
+	for i in range(0, triangles.size(), 3):
+		var inside := true
+		for k in 3:
+			var point := triangles[i + k]
+			if point < count:
+				inside = inside and inner.has_point(corner + Vector2(points[point].x, points[point].z))
+		if not inside:
+			found.append_array([triangles[i], triangles[i + 1], triangles[i + 2]])
+	return found
 
 
 func _wait_for_all() -> void:

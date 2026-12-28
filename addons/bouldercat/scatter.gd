@@ -226,6 +226,8 @@ func _find(into: Cell, cell: Vector2i, taken: PackedInt32Array) -> void:
 			up = terrain.normal_at(place.x, place.z)
 		if place.y < lowest or place.y > highest or up.y < cos(deg_to_rad(steepest)):
 			continue
+		if terrain and not terrain.is_ground(place.x, place.z): # The mouth of a cave.
+			continue
 		if only.is_valid() and not only.call(place, up):
 			continue
 		var stand := Basis(Vector3.UP, turn)
