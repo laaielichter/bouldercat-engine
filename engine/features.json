@@ -470,6 +470,15 @@
    "what": "GDScript remembers per thread where it found a function or variable of a script, instead of looking it up by name at every call. The shortcut for variables of other objects is only in release templates."
   },
   {
+   "name": "large_uploads",
+   "default": true,
+   "group": "processor",
+   "platform": "all",
+   "startup_only": true,
+   "image": "same",
+   "what": "Gives each picture or model from 1 MB a buffer of its own while it is loaded, so that drawing doesn't wait for a copy that a loading thread is making."
+  },
+  {
    "name": "quit_wait",
    "default": true,
    "group": "processor",

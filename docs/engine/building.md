@@ -11,7 +11,7 @@ runs SCons. Errors come back as problems; the whole log is `.bouldercat/build.lo
 
 ## What you need
 
-Git, Python, `pip install scons`, about 10 GB of disk, and:
+Git, Python, `pip install scons zstandard`, about 10 GB of disk, and:
 
 - **Linux**: a C++ compiler and the packages in
   [Godot's list](https://docs.godotengine.org/en/stable/engine_details/development/compiling/compiling_for_linuxbsd.html).

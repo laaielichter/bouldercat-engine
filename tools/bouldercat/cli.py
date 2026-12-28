@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import platform
 import shutil
+import signal
 import sys
+import traceback
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +21,24 @@ from .result import EXIT_USAGE, REPO, Result, Stop, usable_cores
 class Parser(argparse.ArgumentParser):
     def error(self, message: str) -> None:  # type: ignore[override]
         raise Stop("usage", message, f"./bouldercat {self.prog.split()[-1]} --help" if " " in self.prog else "./bouldercat --help", EXIT_USAGE)
+
+
+def above_zero(text: str) -> float:
+    value = float(text)
+    if not (math.isfinite(value) and value > 0):
+        raise argparse.ArgumentTypeError(f"expected a number above 0, found {text}")
+    return value
+
+
+def from_zero(text: str) -> float:
+    return above_zero(text) if float(text) else 0.0
+
+
+def count(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"expected a whole number from 1, found {text}")
+    return value
 
 
 def parser() -> Parser:
@@ -31,10 +52,11 @@ def parser() -> Parser:
         if with_project:
             p.add_argument("project", nargs="?", default=".", help="folder with project.godot (default: this folder)")
             p.add_argument("--engine", help="path of the engine (default: what setup or build left behind, or BOULDERCAT_ENGINE)")
-            p.add_argument("--timeout", type=float, default=120.0, help="seconds before the run is stopped (default 120)")
+            p.add_argument("--timeout", type=above_zero, default=120.0, help="seconds before the run is stopped (default 120)")
         return p
 
-    add("doctor", "What is there and what is missing on this computer.")
+    p = add("doctor", "What is there and what is missing on this computer.")
+    p.add_argument("--engine", help="path of the engine")
     add("setup", "Download the official Godot 4.8 editor, checked by checksum. Enough for every command except build and bench --compare.")
     p = add("build", "Build Bouldercat Engine from source. 30 to 90 minutes the first time.")
     p.add_argument("--target", choices=["editor", "template_debug", "template_release"], default="editor")
@@ -49,19 +71,19 @@ def parser() -> Parser:
     p.add_argument("--template", default="2d", help="a folder in templates/ (default 2d)")
     add("check", "Import the project and load every script, scene and resource. Reports errors with file and line, also what the engine leaves out of a scene in silence.", True)
     p = add("run", "Run the game without a window and report every error.", True)
-    p.add_argument("--seconds", type=float, default=2.0, help="game time (default 2)")
+    p.add_argument("--seconds", type=above_zero, default=2.0, help="game time (default 2)")
     p.add_argument("--window", action="store_true", help="with drawing, so that shaders are checked too")
     p = add("test", "Run the test_* functions in test_*.gd.", True)
     p.add_argument("--filter", default="", help="only tests with this text in 'file:function'")
     p = add("shot", "Make pictures of the game.", True)
     p.add_argument("--at", default="1", help="moments in seconds, separated by commas (default 1)")
     p.add_argument("--strip", action="store_true", help="put all moments in one picture, to see movement")
-    p.add_argument("--output", default="", help="path of the picture; with %%d in it for several")
+    p.add_argument("--output", default="", help="path of the picture; several get a number, at %%d if that is in it")
     p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
     p = add("bench", "Measure frame times. Compares with an earlier measurement, or one engine switch on and off.", True)
-    p.add_argument("--seconds", type=float, default=10.0)
-    p.add_argument("--warmup", type=float, default=3.0)
-    p.add_argument("--rounds", type=int, default=1)
+    p.add_argument("--seconds", type=above_zero, default=10.0)
+    p.add_argument("--warmup", type=from_zero, default=3.0)
+    p.add_argument("--rounds", type=count, default=1)
     p.add_argument("--compare", default="", metavar="SWITCH", help="measure this switch on and off in turns (see features)")
     p.add_argument("--baseline", default="", help="an earlier bench.json; whatever got worse becomes a problem")
     p.add_argument("--tolerance", type=float, default=10.0, help="percent (default 10)")
@@ -87,8 +109,8 @@ def parser() -> Parser:
     p.add_argument("--generations", type=int, default=30)
     p.add_argument("--episodes", type=int, default=2, help="attempts per network (default 2)")
     p.add_argument("--goal", type=float, default=0.0, help="stop when the mean reward of a generation reaches this")
-    p.add_argument("--frames", type=int, default=1, help="frames of 1/60 s per decision (default 1)")
-    p.add_argument("--max-steps", type=int, default=1000, help="decisions in one attempt (default 1000)")
+    p.add_argument("--frames", type=count, default=1, help="frames of 1/60 s per decision (default 1)")
+    p.add_argument("--max-steps", type=count, default=1000, help="decisions in one attempt (default 1000)")
     p.add_argument("--workers", type=int, default=0, help="games next to each other (default: one per processor thread that may be used)")
     p.add_argument("--output", default="", help="default: <project>/policy.json")
     for name in ("run", "shot", "bench", "play", "train"):
@@ -122,16 +144,16 @@ def parser() -> Parser:
     return top
 
 
-def doctor(result: Result) -> None:
+def doctor(result: Result, path: str | None) -> None:
     result.data.update({"bouldercat": __version__, "system": f"{platform.system()} {platform.machine()}", "python": platform.python_version()})
     try:
-        found = engine.find()
+        found = engine.find(path)
         result.data["engine"] = {**found, "version": engine.version(found["path"])}
         result.next.append("./bouldercat new my_game")
     except Stop as stop:
         result.data["engine"] = None
         result.next.append("./bouldercat setup")
-        if stop.code != "engine_not_found" or os.environ.get("BOULDERCAT_ENGINE"):
+        if stop.code != "engine_not_found" or path or os.environ.get("BOULDERCAT_ENGINE"):
             result.problem(stop.code, stop.message, hint=stop.hint)
     screen = project.has_screen()
     result.data["screen"] = "yes" if screen else "virtual" if shutil.which("xvfb-run") else "no"
@@ -153,7 +175,7 @@ def features(result: Result, name: str) -> None:
 
 def execute(a: argparse.Namespace, result: Result) -> None:
     if a.command == "doctor":
-        doctor(result)
+        doctor(result, a.engine)
     elif a.command == "setup":
         engine.setup(result)
     elif a.command == "build":
@@ -192,9 +214,9 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         elif a.command == "test":
             project.test(result, path, folder, filter=a.filter, seed=a.seed, timeout=a.timeout)
         elif a.command == "shot":
-            project.shot(result, path, folder, moments=numbers(a.at), strip=a.strip, output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
+            project.shot(result, path, folder, moments=moments(a.at), strip=a.strip, output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
         elif a.command == "bench":
-            project.bench(result, path, folder, rounds=max(1, a.rounds), compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, seed=a.seed, timeout=a.timeout)
+            project.bench(result, path, folder, rounds=a.rounds, compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":
             project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, timeout=a.timeout)
         elif a.command == "export":
@@ -205,7 +227,7 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         elif a.command == "train":
             from .train import train
 
-            train(result, path, str(folder), axes=words(a.axes), observe=words(a.observe), hidden=[int(n) for n in numbers(a.hidden, ordered=False)], population=max(5, a.population), generations=max(1, a.generations), episodes=max(1, a.episodes), goal=a.goal, frames=a.frames, max_steps=max(1, a.max_steps), workers=a.workers, seed=a.seed, scene=a.scene, output=a.output, timeout=a.timeout)
+            train(result, path, str(folder), axes=words(a.axes), observe=words(a.observe), hidden=[int(n) for n in numbers(a.hidden, ordered=False)], population=max(5, a.population), generations=max(1, a.generations), episodes=max(1, a.episodes), goal=a.goal, frames=a.frames, max_steps=a.max_steps, workers=a.workers, seed=a.seed, scene=a.scene, output=a.output, timeout=a.timeout)
 
 
 def words(text: str) -> list[str]:
@@ -218,6 +240,13 @@ def numbers(text: str, ordered: bool = True) -> list[float]:
         return sorted(found) if ordered else found
     except ValueError:
         raise Stop("usage", f"Expected numbers separated by commas, found '{text}'.", exit_code=EXIT_USAGE) from None
+
+
+def moments(text: str) -> list[float]:
+    found = numbers(text)
+    if not found or not all(math.isfinite(m) and m >= 0 for m in found):
+        raise Stop("usage", f"--at needs one or more moments in seconds, from 0, found '{text}'.", "For example --at 1,3", EXIT_USAGE)
+    return found
 
 
 def steps(text: str) -> list[dict[str, Any]]:
@@ -261,18 +290,43 @@ def call(arguments: list[str]) -> tuple[Result, bool]:
     except Stop as stop:
         result.problem(stop.code, stop.message, hint=stop.hint)
         result.exit_code = stop.exit_code
+    except OSError as e:  # A folder without rights, a full disk.
+        result.problem("system_error", f"{type(e).__name__}: {e}")
+    except Exception as e:  # Whatever happens, the answer keeps its shape.
+        result.problem("internal_error", f"{type(e).__name__}: {e}", hint="This is a mistake in Bouldercat itself. Please report it with data.traceback.")
+        result.data["traceback"] = traceback.format_exc().splitlines()[-12:]
     return result, text
+
+
+def _stopped(number: int, _frame: Any) -> None:
+    raise SystemExit(128 + number)  # So that every game that still runs is stopped on the way out.
 
 
 def main() -> int:
     for stream in (sys.stdout, sys.stdin):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    arguments = sys.argv[1:] or ["--help"]
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), _stopped)
+    try:
+        return _main(sys.argv[1:] or ["--help"])
+    except KeyboardInterrupt:
+        return 130
+
+
+def _main(arguments: list[str]) -> int:
     if arguments[0] == "mcp" and "--help" not in arguments:
         from .mcp import serve
 
-        a = parser().parse_args(arguments)
+        try:
+            a = parser().parse_args(arguments)
+            if not Path(a.root).is_dir():
+                raise Stop("root_not_found", f"There is no folder {a.root}.", "Give --root a folder that exists.", EXIT_USAGE)
+        except Stop as stop:
+            # Standard output is for the protocol, so this goes where programs show the log of a server.
+            print(f"{stop.message} {stop.hint}", file=sys.stderr)
+            return stop.exit_code
         return serve(Path(a.root), a.engine)
     if arguments[0] == "play" and "--stdio" in arguments:
         try:

@@ -31,7 +31,10 @@ func test_scene_opens(t) -> void:
 | `await t.frames(count, actions)` | lets the game run for that many frames of 1/60 s while these input actions are held |
 | `await t.layout()` | every text and button on the screen can be read and clicked, see `docs/playing.md` |
 
-A test with a script error has failed, even if all checks before it pass. A test without checks gives a warning.
+A test with a script error has failed, even if all its checks pass, because the rest of it was skipped. A test without checks
+gives a warning. `t.frames` sends the actions as events, so `_input()` and `_unhandled_input()` get them too.
+
+After each test its scenes are removed, a pause ends and `Engine.time_scale` is as before. Autoloads keep what they know.
 
 ## Keeping a game as a test
 

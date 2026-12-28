@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import unittest.mock
 from concurrent.futures import ThreadPoolExecutor
@@ -51,7 +53,7 @@ class WithoutEngine(unittest.TestCase):
                 self.assertTrue(picture and (game / picture[1]).is_file(), template)
 
     def test_wrong_use_is_explained(self) -> None:
-        for arguments in (["nonsense"], ["shot", "--at", "x", "."], ["new"], ["features", "nonsense"]):
+        for arguments in (["nonsense"], ["shot", "--at", "x", "."], ["run", "--seconds", "nan"], ["run", "--timeout", "0"], ["bench", "--rounds", "0"], ["train", "--frames", "0"], ["mcp", "--nonsense"], ["new"], ["new", __file__], ["features", "nonsense"]):
             result, _ = call(arguments)
             self.assertFalse(result.ok, arguments)
             self.assertIn(result.code, (2, 3), arguments)
@@ -64,10 +66,32 @@ class WithoutEngine(unittest.TestCase):
         self.assertAlmostEqual(compute(network, [0.1, -0.2])[0], 2 * 0.197375 - 1, places=5)
 
     def test_misspelled_steps_are_refused(self) -> None:
-        for good in ({}, {"frames": 3, "actions": ["jump"], "keys": ["A"], "mouse": {"x": 1, "click": "left"}, "image": True}, {"cmd": "reset", "seed": 3}, {"cmd": "state", "nodes": False}, {"until": {"score": 1, "player:x": {">": 1, "<": 5}}}, {"cmd": "save", "name": "a"}):
+        for good in ({}, {"frames": 3, "actions": ["jump"], "keys": ["A"], "mouse": {"x": 1, "click": "left"}, "image": True}, {"cmd": "reset", "seed": 3}, {"cmd": "state", "nodes": False}, {"actions": {"jump": True}, "mouse": {"hold": "right"}}, {"until": {"score": 1, "player:x": {">": 1, "<": 5}}}, {"cmd": "save", "name": "a"}):
             self.assertEqual(wrong_step(good), "", good)
-        for wrong in ({"action": ["jump"]}, {"actions": "jump"}, {"frames": 0}, {"mouse": {"click": "lefft"}}, {"cmd": "restart"}, {"cmd": "reset", "frames": 3}, {"until": {}}, {"expect": ["score"]}, {"expect": {"score": {"~": 1}}}, {"until": {"score": {">": "1"}}}):
+        for wrong in ({"action": ["jump"]}, {"actions": "jump"}, {"frames": 0}, {"mouse": {"click": "lefft"}}, {"cmd": "restart"}, {"cmd": "reset", "frames": 3}, {"cmd": []}, {"frames": True}, {"frames": 40000}, {"limit": None}, {"image": "yes"}, {"actions": {"jump": None}}, {"actions": {"jump": float("nan")}}, {"actions": [None]}, {"keys": [3]}, {"mouse": {"x": "3"}}, {"mouse": {"click": None}}, {"mouse": {"hold": []}}, {"until": {}}, {"expect": ["score"]}, {"expect": {"score": {"~": 1}}}, {"until": {"score": {">": "1"}}}):
             self.assertNotEqual(wrong_step(wrong), "", wrong)
+
+    def test_no_network_is_explained(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(engine, "STATE", Path(folder)), unittest.mock.patch("urllib.request.urlopen", side_effect=OSError("no route")):
+            self.assertEqual(codes(run("setup")), ["download_failed"])
+            self.assertEqual([p for p in Path(folder).rglob("*") if p.is_file()], [])
+
+    def test_an_engine_that_does_not_start_is_explained(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            wrong = Path(folder) / "engine"
+            wrong.write_text("nothing", encoding="utf-8")
+            self.assertEqual(codes(run("doctor", "--engine", str(wrong)))[0], "engine_not_working")
+
+    def test_a_mistake_of_our_own_keeps_the_shape(self) -> None:
+        with unittest.mock.patch("bouldercat.docs.docs", side_effect=KeyError("x")):
+            answer = run("docs", "x")
+        self.assertEqual((answer["ok"], codes(answer)), (False, ["internal_error"]))
+
+    def test_mcp_without_its_folder(self) -> None:
+        for arguments in (["--nonsense"], ["--root", str(REPO / "nothing")]):
+            done = subprocess.run([sys.executable, str(REPO / "bouldercat"), "mcp", *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+            self.assertEqual((done.returncode, done.stdout), (2, ""))
+            self.assertNotIn("Traceback", done.stderr)
 
     def test_mcp_versions(self) -> None:
         server = Server(REPO, None)
@@ -406,9 +430,140 @@ theme_override_colors/font_colour = Color(1, 0, 0, 1)
 
     def test_endless_test_is_named(self) -> None:
         path = self.write({"main.gd": "extends Node2D\n", "test_a.gd": "extends RefCounted\n\n\nfunc test_good(t) -> void:\n\tt.ok(true)\n\n\nfunc test_stuck(_t) -> void:\n\twhile true:\n\t\tpass\n"})
+        run("check", path)  # Imports it, so that the short time below is only for the tests.
         answer = run("test", path, "--timeout", "8")
         self.assertIn("test_stuck", answer["problems"][0]["message"])
         self.assertEqual((answer["problems"][0]["file"], answer["data"]["passed"]), ("res://test_a.gd", 1))
+
+    def test_a_game_that_keeps_printing_is_stopped(self) -> None:
+        path = self.write({"main.gd": "extends Node2D\n\n\nfunc _ready() -> void:\n\twhile true:\n\t\tprint(1)\n"})
+        began = time.monotonic()
+        self.assertEqual(codes(run("run", path, "--timeout", "5")), ["timeout"])
+        self.assertLess(time.monotonic() - began, 40)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no signals")
+    def test_no_game_is_left_behind(self) -> None:
+        path = self.write({"main.gd": 'extends Node2D\n\n\nfunc _ready() -> void:\n\tFileAccess.open("res://pid", FileAccess.WRITE).store_string(str(OS.get_process_id()))\n\twhile true:\n\t\tpass\n'})
+        tool = subprocess.Popen([sys.executable, str(REPO / "bouldercat"), "run", path], stdout=subprocess.DEVNULL)
+        pid = Path(path) / "pid"
+        until = time.monotonic() + 60
+        while not (pid.is_file() and pid.read_text()) and time.monotonic() < until:
+            time.sleep(0.1)
+        tool.terminate()
+        self.assertEqual(tool.wait(20), 143)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(pid.read_text()), 0)
+
+    def test_a_game_that_quits_by_itself(self) -> None:
+        path = self.write({
+            "main.gd": "extends Node2D\n\n\nfunc _process(_delta: float) -> void:\n\tif Input.is_key_pressed(KEY_Q) or OS.has_environment(\"QUIT\"):\n\t\tget_tree().quit()\n",
+            "test_a.gd": "extends RefCounted\n\n\nfunc test_quits(t) -> void:\n\t(Engine.get_main_loop() as SceneTree).quit()\n\tawait t.frames(9)\n\tt.ok(true)\n",
+        })
+        with unittest.mock.patch.dict("os.environ", {"QUIT": "1"}):
+            answer = run("run", path)
+        self.assertEqual((answer["ok"], codes(answer), answer["data"]["quit"]), (True, ["game_quit"], True))
+        answer = run("test", path)
+        self.assertEqual((answer["ok"], codes(answer)), (False, ["game_quit"]))
+        self.assertIn("test_quits", answer["problems"][0]["message"])
+        answer = run("play", path, "--steps", '[{"frames": 5, "keys": ["Q"]}, {}]')
+        self.assertEqual([o["event"] for o in answer["data"]["observations"]], ["observation", "ended"])
+
+    def test_quit_ends_a_conversation(self) -> None:
+        path = self.write({"main.gd": "extends Node2D\n"})
+        tool = subprocess.Popen([sys.executable, str(REPO / "bouldercat"), "play", path, "--stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        stuck = threading.Timer(60, tool.kill)
+        stuck.start()
+        try:
+            self.assertEqual(json.loads(tool.stdout.readline())["event"], "observation")
+            tool.stdin.write('{"cmd": "quit"}\n')
+            tool.stdin.flush()  # And it stays open.
+            self.assertEqual(json.loads(tool.stdout.readline())["event"], "ended")
+            self.assertEqual(tool.wait(20), 0)
+        finally:
+            stuck.cancel()
+            tool.kill()
+            tool.communicate()
+
+    def test_tests_do_not_influence_each_other(self) -> None:
+        path = self.write({
+            "main.gd": 'extends Node2D\n\nvar jumps := 0\n\n\nfunc _unhandled_input(event: InputEvent) -> void:\n\tif event.is_action_pressed("ui_accept"):\n\t\tjumps += 1\n',
+            "test_a.gd": """extends RefCounted
+
+
+func test_a_event(t) -> void:
+	var main: Node = await t.scene("res://main.tscn")
+	await t.frames(3, ["ui_accept"])
+	t.eq(main.jumps, 1)
+	t.eq(main.name, "Main")
+
+
+func test_b_leaves_things_behind(t) -> void:
+	Engine.time_scale = 0.1
+	(Engine.get_main_loop() as SceneTree).paused = true
+	t.ok(true)
+
+
+func test_c_starts_clean(t) -> void:
+	t.eq(Engine.time_scale, 1.0)
+	t.ok(not (Engine.get_main_loop() as SceneTree).paused)
+
+
+func test_d_script_error(t) -> void:
+	t.ok(true)
+	var nothing: Node = null
+	nothing.queue_free()
+	t.ok(false)
+
+
+func test_e_missing(t) -> void:
+	await t.scene("res://nothing.tscn")
+	await t.frames(1, ["nothing"])
+"""})
+        answer = run("test", path)
+        self.assertEqual([t["ok"] for t in answer["data"]["tests"]], [True, True, True, False, False], answer)
+        self.assertEqual((answer["data"]["passed"], answer["data"]["failed"]), (3, 2))
+        self.assertEqual(codes(answer), ["script_error", "test_failed", "test_failed"])
+
+    def test_new_files_are_imported(self) -> None:
+        path = self.write({"main.gd": "extends Node2D\n"})
+        self.assertEqual(run("run", path)["problems"], [])
+        self.write({"main.gd": 'extends Node2D\n\n\nfunc _ready() -> void:\n\tprint(Fresh.new(), load("res://icon.svg").get_size())\n', "fresh.gd": "class_name Fresh\nextends RefCounted\n", "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>\n'})
+        self.assertEqual(run("run", path)["problems"], [])
+
+    def test_hidden_layers_are_not_listed_and_a_button_can_be_held(self) -> None:
+        path = self.write({"main.gd": """extends Node2D
+
+var held := 0
+var dragged := 0.0
+
+
+func _ready() -> void:
+	add_to_group("agent")
+	for shown: bool in [true, false]:
+		var layer := CanvasLayer.new()
+		layer.visible = shown
+		add_child(layer)
+		var label := Label.new()
+		label.text = "shown" if shown else "hidden"
+		layer.add_child(label)
+
+
+func _process(_delta: float) -> void:
+	held += int(Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		dragged += event.relative.x
+
+
+func agent_state() -> Dictionary:
+	return {"held": held, "dragged": dragged}
+"""})
+        answer = run("play", path, "--steps", '[{"frames": 3, "mouse": {"x": 50, "y": 60, "hold": "left"}}, {"frames": 2, "mouse": {"x": 90, "hold": "left"}}, {"frames": 4}]')
+        seen = answer["data"]["observations"]
+        self.assertEqual([t["text"] for t in seen[0]["texts"]], ["shown"])
+        self.assertEqual([o["state"] for o in seen], [{"held": 0, "dragged": 0}, {"held": 3, "dragged": 0}, {"held": 5, "dragged": 40}, {"held": 5, "dragged": 40}])
 
     def test_play(self) -> None:
         path = self.new("2d")
@@ -492,8 +647,9 @@ func _ready() -> void:
 
     def test_shot(self) -> None:
         path = self.new("2d")
-        answer = run("shot", path, "--at", "0.1,0.5", "--size", "320x180")
+        answer = run("shot", path, "--at", "0.1,0.5", "--size", "320x180", "--output", str(self.folder / "100% new" / "a.png"))
         self.assertTrue(answer["ok"], answer)
+        self.assertEqual([Path(p["path"]).name for p in answer["data"]["pictures"]], ["a_0.png", "a_1.png"])
         self.assertEqual([p["width"] for p in answer["data"]["pictures"]], [320, 320])
         answer = run("shot", path, "--at", "0.1,0.3,0.5", "--size", "320x180", "--strip")
         self.assertEqual([(p["moments"], p["width"], p["height"]) for p in answer["data"]["pictures"]], [([0.1, 0.3, 0.5], 646, 366)])
@@ -525,6 +681,8 @@ func _ready() -> void:
         saved.with_name("before.json").write_text(json.dumps(before), encoding="utf-8")
         answer = run("bench", path, "--headless", "--seconds", "1", "--warmup", "0.2", "--baseline", str(saved.with_name("before.json")))
         self.assertIn("slower", codes(answer))
+        self.assertEqual(codes(run("bench", path, "--headless", "--baseline", str(saved.with_name("nothing.json")))), ["baseline_unreadable"])
+        self.assertEqual(codes(run("bench", path, "--compare", "nonsense")), ["feature_unknown"])
 
     def test_adapting_finds_what_fits_and_stays_there(self) -> None:
         path = self.write({"main.gd": "extends Node2D\n", "tests/test_adapt.gd": """extends RefCounted
@@ -599,6 +757,60 @@ func test_a_level_that_was_too_heavy_waits(t) -> void:
             pictures[switch] = [Path(p["path"]).read_bytes() for p in answer["data"]["pictures"]]
         self.assertEqual(len(pictures["1"]), 2)
         self.assertEqual(pictures["1"], pictures["0"])
+
+    @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only in Bouldercat Engine")
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("xvfb-run"), "no virtual screen")
+    def test_large_uploads_give_the_same_picture(self) -> None:
+        path = self.write({"main.gd": """extends Node3D
+
+var thread := Thread.new()
+
+
+func make() -> Array: # A picture with mipmaps and a mesh, both far above 1 MB, and small ones in between.
+	var result := []
+	for size: int in [1024, 16, 1500, 8]:
+		var bytes := PackedByteArray()
+		bytes.resize(size * size * 4)
+		for i in size * size:
+			bytes.encode_u32(i * 4, 0xff000000 | (i * 2654435 & 0xffffff))
+		var image := Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, bytes)
+		image.generate_mipmaps()
+		result.append(ImageTexture.create_from_image(image))
+		var sphere := SphereMesh.new()
+		sphere.radial_segments = mini(size, 300)
+		sphere.rings = mini(size, 200)
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sphere.get_mesh_arrays())
+		result.append(mesh)
+	return result
+
+
+func _ready() -> void:
+	var camera := Camera3D.new()
+	camera.position.z = 3.0
+	add_child(camera)
+	thread.start(make)
+	var made := make()
+	while thread.is_alive(): # It asks the renderer for things, which this thread has to answer.
+		RenderingServer.force_sync()
+	made.append_array(thread.wait_to_finish())
+	for i in made.size() / 2:
+		var ball := MeshInstance3D.new()
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.albedo_texture = made[i * 2]
+		ball.mesh = made[i * 2 + 1]
+		ball.material_override = material
+		ball.position = Vector3(i % 4 - 1.5, i / 4 - 0.5, 0.0)
+		add_child(ball)
+""", "main.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node3D"]\nscript = ExtResource("1")\n'})
+        pictures = []
+        for switch in ("1", "0"):
+            with unittest.mock.patch.dict(os.environ, {"BOULDERCAT_LARGE_UPLOADS": switch}):
+                answer = run("shot", path, "--at", "0.1", "--size", "256x144", "--output", str(self.folder / f"{switch}.png"))
+            self.assertEqual(answer["problems"], [])
+            pictures.append(Path(answer["data"]["pictures"][0]["path"]).read_bytes())
+        self.assertEqual(*pictures)
 
     @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
     def test_quitting_while_scripts_run_on_other_threads(self) -> None:

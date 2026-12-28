@@ -38,7 +38,7 @@ STEP = {
         "expect": {"type": "object", "description": "Must hold after this step, written like until. If not, that is a problem."},
         "actions": {"type": "array", "items": {"type": "string"}, "description": "Input actions held during this step. Everything else is let go."},
         "keys": {"type": "array", "items": {"type": "string"}, "description": "Keys held during this step, such as A, Space, Left."},
-        "mouse": {"type": "object", "description": "In the coordinates of the game: those of click in texts.", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "click": {"enum": ["left", "right", "middle"]}}},
+        "mouse": {"type": "object", "description": "In the coordinates of the game: those of click in texts.", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "click": {"enum": ["left", "right", "middle"]}, "hold": {"enum": ["left", "right", "middle"], "description": "Held during this step, to drag or keep firing."}}},
         "image": {"type": "boolean", "description": "Also return a picture. Only when play_start had window: true."},
         "strip": {"type": "integer", "minimum": 2, "maximum": 16, "description": "Instead of image: this many pictures of the step in one, to see movement."},
         "layout": {"type": "boolean", "description": "Also report texts and buttons that are off screen, cut off, covered or overlapping."},
@@ -83,7 +83,9 @@ class Server:
 
     # Each tool becomes a command line, so both do exactly the same. Values never go through a shell.
     def command(self, name: str, a: dict[str, Any]) -> list[str]:
-        if name in ("doctor", "docs", "features"):
+        if name == "doctor":
+            return [name, *([f"--engine={self.engine_path}"] if self.engine_path else [])]
+        if name in ("docs", "features"):
             return [name, "--", *[str(a[k]) for k in ("words", "name") if a.get(k)]] if a else [name]
         if name == "api":
             return [name, *([f"--engine={self.engine_path}"] if self.engine_path else []), "--", a["words"]]

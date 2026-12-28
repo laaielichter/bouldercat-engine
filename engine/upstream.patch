@@ -1314,6 +1314,31 @@ index d123f3123969043494a42a10351348af215c28e4..e735f0a3c63fd5a4c62423f410877799
  	virtual Vector<uint8_t> pipeline_cache_serialize() override final;
  
  	/*******************/
+diff --git a/editor/doc/editor_help.cpp b/editor/doc/editor_help.cpp
+index 04396c03118c7585cc915b8a9f2dc1986f87b0d8..ddf88569cbf0648d06a0307c0c3e6675a98d2c0f 100644
+--- a/editor/doc/editor_help.cpp
++++ b/editor/doc/editor_help.cpp
+@@ -3156,6 +3156,9 @@ void EditorHelp::_gen_doc_thread(void *p_udata) {
+ }
+ 
+ void EditorHelp::_gen_extensions_docs() {
++	if (!doc) {
++		return; // Called at the end of the frame in which the editor was closed.
++	}
+ 	doc->generate((DocTools::GENERATE_FLAG_SKIP_BASIC_TYPES | DocTools::GENERATE_FLAG_EXTENSION_CLASSES_ONLY));
+ 
+ 	// Append extra doc data, as it gets overridden by the generation step.
+@@ -3173,7 +3176,9 @@ void EditorHelp::load_script_doc_cache() {
+ 		return;
+ 	}
+ 
+-	if (EditorNode::is_cmdline_mode()) {
++	// Without an editor this is a call that was still waiting when the editor was closed, for example after "--import". Going on
++	// would start a thread that nobody waits for anymore, and the program crashes.
++	if (!EditorNode::get_singleton() || EditorNode::is_cmdline_mode()) {
+ 		return;
+ 	}
+ 
 diff --git a/main/main.cpp b/main/main.cpp
 index a1352e6d6706d77b0a47481246ceb40249d7d37b..0973a5cfefacfa1a8b123f4d5f3d2a0b4493033f 100644
 --- a/main/main.cpp
@@ -1719,7 +1744,7 @@ index 330120b23785e9575b156a8de622347a5b412f4f..007bb70ad826f1304f35aa16904560e3
  	virtual void profiling_stop() override;
  	virtual void profiling_set_save_native_calls(bool p_enable) override;
 diff --git a/modules/gdscript/gdscript_byte_codegen.cpp b/modules/gdscript/gdscript_byte_codegen.cpp
-index 12891df0f7bdb04df8310bc03c10a12d8e6d8f78..1e28ed69e4a460be27ed2cf557a894fcdcadf0d7 100644
+index 12891df0f7bdb04df8310bc03c10a12d8e6d8f78..92a12b52ba7b4343821c6f98810c71b51871f667 100644
 --- a/modules/gdscript/gdscript_byte_codegen.cpp
 +++ b/modules/gdscript/gdscript_byte_codegen.cpp
 @@ -190,6 +190,10 @@ GDScriptFunction *GDScriptByteCodeGenerator::write_end() {
@@ -1733,6 +1758,41 @@ index 12891df0f7bdb04df8310bc03c10a12d8e6d8f78..1e28ed69e4a460be27ed2cf557a894fc
  		}
  	}
  
+@@ -876,6 +880,7 @@ void GDScriptByteCodeGenerator::write_get_named(const Address &p_target, const S
+ #endif
+ 		return;
+ 	}
++	bc_remember_result(p_target);
+ 	append_opcode(GDScriptFunction::OPCODE_GET_NAMED);
+ 	append(p_source);
+ 	append(p_target);
+@@ -1094,6 +1099,7 @@ void GDScriptByteCodeGenerator::write_call(const Address &p_target, const Addres
+ 		append(p_arguments.size());
+ 		append(p_function_name);
+ 	} else {
++		bc_remember_result(p_target);
+ 		append_opcode_and_argcount(GDScriptFunction::OPCODE_CALL_RETURN, 2 + p_arguments.size());
+ 		for (int i = 0; i < p_arguments.size(); i++) {
+ 			append(p_arguments[i]);
+diff --git a/modules/gdscript/gdscript_byte_codegen.h b/modules/gdscript/gdscript_byte_codegen.h
+index 92a3982dbb0f8d26d6d9ea4a0f8e784211d28fd3..a0819a3ca40f6763dfc1338f9f1c5de25ef787a5 100644
+--- a/modules/gdscript/gdscript_byte_codegen.h
++++ b/modules/gdscript/gdscript_byte_codegen.h
+@@ -370,6 +370,14 @@ class GDScriptByteCodeGenerator : public GDScriptCodeGenerator {
+ 		return -1; // Unreachable.
+ 	}
+ 
++	// Remembers what type the next instruction has to give, for when a release build gets nothing because its object is null.
++	void bc_remember_result(const Address &p_target) {
++		const GDScriptDataType &type = p_target.type;
++		if (type.kind == GDScriptDataType::BUILTIN && type.builtin_type != Variant::NIL && (p_target.mode != Address::TEMPORARY || type.builtin_type >= Variant::DICTIONARY)) {
++			function->bc_result_types.push_back(Pair<int, GDScriptDataType>(opcodes.size(), type));
++		}
++	}
++
+ 	void append_opcode(GDScriptFunction::Opcode p_code) {
+ 		opcodes.push_back(p_code);
+ 	}
 diff --git a/modules/gdscript/gdscript_compiler.cpp b/modules/gdscript/gdscript_compiler.cpp
 index 4fd867f903c48e1e9df9214d4c105cf3be0463ae..997927132a7490cf19f1b04fccbd8e20d527b0cd 100644
 --- a/modules/gdscript/gdscript_compiler.cpp
@@ -1819,7 +1879,7 @@ index d3d4875964fcf449270107f3546d650ced0f76bd..747542e458d068d634f701cc925076df
  
  /////////////////////
 diff --git a/modules/gdscript/gdscript_function.h b/modules/gdscript/gdscript_function.h
-index 4864112d7af9d33ddd4f391098310814f4c7af91..1bcd9037adc474a6f9ddd7706674f01648974f3f 100644
+index 4864112d7af9d33ddd4f391098310814f4c7af91..8c0f6c582603b1a7c4b5ba6ec1daddf507785dd3 100644
 --- a/modules/gdscript/gdscript_function.h
 +++ b/modules/gdscript/gdscript_function.h
 @@ -67,6 +67,11 @@ public:
@@ -1834,19 +1894,21 @@ index 4864112d7af9d33ddd4f391098310814f4c7af91..1bcd9037adc474a6f9ddd7706674f016
  	bool can_contain_object() const {
  		if (kind == BUILTIN) {
  			switch (builtin_type) {
-@@ -364,6 +369,7 @@ private:
+@@ -364,6 +369,9 @@ private:
  	SelfList<GDScriptFunction> function_list{ this };
  	mutable Variant nil;
  	TightLocalVector<Pair<int, Variant::Type>> temporary_slots;
++	LocalVector<Pair<int, GDScriptDataType>> bc_result_types; // Per instruction, of results whose type the stack doesn't tell.
++	Variant _bc_empty_result_of(int p_instruction, int64_t p_stack_index) const;
 +	uint32_t bc_zero_slots = 0; // This many at the start of `temporary_slots` only need their type.
  	List<StackDebug> stack_debug;
  
  	Vector<int> code;
 diff --git a/modules/gdscript/gdscript_vm.cpp b/modules/gdscript/gdscript_vm.cpp
-index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b1aeb8cc0 100644
+index d765ef590b1d4fabf54a6ff60b926a28a5f15594..0df54cda8a02eadf5cfe502ca3373acfbf604ec0 100644
 --- a/modules/gdscript/gdscript_vm.cpp
 +++ b/modules/gdscript/gdscript_vm.cpp
-@@ -34,9 +34,42 @@
+@@ -34,9 +34,108 @@
  #include "gdscript_lambda_callable.h"
  
  #include "core/object/class_db.h"
@@ -1876,6 +1938,42 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
 +	ERR_PRINT(vformat("BCSCRIPT %s object: %s", p_freed ? "freed" : "null", place));
 +}
 +
++static Variant _bc_empty_value(Variant::Type p_type) {
++	Variant value;
++	if (p_type != Variant::NIL) {
++		Callable::CallError error;
++		Variant::construct(p_type, value, nullptr, 0, error);
++	}
++	return value;
++}
++
++static bool _bc_is_null(const Variant *p_value) {
++	return p_value->get_type() == Variant::NIL || (p_value->get_type() == Variant::OBJECT && !VariantInternal::get_object(p_value)[0]);
++}
++
++// The value of a call that was skipped. Whoever uses it relies on its type and doesn't look: with nothing in it, or with what
++// the previous call left there, the next line would go wrong or crash after all.
++static void _bc_empty_result(const MethodBind *p_method, Variant *r_result) {
++	const PropertyInfo info = p_method->has_return() ? p_method->get_return_info() : PropertyInfo();
++	const auto is_class = [](const String &p_name) { return Variant::get_type_by_name(p_name) == Variant::VARIANT_MAX; };
++	const auto type_of = [&](const String &p_name) { return is_class(p_name) ? Variant::OBJECT : Variant::get_type_by_name(p_name); };
++	const auto class_of = [&](const String &p_name) { return is_class(p_name) ? StringName(p_name) : StringName(); };
++	*r_result = Variant();
++	if (info.type == Variant::ARRAY && info.hint == PROPERTY_HINT_ARRAY_TYPE) {
++		Array array;
++		array.set_typed(type_of(info.hint_string), class_of(info.hint_string), Variant());
++		*r_result = array;
++	} else if (info.type == Variant::DICTIONARY && info.hint == PROPERTY_HINT_DICTIONARY_TYPE && info.hint_string.get_slice_count(";") == 2) {
++		const String key = info.hint_string.get_slicec(';', 0);
++		const String value = info.hint_string.get_slicec(';', 1);
++		Dictionary dictionary;
++		dictionary.set_typed(type_of(key), class_of(key), Variant(), type_of(value), class_of(value), Variant());
++		*r_result = dictionary;
++	} else {
++		*r_result = _bc_empty_value(info.type);
++	}
++}
++
 +static bool _bc_is_freed(const Variant *p_basis) {
 +	if (p_basis->get_type() != Variant::OBJECT) {
 +		return false;
@@ -1884,12 +1982,42 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
 +	p_basis->get_validated_object_with_check(freed);
 +	return freed;
 +}
++
++// An empty value of the type that the instructions after this one rely on. Only for when something went wrong.
++Variant GDScriptFunction::_bc_empty_result_of(int p_instruction, int64_t p_stack_index) const {
++	for (const Pair<int, GDScriptDataType> &result : bc_result_types) {
++		if (result.first != p_instruction) {
++			continue;
++		}
++		const GDScriptDataType &type = result.second;
++		if (type.builtin_type == Variant::ARRAY && type.has_container_element_type(0)) {
++			const GDScriptDataType element = type.get_container_element_type(0);
++			Array array;
++			array.set_typed(element.builtin_type, element.native_type, element.script_type);
++			return array;
++		}
++		if (type.builtin_type == Variant::DICTIONARY && type.has_container_element_types()) {
++			const GDScriptDataType key = type.get_container_element_type_or_variant(0);
++			const GDScriptDataType value = type.get_container_element_type_or_variant(1);
++			Dictionary dictionary;
++			dictionary.set_typed(key.builtin_type, key.native_type, key.script_type, value.builtin_type, value.native_type, value.script_type);
++			return dictionary;
++		}
++		return _bc_empty_value(type.builtin_type);
++	}
++	for (const Pair<int, Variant::Type> &slot : temporary_slots) {
++		if (slot.first == p_stack_index) {
++			return _bc_empty_value(slot.second);
++		}
++	}
++	return Variant();
++}
 +#endif // DEBUG_ENABLED
 +
  #ifdef DEBUG_ENABLED
  
  static bool _profile_count_as_native(const Object *p_base_obj, const StringName &p_methodname) {
-@@ -544,7 +577,13 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -544,7 +643,13 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  		stack = (Variant *)aptr;
  
  		const int non_vararg_arg_count = MIN(p_argcount, _argument_count);
@@ -1903,7 +2031,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  			if (!argument_types[i].has_type()) {
  				memnew_placement(&stack[i + FIXED_ADDRESSES_MAX], Variant(*p_args[i]));
  				continue;
-@@ -609,13 +648,24 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -609,13 +714,24 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  			instruction_args = nullptr;
  		}
  
@@ -1931,7 +2059,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  		script = p_instance->script.ptr();
  	} else {
  		memnew_placement(&stack[ADDR_STACK_SELF], Variant);
-@@ -693,6 +743,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -693,6 +809,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  	} \
  	ip += 1; // Offset to skip instruction argcount.
  
@@ -1946,7 +2074,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  #define GET_INSTRUCTION_ARG(m_v, m_idx) \
  	Variant *m_v = instruction_args[m_idx]
  
-@@ -733,7 +791,10 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -733,7 +857,10 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_VARIANT_PTR(b, 1);
  				GET_VARIANT_PTR(dst, 2);
  				// Compute signatures (types of operands) so it can be optimized when matching.
@@ -1958,7 +2086,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  				uint32_t actual_signature = (a->get_type() << 8) | (b->get_type());
  
  #ifdef DEBUG_ENABLED
-@@ -765,11 +826,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -765,11 +892,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  						op_func(a, b, dst);
  
  						// Check again in case another thread already set it.
@@ -1972,7 +2100,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  						}
  					}
  					initializer_mutex.unlock();
-@@ -1183,6 +1244,28 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1183,6 +1310,28 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GD_ERR_BREAK(indexname < 0 || indexname >= _global_names_count);
  				const StringName *index = &_global_names_ptr[indexname];
  
@@ -2001,14 +2129,14 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  				bool valid;
  				dst->set_named(*index, *value, valid);
  
-@@ -1235,6 +1318,30 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1235,13 +1384,48 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GD_ERR_BREAK(indexname < 0 || indexname >= _global_names_count);
  				const StringName *index = &_global_names_ptr[indexname];
  
 +#ifndef DEBUG_ENABLED
 +				if (unlikely(bc_script_checksum) && _bc_is_freed(src)) {
 +					_bc_report_call(source, name, *index, line, true);
-+					*dst = Variant();
++					*dst = _bc_empty_result_of(ip, dst - stack);
 +					ip += 4;
 +					DISPATCH_OPCODE;
 +				}
@@ -2032,7 +2160,26 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  				bool valid;
  #ifdef DEBUG_ENABLED
  				//allow better error message in cases where src and dst are the same stack position
-@@ -1374,7 +1481,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 				Variant ret = src->get_named(*index, valid);
+ 
+ #else
+-				*dst = src->get_named(*index, valid);
++				{
++					Variant bc_value = src->get_named(*index, valid);
++					if (likely(valid)) {
++						*dst = std::move(bc_value);
++					} else {
++						// `src` and `dst` can be the same place, so first look and then write.
++						if (_bc_is_null(src)) {
++							_bc_report_call(source, name, *index, line, false);
++						}
++						*dst = _bc_empty_result_of(ip, dst - stack);
++					}
++				}
+ #endif
+ #ifdef DEBUG_ENABLED
+ 				if (!valid) {
+@@ -1374,7 +1558,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_VARIANT_PTR(dst, 0);
  				GET_VARIANT_PTR(src, 1);
  
@@ -2041,7 +2188,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  
  				ip += 3;
  			}
-@@ -1910,6 +2017,39 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1910,6 +2094,39 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_INSTRUCTION_ARG(base, argc);
  				Variant **argptrs = instruction_args;
  
@@ -2050,7 +2197,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
 +					_bc_report_call(source, name, *methodname, line, true);
 +					if (call_ret) {
 +						GET_INSTRUCTION_ARG(ret, argc + 1);
-+						*ret = Variant();
++						*ret = _bc_empty_result_of(ip - instr_arg_count - 1, ret - stack);
 +					}
 +					ip += 3;
 +					DISPATCH_OPCODE;
@@ -2081,7 +2228,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  #ifdef DEBUG_ENABLED
  				uint64_t call_time = 0;
  
-@@ -1925,7 +2065,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1925,7 +2142,18 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				if (call_ret) {
  					GET_INSTRUCTION_ARG(ret, argc + 1);
  					base->callp(*methodname, (const Variant **)argptrs, argc, temp_ret, err);
@@ -2089,12 +2236,19 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
 +					if (likely(err.error == Callable::CallError::CALL_OK)) {
 +						*ret = std::move(temp_ret);
 +					} else {
++#ifdef DEBUG_ENABLED
 +						*ret = temp_ret; // The error message below still needs it.
++#else
++						if (_bc_is_null(base)) {
++							_bc_report_call(source, name, *methodname, line, false);
++						}
++						*ret = _bc_empty_result_of(ip - instr_arg_count - 1, ret - stack);
++#endif
 +					}
  #ifdef DEBUG_ENABLED
  					if (ret->get_type() == Variant::NIL) {
  						if (base_type == Variant::OBJECT) {
-@@ -2037,6 +2181,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2037,6 +2265,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_INSTRUCTION_ARG(base, argc);
  
  #ifdef DEBUG_ENABLED
@@ -2102,7 +2256,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  				bool freed = false;
  				Object *base_obj = base->get_validated_object_with_check(freed);
  				if (freed) {
-@@ -2048,6 +2193,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2048,6 +2277,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				}
  #else
  				Object *base_obj = base->operator Object *();
@@ -2115,7 +2269,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  #endif
  				Variant **argptrs = instruction_args;
  
-@@ -2062,10 +2213,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2062,10 +2297,19 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				Callable::CallError err;
  				if (call_ret) {
  					GET_INSTRUCTION_ARG(ret, argc + 1);
@@ -2123,6 +2277,11 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
 +					if (likely(!bc_skip)) {
 +						temp_ret = method->call(base_obj, (const Variant **)argptrs, argc, err);
 +					}
++#ifndef DEBUG_ENABLED
++					else {
++						_bc_empty_result(method, &temp_ret);
++					}
++#endif
  					*ret = temp_ret;
  				} else {
 -					temp_ret = method->call(base_obj, (const Variant **)argptrs, argc, err);
@@ -2132,7 +2291,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  				}
  
  #ifdef DEBUG_ENABLED
-@@ -2282,6 +2437,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2282,6 +2526,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_INSTRUCTION_ARG(base, argc);
  
  #ifdef DEBUG_ENABLED
@@ -2140,7 +2299,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  				bool freed = false;
  				Object *base_obj = base->get_validated_object_with_check(freed);
  				if (freed) {
-@@ -2293,6 +2449,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2293,6 +2538,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				}
  #else
  				Object *base_obj = *VariantInternal::get_object(base);
@@ -2153,7 +2312,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  #endif
  
  				Variant **argptrs = instruction_args;
-@@ -2305,7 +2467,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2305,7 +2556,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  #endif
  
  				GET_INSTRUCTION_ARG(ret, argc + 1);
@@ -2161,10 +2320,15 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
 +				if (likely(!bc_skip)) {
 +					method->validated_call(base_obj, (const Variant **)argptrs, ret);
 +				}
++#ifndef DEBUG_ENABLED
++				else {
++					_bc_empty_result(method, ret);
++				}
++#endif
  
  #ifdef DEBUG_ENABLED
  				if (GDScriptLanguage::get_singleton()->profiling && GDScriptLanguage::get_singleton()->profile_native_calls) {
-@@ -2335,6 +2499,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2335,6 +2593,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				GET_INSTRUCTION_ARG(base, argc);
  #ifdef DEBUG_ENABLED
@@ -2172,7 +2336,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  				bool freed = false;
  				Object *base_obj = base->get_validated_object_with_check(freed);
  				if (freed) {
-@@ -2346,6 +2511,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2346,6 +2605,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				}
  #else
  				Object *base_obj = *VariantInternal::get_object(base);
@@ -2185,7 +2349,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  #endif
  				Variant **argptrs = instruction_args;
  #ifdef DEBUG_ENABLED
-@@ -2357,7 +2528,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2357,7 +2622,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				GET_INSTRUCTION_ARG(ret, argc + 1);
  				VariantInternal::initialize(ret, Variant::NIL);
@@ -2196,7 +2360,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  
  #ifdef DEBUG_ENABLED
  				if (GDScriptLanguage::get_singleton()->profiling && GDScriptLanguage::get_singleton()->profile_native_calls) {
-@@ -2750,7 +2923,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2750,7 +3017,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				GET_VARIANT_PTR(test, 0);
  
@@ -2205,7 +2369,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  
  				if (result) {
  					int to = _code_ptr[ip + 2];
-@@ -2767,7 +2940,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2767,7 +3034,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				GET_VARIANT_PTR(test, 0);
  
@@ -2214,7 +2378,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  
  				if (!result) {
  					int to = _code_ptr[ip + 2];
-@@ -2803,7 +2976,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2803,7 +3070,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  			OPCODE(OPCODE_RETURN) {
  				CHECK_SPACE(2);
  				GET_VARIANT_PTR(r, 0);
@@ -2223,7 +2387,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  #ifdef DEBUG_ENABLED
  				exit_ok = true;
  #endif
-@@ -2833,7 +3006,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2833,7 +3100,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  						OPCODE_BREAK;
  					}
  				} else {
@@ -2232,7 +2396,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  				}
  #ifdef DEBUG_ENABLED
  				exit_ok = true;
-@@ -2956,7 +3129,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2956,7 +3223,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  #endif // DEBUG_ENABLED
  					OPCODE_BREAK;
  				}
@@ -2241,7 +2405,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  
  #ifdef DEBUG_ENABLED
  				exit_ok = true;
-@@ -3021,7 +3194,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -3021,7 +3288,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  						OPCODE_BREAK;
  					}
  				}
@@ -2250,7 +2414,7 @@ index d765ef590b1d4fabf54a6ff60b926a28a5f15594..81c554b53fbfdacefd82c8f68504263b
  
  #ifdef DEBUG_ENABLED
  				exit_ok = true;
-@@ -4015,7 +4188,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -4015,7 +4282,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  	// We deliberately avoid calling the destructor for `ADDR_STACK_CLASS`, since we initialized it
  	// without incrementing any reference count that it might have.
@@ -5996,7 +6160,7 @@ index 088edc830d25336447d5c66b6cda73d1e425a0bf..94403ba58678187dd0a256101118fa6c
  		}
  	}
 diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
-index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a76930fc6e 100644
+index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..518296d3da60d4720a6198695ebd56fe89a1ac99 100644
 --- a/servers/rendering/rendering_device.cpp
 +++ b/servers/rendering/rendering_device.cpp
 @@ -32,6 +32,7 @@
@@ -6016,7 +6180,154 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  #include "servers/rendering/shader_include_db.h"
  
  #include "modules/modules_enabled.gen.h"
-@@ -3679,6 +3682,41 @@ RenderingDevice::FramebufferFormatID RenderingDevice::framebuffer_format_create_
+@@ -930,8 +933,19 @@ Error RenderingDevice::_buffer_initialize(Buffer *p_buffer, Span<uint8_t> p_data
+ 		driver->buffer_unmap(p_buffer->driver_id);
+ 	} else {
+ 		// Otherwise, use a transfer worker.
++		uint8_t *large_ptr = nullptr;
++		const RDD::BufferID large_buffer = _bc_large_upload_create(p_data.size(), large_ptr);
++		if (large_buffer) {
++			memcpy(large_ptr, p_data.ptr(), p_data.size());
++			driver->buffer_unmap(large_buffer);
++		}
++
+ 		uint32_t transfer_worker_offset;
+-		TransferWorker *transfer_worker = _acquire_transfer_worker(p_data.size(), p_required_align, transfer_worker_offset);
++		TransferWorker *transfer_worker = _acquire_transfer_worker(large_buffer ? 0 : p_data.size(), large_buffer ? 0 : p_required_align, transfer_worker_offset, bool(large_buffer));
++		if (large_buffer) {
++			_bc_large_upload_attach(transfer_worker, large_buffer, p_data.size());
++			transfer_worker_offset = 0;
++		}
+ 		p_buffer->transfer_worker_index = transfer_worker->index;
+ 
+ 		{
+@@ -939,19 +953,21 @@ Error RenderingDevice::_buffer_initialize(Buffer *p_buffer, Span<uint8_t> p_data
+ 			p_buffer->transfer_worker_operation = ++transfer_worker->operations_counter;
+ 		}
+ 
+-		// Copy to the worker's staging buffer.
+-		uint8_t *data_ptr = driver->buffer_map(transfer_worker->staging_buffer);
+-		ERR_FAIL_NULL_V(data_ptr, ERR_CANT_CREATE);
++		if (!large_buffer) {
++			// Copy to the worker's staging buffer.
++			uint8_t *data_ptr = driver->buffer_map(transfer_worker->staging_buffer);
++			ERR_FAIL_NULL_V(data_ptr, ERR_CANT_CREATE);
+ 
+-		memcpy(data_ptr + transfer_worker_offset, p_data.ptr(), p_data.size());
+-		driver->buffer_unmap(transfer_worker->staging_buffer);
++			memcpy(data_ptr + transfer_worker_offset, p_data.ptr(), p_data.size());
++			driver->buffer_unmap(transfer_worker->staging_buffer);
++		}
+ 
+ 		// Copy from the staging buffer to the real buffer.
+ 		RDD::BufferCopyRegion region;
+ 		region.src_offset = transfer_worker_offset;
+ 		region.dst_offset = 0;
+ 		region.size = p_data.size();
+-		driver->command_copy_buffer(transfer_worker->command_buffer, transfer_worker->staging_buffer, p_buffer->driver_id, region);
++		driver->command_copy_buffer(transfer_worker->command_buffer, large_buffer ? large_buffer : transfer_worker->staging_buffer, p_buffer->driver_id, region);
+ 
+ 		_release_transfer_worker(transfer_worker);
+ 	}
+@@ -2202,35 +2218,45 @@ Error RenderingDevice::_texture_initialize(RID p_texture, uint32_t p_layer, cons
+ 	TransferWorker *transfer_worker = nullptr;
+ 	const uint8_t *read_ptr = p_data.ptr();
+ 	uint8_t *write_ptr = nullptr;
++	RDD::BufferID large_buffer;
++	LocalVector<RDD::BufferTextureCopyRegion> large_regions;
++	// Everything that needs the worker before the first copy is recorded.
++	const auto prepare_worker = [&]() {
++		texture->transfer_worker_index = transfer_worker->index;
++
++		{
++			MutexLock lock(transfer_worker->operations_mutex);
++			texture->transfer_worker_operation = ++transfer_worker->operations_counter;
++		}
++
++		if (driver->api_trait_get(RDD::API_TRAIT_HONORS_PIPELINE_BARRIERS) && driver->api_trait_get(RDD::API_TRAIT_TEXTURES_REQUIRE_LAYOUT_TRANSITIONS)) {
++			// Transition the texture to the optimal layout.
++			RDD::TextureBarrier tb;
++			tb.texture = texture->driver_id;
++			tb.dst_access = RDD::BARRIER_ACCESS_COPY_WRITE_BIT;
++			tb.prev_layout = RDD::TEXTURE_LAYOUT_UNDEFINED;
++			tb.next_layout = p_dst_layout;
++			tb.subresources.aspect = texture->barrier_aspect_flags;
++			tb.subresources.mipmap_count = texture->mipmaps;
++			tb.subresources.base_layer = p_layer;
++			tb.subresources.layer_count = 1;
++			driver->command_pipeline_barrier(transfer_worker->command_buffer, RDD::PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, RDD::PIPELINE_STAGE_COPY_BIT, {}, {}, tb, {});
++		}
++	};
+ 	for (uint32_t pass = 0; pass < 2; pass++) {
+ 		const bool copy_pass = (pass == 1);
+ 		if (copy_pass) {
++			large_buffer = _bc_large_upload_create(staging_local_offset, write_ptr);
++		}
++		if (copy_pass && large_buffer) {
++			staging_local_offset = 0;
++		} else if (copy_pass) {
+ 			transfer_worker = _acquire_transfer_worker(staging_local_offset, required_align, staging_worker_offset);
+-			texture->transfer_worker_index = transfer_worker->index;
+-
+-			{
+-				MutexLock lock(transfer_worker->operations_mutex);
+-				texture->transfer_worker_operation = ++transfer_worker->operations_counter;
+-			}
+-
+ 			staging_local_offset = 0;
+ 
+ 			write_ptr = driver->buffer_map(transfer_worker->staging_buffer);
+ 			ERR_FAIL_NULL_V(write_ptr, ERR_CANT_CREATE);
+-
+-			if (driver->api_trait_get(RDD::API_TRAIT_HONORS_PIPELINE_BARRIERS) && driver->api_trait_get(RDD::API_TRAIT_TEXTURES_REQUIRE_LAYOUT_TRANSITIONS)) {
+-				// Transition the texture to the optimal layout.
+-				RDD::TextureBarrier tb;
+-				tb.texture = texture->driver_id;
+-				tb.dst_access = RDD::BARRIER_ACCESS_COPY_WRITE_BIT;
+-				tb.prev_layout = RDD::TEXTURE_LAYOUT_UNDEFINED;
+-				tb.next_layout = p_dst_layout;
+-				tb.subresources.aspect = texture->barrier_aspect_flags;
+-				tb.subresources.mipmap_count = texture->mipmaps;
+-				tb.subresources.base_layer = p_layer;
+-				tb.subresources.layer_count = 1;
+-				driver->command_pipeline_barrier(transfer_worker->command_buffer, RDD::PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, RDD::PIPELINE_STAGE_COPY_BIT, {}, {}, tb, {});
+-			}
++			prepare_worker();
+ 		}
+ 
+ 		uint32_t mipmap_offset = 0;
+@@ -2270,7 +2296,11 @@ Error RenderingDevice::_texture_initialize(RID p_texture, uint32_t p_layer, cons
+ 					copy_region.texture_subresource.layer = p_layer;
+ 					copy_region.texture_offset = Vector3i(0, 0, z);
+ 					copy_region.texture_region_size = Vector3i(logic_width, logic_height, 1);
+-					driver->command_copy_buffer_to_texture(transfer_worker->command_buffer, transfer_worker->staging_buffer, texture->driver_id, p_dst_layout, copy_region);
++					if (large_buffer) {
++						large_regions.push_back(copy_region);
++					} else {
++						driver->command_copy_buffer_to_texture(transfer_worker->command_buffer, transfer_worker->staging_buffer, texture->driver_id, p_dst_layout, copy_region);
++					}
+ 				}
+ 
+ 				staging_local_offset += to_allocate;
+@@ -2282,7 +2312,16 @@ Error RenderingDevice::_texture_initialize(RID p_texture, uint32_t p_layer, cons
+ 		}
+ 
+ 		if (copy_pass) {
+-			driver->buffer_unmap(transfer_worker->staging_buffer);
++			if (large_buffer) {
++				driver->buffer_unmap(large_buffer);
++				uint32_t unused_offset = 0;
++				transfer_worker = _acquire_transfer_worker(0, 0, unused_offset, true);
++				_bc_large_upload_attach(transfer_worker, large_buffer, staging_local_offset);
++				prepare_worker();
++				driver->command_copy_buffer_to_texture(transfer_worker->command_buffer, large_buffer, texture->driver_id, p_dst_layout, large_regions);
++			} else {
++				driver->buffer_unmap(transfer_worker->staging_buffer);
++			}
+ 
+ 			// If the texture does not have a tracker, it means it must be transitioned to the sampling state.
+ 			if (texture->draw_tracker == nullptr && driver->api_trait_get(RDD::API_TRAIT_HONORS_PIPELINE_BARRIERS) && driver->api_trait_get(RDD::API_TRAIT_TEXTURES_REQUIRE_LAYOUT_TRANSITIONS)) {
+@@ -3679,6 +3718,41 @@ RenderingDevice::FramebufferFormatID RenderingDevice::framebuffer_format_create_
  	return id;
  }
  
@@ -6058,7 +6369,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  RenderingDevice::TextureSamples RenderingDevice::framebuffer_format_get_texture_samples(FramebufferFormatID p_format, uint32_t p_pass) {
  	_THREAD_SAFE_METHOD_
  
-@@ -5074,19 +5112,22 @@ RID RenderingDevice::render_pipeline_create(RID p_shader, FramebufferFormatID p_
+@@ -5074,19 +5148,22 @@ RID RenderingDevice::render_pipeline_create(RID p_shader, FramebufferFormatID p_
  	}
  
  	RenderPipeline pipeline;
@@ -6094,7 +6405,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  
  	// Don't print error when it's expected.
  	if (unlikely(!pipeline.driver_id && driver->get_driver_workarounds().dont_print_on_render_pipeline_creation_failure)) {
-@@ -5180,7 +5221,10 @@ RID RenderingDevice::compute_pipeline_create(RID p_shader, const Vector<Pipeline
+@@ -5180,7 +5257,10 @@ RID RenderingDevice::compute_pipeline_create(RID p_shader, const Vector<Pipeline
  	}
  
  	ComputePipeline pipeline;
@@ -6106,7 +6417,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  	ERR_FAIL_COND_V(!pipeline.driver_id, RID());
  
  	if (pipeline_cache_enabled) {
-@@ -6128,6 +6172,14 @@ void RenderingDevice::draw_list_set_push_constant(DrawListID p_list, const void
+@@ -6128,6 +6208,14 @@ void RenderingDevice::draw_list_set_push_constant(DrawListID p_list, const void
  }
  
  void RenderingDevice::draw_list_draw(DrawListID p_list, bool p_use_indices, uint32_t p_instances, uint32_t p_procedural_vertices) {
@@ -6121,7 +6432,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  	ERR_RENDER_THREAD_GUARD();
  
  	ERR_FAIL_COND(!draw_list.active);
-@@ -6262,7 +6314,7 @@ void RenderingDevice::draw_list_draw(DrawListID p_list, bool p_use_indices, uint
+@@ -6262,7 +6350,7 @@ void RenderingDevice::draw_list_draw(DrawListID p_list, bool p_use_indices, uint
  				"Index amount (" + itos(to_draw) + ") must be a multiple of the amount of indices required by the render primitive (" + itos(draw_list.validation.pipeline_primitive_divisor) + ").");
  #endif
  
@@ -6130,7 +6441,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  	} else {
  		uint32_t to_draw;
  
-@@ -6284,7 +6336,7 @@ void RenderingDevice::draw_list_draw(DrawListID p_list, bool p_use_indices, uint
+@@ -6284,7 +6372,7 @@ void RenderingDevice::draw_list_draw(DrawListID p_list, bool p_use_indices, uint
  				"Vertex amount (" + itos(to_draw) + ") must be a multiple of the amount of vertices required by the render primitive (" + itos(draw_list.validation.pipeline_primitive_divisor) + ").");
  #endif
  
@@ -6139,7 +6450,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  	}
  
  	draw_list.state.draw_count++;
-@@ -6726,6 +6778,7 @@ void RenderingDevice::raytracing_list_trace_rays(RaytracingListID p_list, uint32
+@@ -6726,6 +6814,7 @@ void RenderingDevice::raytracing_list_trace_rays(RaytracingListID p_list, uint32
  			draw_graph.add_raytracing_list_bind_uniform_set(raytracing_list.state.layout_defining_shader_driver_id, raytracing_list.state.sets[i].uniform_set_driver_id, i);
  
  			UniformSet *uniform_set = uniform_set_owner.get_or_null(raytracing_list.state.sets[i].uniform_set);
@@ -6147,7 +6458,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  			_uniform_set_update_shared(uniform_set);
  
  			draw_graph.add_raytracing_list_usages(uniform_set->draw_trackers, uniform_set->draw_trackers_usage);
-@@ -7046,6 +7099,7 @@ void RenderingDevice::compute_list_dispatch(ComputeListID p_list, uint32_t p_x_g
+@@ -7046,6 +7135,7 @@ void RenderingDevice::compute_list_dispatch(ComputeListID p_list, uint32_t p_x_g
  				draw_graph.add_compute_list_bind_uniform_set(compute_list.state.pipeline_shader_driver_id, compute_list.state.sets[i].uniform_set_driver_id, i);
  			}
  			UniformSet *uniform_set = uniform_set_owner.get_or_null(compute_list.state.sets[i].uniform_set);
@@ -6155,7 +6466,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  			_uniform_set_update_shared(uniform_set);
  			_uniform_set_update_clears(uniform_set);
  
-@@ -7183,6 +7237,7 @@ void RenderingDevice::compute_list_dispatch_indirect(ComputeListID p_list, RID p
+@@ -7183,6 +7273,7 @@ void RenderingDevice::compute_list_dispatch_indirect(ComputeListID p_list, RID p
  			last_set_index = i;
  
  			UniformSet *uniform_set = uniform_set_owner.get_or_null(compute_list.state.sets[i].uniform_set);
@@ -6163,7 +6474,131 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  			_uniform_set_update_shared(uniform_set);
  			_uniform_set_update_clears(uniform_set);
  
-@@ -8635,6 +8690,9 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
+@@ -7262,7 +7353,42 @@ static uint32_t _get_alignment_offset(uint32_t p_offset, uint32_t p_required_ali
+ 	return alignment_offset;
+ }
+ 
+-RenderingDevice::TransferWorker *RenderingDevice::_acquire_transfer_worker(uint32_t p_transfer_size, uint32_t p_required_align, uint32_t &r_staging_offset) {
++// A worker is locked while data is copied to its buffer. At the end of a frame, drawing locks the workers of which it needs
++// something, so it waited for the copy of a large picture or model on a loading thread, even one it didn't need. A large upload
++// gets a buffer of its own that is filled before the worker is locked. Returns nothing when the upload isn't large.
++RDD::BufferID RenderingDevice::_bc_large_upload_create(uint32_t p_size, uint8_t *&r_data) {
++	static const bool enabled = BcSwitch("large_uploads", true).enabled();
++	if (!enabled || p_size < 1024 * 1024) {
++		return RDD::BufferID();
++	}
++	RDD::BufferID buffer = driver->buffer_create(p_size, RDD::BUFFER_USAGE_TRANSFER_FROM_BIT, RDD::MEMORY_ALLOCATION_TYPE_CPU, frames_drawn);
++	if (!buffer) {
++		return RDD::BufferID();
++	}
++	r_data = driver->buffer_map(buffer);
++	if (!r_data) {
++		driver->buffer_free(buffer);
++		return RDD::BufferID();
++	}
++	return buffer;
++}
++
++// The worker frees the buffer once the GPU has copied it. Call this before the operation of this upload is counted.
++void RenderingDevice::_bc_large_upload_attach(TransferWorker *p_transfer_worker, RDD::BufferID p_buffer, uint32_t p_size) {
++	const uint64_t most = 64 * 1024 * 1024;
++	if (p_transfer_worker->bc_large_size > 0 && p_transfer_worker->bc_large_size + p_size > most) {
++		// A worker is only sent off when drawing needs it. Without this, loading much in a row would fill the memory.
++		_end_transfer_worker(p_transfer_worker);
++		_submit_transfer_worker(p_transfer_worker);
++		_wait_for_transfer_worker(p_transfer_worker);
++		driver->command_buffer_begin(p_transfer_worker->command_buffer);
++		p_transfer_worker->recording = true;
++	}
++	p_transfer_worker->bc_large_buffers.push_back(p_buffer);
++	p_transfer_worker->bc_large_size += p_size;
++}
++
++RenderingDevice::TransferWorker *RenderingDevice::_acquire_transfer_worker(uint32_t p_transfer_size, uint32_t p_required_align, uint32_t &r_staging_offset, bool p_large) {
+ 	// Find the first worker that is not currently executing anything and has enough size for the transfer.
+ 	// If no workers are available, we make a new one. If we're not allowed to make new ones, we wait until one of them is available.
+ 	TransferWorker *transfer_worker = nullptr;
+@@ -7273,8 +7399,20 @@ RenderingDevice::TransferWorker *RenderingDevice::_acquire_transfer_worker(uint3
+ 		MutexLock pool_lock(transfer_worker_pool_mutex);
+ 
+ 		// If no workers are available and we've reached the max pool capacity, wait until one of them becomes available.
+-		bool transfer_worker_pool_full = transfer_worker_pool_size >= transfer_worker_pool_max_size;
+-		while (transfer_worker_pool_available_list.is_empty() && transfer_worker_pool_full) {
++		// Large uploads have workers of their own. Otherwise a frame that draws something small would wait until the GPU has copied
++		// the large one that happens to be in the same command buffer.
++		const uint32_t workers_of_kind = p_large ? bc_large_workers : transfer_worker_pool_size - bc_large_workers;
++		const uint32_t workers_of_kind_max = p_large ? BC_LARGE_WORKERS_MAX : transfer_worker_pool_max_size - BC_LARGE_WORKERS_MAX;
++		const bool transfer_worker_pool_full = workers_of_kind >= workers_of_kind_max;
++		const auto none_available = [&]() {
++			for (const uint32_t worker_index : transfer_worker_pool_available_list) {
++				if (transfer_worker_pool[worker_index]->bc_for_large == p_large) {
++					return false;
++				}
++			}
++			return true;
++		};
++		while (transfer_worker_pool_full && none_available()) {
+ 			transfer_worker_pool_condition.wait(pool_lock);
+ 		}
+ 
+@@ -7282,6 +7420,9 @@ RenderingDevice::TransferWorker *RenderingDevice::_acquire_transfer_worker(uint3
+ 		for (uint32_t i = 0; i < transfer_worker_pool_available_list.size(); i++) {
+ 			uint32_t worker_index = transfer_worker_pool_available_list[i];
+ 			TransferWorker *candidate_worker = transfer_worker_pool[worker_index];
++			if (candidate_worker->bc_for_large != p_large) {
++				continue;
++			}
+ 			candidate_worker->thread_mutex.lock();
+ 
+ 			// Figure out if the worker can fit the transfer.
+@@ -7344,6 +7485,8 @@ RenderingDevice::TransferWorker *RenderingDevice::_acquire_transfer_worker(uint3
+ 			transfer_worker->command_pool = driver->command_pool_create(transfer_queue_family, RDD::COMMAND_BUFFER_TYPE_PRIMARY);
+ 			transfer_worker->command_buffer = driver->command_buffer_create(transfer_worker->command_pool);
+ 			transfer_worker->index = transfer_worker_index;
++			transfer_worker->bc_for_large = p_large;
++			bc_large_workers += p_large;
+ 			transfer_worker_pool[transfer_worker_index] = transfer_worker;
+ 			transfer_worker_operation_used_by_draw[transfer_worker_index] = 0;
+ 			transfer_worker->thread_mutex.lock();
+@@ -7408,7 +7551,7 @@ void RenderingDevice::_release_transfer_worker(TransferWorker *p_transfer_worker
+ 	transfer_worker_pool_mutex.lock();
+ 	transfer_worker_pool_available_list.push_back(p_transfer_worker->index);
+ 	transfer_worker_pool_mutex.unlock();
+-	transfer_worker_pool_condition.notify_one();
++	transfer_worker_pool_condition.notify_all(); // The first one waiting may need the other kind.
+ }
+ 
+ void RenderingDevice::_end_transfer_worker(TransferWorker *p_transfer_worker) {
+@@ -7437,6 +7580,11 @@ void RenderingDevice::_wait_for_transfer_worker(TransferWorker *p_transfer_worke
+ 	driver->command_pool_reset(p_transfer_worker->command_pool);
+ 	p_transfer_worker->staging_buffer_size_in_use = 0;
+ 	p_transfer_worker->submitted = false;
++	for (const RDD::BufferID &buffer : p_transfer_worker->bc_large_buffers) {
++		driver->buffer_free(buffer);
++	}
++	p_transfer_worker->bc_large_buffers.clear();
++	p_transfer_worker->bc_large_size = 0;
+ 
+ 	{
+ 		MutexLock lock(p_transfer_worker->operations_mutex);
+@@ -7548,12 +7696,15 @@ void RenderingDevice::_free_transfer_workers() {
+ 	for (uint32_t i = 0; i < transfer_worker_pool_size; i++) {
+ 		TransferWorker *worker = transfer_worker_pool[i];
+ 		driver->fence_free(worker->command_fence);
+-		driver->buffer_free(worker->staging_buffer);
++		if (worker->staging_buffer) { // Not there when all its uploads were large.
++			driver->buffer_free(worker->staging_buffer);
++		}
+ 		driver->command_pool_free(worker->command_pool);
+ 		memdelete(worker);
+ 	}
+ 
+ 	transfer_worker_pool_size = 0;
++	bc_large_workers = 0;
+ }
+ 
+ /***********************/
+@@ -8635,6 +8786,9 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
  
  	frame = 0;
  	max_timestamp_query_elements = GLOBAL_GET("debug/settings/profiler/max_timestamp_query_elements");
@@ -6173,7 +6608,16 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  
  	device = context->device_get(device_index);
  	err = driver->initialize(device_index, frame_count);
-@@ -8848,7 +8906,8 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
+@@ -8699,7 +8853,7 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
+ 	}
+ 
+ 	// Use the processor count as the max amount of transfer workers that can be created.
+-	transfer_worker_pool_max_size = OS::get_singleton()->get_processor_count();
++	transfer_worker_pool_max_size = OS::get_singleton()->get_processor_count() + BC_LARGE_WORKERS_MAX;
+ 
+ 	// Pre-allocate to avoid locking a mutex when indexing into them.
+ 	transfer_worker_pool.resize(transfer_worker_pool_max_size);
+@@ -8848,7 +9002,8 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
  	raytracing_list = RaytracingList();
  
  	bool project_pipeline_cache_enable = GLOBAL_GET("rendering/rendering_device/pipeline_cache/enable");
@@ -6183,7 +6627,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  		// Only the instance that is not a local device and is also the singleton is allowed to manage a pipeline cache.
  		pipeline_cache_file_path = vformat("user://vulkan/pipelines.%s.%s",
  				OS::get_singleton()->get_current_rendering_method(),
-@@ -8861,8 +8920,12 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
+@@ -8861,8 +9016,12 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
  		Vector<uint8_t> cache_data = _load_pipeline_cache();
  		pipeline_cache_enabled = driver->pipeline_cache_create(cache_data);
  		if (pipeline_cache_enabled) {
@@ -6198,7 +6642,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  		}
  	}
  
-@@ -8875,6 +8938,11 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
+@@ -8875,6 +9034,11 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
  Vector<uint8_t> RenderingDevice::_load_pipeline_cache() {
  	DirAccess::make_dir_recursive_absolute(pipeline_cache_file_path.get_base_dir());
  
@@ -6210,7 +6654,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  	if (FileAccess::exists(pipeline_cache_file_path)) {
  		Error file_error;
  		Vector<uint8_t> file_data = FileAccess::get_file_as_bytes(pipeline_cache_file_path, &file_error);
-@@ -8889,6 +8957,18 @@ void RenderingDevice::update_pipeline_cache(bool p_closing) {
+@@ -8889,6 +9053,18 @@ void RenderingDevice::update_pipeline_cache(bool p_closing) {
  
  	_THREAD_SAFE_METHOD_
  
@@ -6229,7 +6673,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  	{
  		bool still_saving = pipeline_cache_save_task != WorkerThreadPool::INVALID_TASK_ID && !WorkerThreadPool::get_singleton()->is_task_completed(pipeline_cache_save_task);
  		if (still_saving) {
-@@ -8905,7 +8985,7 @@ void RenderingDevice::update_pipeline_cache(bool p_closing) {
+@@ -8905,7 +9081,7 @@ void RenderingDevice::update_pipeline_cache(bool p_closing) {
  	{
  		size_t new_pipelines_cache_size = driver->pipeline_cache_query_size();
  		ERR_FAIL_COND(!new_pipelines_cache_size);
@@ -6238,7 +6682,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  
  		bool must_save = false;
  
-@@ -8914,9 +8994,15 @@ void RenderingDevice::update_pipeline_cache(bool p_closing) {
+@@ -8914,9 +9090,15 @@ void RenderingDevice::update_pipeline_cache(bool p_closing) {
  		} else {
  			float save_interval = GLOBAL_GET("rendering/rendering_device/pipeline_cache/save_chunk_size_mb");
  			must_save = difference > 0 && difference / (1024.0f * 1024.0f) >= save_interval;
@@ -6254,7 +6698,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  			pipeline_cache_size = new_pipelines_cache_size;
  		} else {
  			return;
-@@ -8933,15 +9019,35 @@ void RenderingDevice::update_pipeline_cache(bool p_closing) {
+@@ -8933,15 +9115,35 @@ void RenderingDevice::update_pipeline_cache(bool p_closing) {
  void RenderingDevice::_save_pipeline_cache(void *p_data) {
  	RenderingDevice *self = static_cast<RenderingDevice *>(p_data);
  
@@ -6293,7 +6737,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..85910dd0bc4018ccd0f38a877cb862a7
  	if (f.is_valid()) {
  		f->store_buffer(cache_blob);
 diff --git a/servers/rendering/rendering_device.h b/servers/rendering/rendering_device.h
-index f54a109b61f93028e4f573b3839b2299efee89b4..e7c14abfa5a0cea5c830a989c0ac97d658fa82fb 100644
+index f54a109b61f93028e4f573b3839b2299efee89b4..d53e85ef0a9483ccdac1814b7a197492ea621b02 100644
 --- a/servers/rendering/rendering_device.h
 +++ b/servers/rendering/rendering_device.h
 @@ -713,6 +713,10 @@ public:
@@ -6334,6 +6778,36 @@ index f54a109b61f93028e4f573b3839b2299efee89b4..e7c14abfa5a0cea5c830a989c0ac97d6
  	void draw_list_draw_indirect(DrawListID p_list, bool p_use_indices, RID p_buffer, uint32_t p_offset = 0, uint32_t p_draw_count = 1, uint32_t p_stride = 0);
  
  	void draw_list_set_viewport(DrawListID p_list, const Rect2i &p_rect);
+@@ -1708,6 +1718,9 @@ private:
+ 		uint32_t max_transfer_size = 0;
+ 		uint32_t staging_buffer_size_in_use = 0;
+ 		uint32_t staging_buffer_size_allocated = 0;
++		LocalVector<RDD::BufferID> bc_large_buffers; // Each belongs to one large upload, and goes when the copy is done.
++		uint64_t bc_large_size = 0;
++		bool bc_for_large = false;
+ 		RDD::CommandBufferID command_buffer;
+ 		RDD::CommandPoolID command_pool;
+ 		RDD::FenceID command_fence;
+@@ -1724,6 +1737,8 @@ private:
+ 	TightLocalVector<TransferWorker *> transfer_worker_pool;
+ 	uint32_t transfer_worker_pool_size = 0;
+ 	uint32_t transfer_worker_pool_max_size = 1;
++	uint32_t bc_large_workers = 0; // How many of the pool are for large uploads.
++	static constexpr uint32_t BC_LARGE_WORKERS_MAX = 2;
+ 	TightLocalVector<uint64_t> transfer_worker_operation_used_by_draw;
+ 	LocalVector<uint32_t> transfer_worker_pool_available_list;
+ 	LocalVector<RDD::TextureBarrier> transfer_worker_pool_texture_barriers;
+@@ -1731,7 +1746,9 @@ private:
+ 	BinaryMutex transfer_worker_pool_texture_barriers_mutex;
+ 	ConditionVariable transfer_worker_pool_condition;
+ 
+-	TransferWorker *_acquire_transfer_worker(uint32_t p_transfer_size, uint32_t p_required_align, uint32_t &r_staging_offset);
++	RDD::BufferID _bc_large_upload_create(uint32_t p_size, uint8_t *&r_data);
++	void _bc_large_upload_attach(TransferWorker *p_transfer_worker, RDD::BufferID p_buffer, uint32_t p_size);
++	TransferWorker *_acquire_transfer_worker(uint32_t p_transfer_size, uint32_t p_required_align, uint32_t &r_staging_offset, bool p_large = false);
+ 	void _release_transfer_worker(TransferWorker *p_transfer_worker);
+ 	void _end_transfer_worker(TransferWorker *p_transfer_worker);
+ 	void _submit_transfer_worker(TransferWorker *p_transfer_worker, VectorView<RDD::SemaphoreID> p_signal_semaphores = VectorView<RDD::SemaphoreID>());
 diff --git a/servers/rendering/rendering_device_commons.h b/servers/rendering/rendering_device_commons.h
 index 0e40f7549712393747f52a677a957ff98addea83..a02b82039730e22ec483ac88461df542dbea4683 100644
 --- a/servers/rendering/rendering_device_commons.h

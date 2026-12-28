@@ -149,7 +149,7 @@ explanation, only their parameters. It doesn't know the classes of your own proj
 - A `Control` that covers the screen catches the mouse. Set `mouse_filter = 2` on backgrounds.
 - 3D needs a current camera, a light, and something in front of the camera. `shot` warns about a picture of one color.
 - `queue_free()` works at the end of the frame. The node still exists until then.
-- Add a `class_name` and use it elsewhere: run `check`, which refreshes the list of class names.
+- Add a `class_name` and use it elsewhere: the next command refreshes the list of class names. New pictures and sounds are imported by it too.
 
 ## An input action
 
