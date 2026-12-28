@@ -9,6 +9,8 @@ First version, experimental.
 - `./bouldercat`: doctor, setup, build, new, check, run, test, shot, bench, play, train, features, docs and mcp.
 - Templates: 2d, 3d and balance.
 
+- A game made with `new` starts with the logo of Bouldercat, also on the official Godot. See `docs/writing-games.md`.
+
 Repaired after a new agent built a game with only this repository:
 
 - A click in `play` lands where `texts` says, whatever the size of the window. Without a window the game has its own size.

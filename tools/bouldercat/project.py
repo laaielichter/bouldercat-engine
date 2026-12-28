@@ -22,6 +22,7 @@ from .scenes import Scenes
 
 HARNESS = REPO / "runtime" / "harness.gd"
 MARK = "@@BC "
+SPLASH = "res://addons/bouldercat/splash.png"
 FPS = 60  # The clock in every mode except bench: each frame is 1/60 s, however long it takes to compute.
 
 
@@ -403,7 +404,9 @@ def new(result: Result, folder: str, template: str) -> None:
     shutil.copytree(REPO / "addons", target / "addons", dirs_exist_ok=True)
     config = target / "project.godot"
     name = re.sub(r'["\\\n]', "", target.name)
-    config.write_text(re.sub(r'config/name=".*"', lambda _: f'config/name="{name}"', config.read_text(encoding="utf-8")), encoding="utf-8")
+    # The official Godot shows its own logo at the start, unless the project names a picture.
+    head = f'config/name="{name}"\nboot_splash/image="{SPLASH}"'
+    config.write_text(re.sub(r'config/name=".*"', lambda _: head, config.read_text(encoding="utf-8")), encoding="utf-8")
     ignore = target / ".gitignore"
     if not ignore.exists():
         ignore.write_text(".godot/\n.bouldercat/\n", encoding="utf-8")

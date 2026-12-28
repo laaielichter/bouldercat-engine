@@ -38,6 +38,18 @@ renderer/rendering_method="gl_compatibility"
   `forward_plus`, which needs Vulkan or Direct3D 12.
 - Put `.godot/` and `.bouldercat/` in `.gitignore`. `new` does that for you.
 
+## The start screen
+
+A game made with `new` starts with the logo of Bouldercat. To show your own, change the line `boot_splash/image` under
+`[application]` to a PNG of yours. A game without that line shows the logo of the engine it runs on, so that of Godot when
+the engine came from `setup`. For an older game, copy `addons/bouldercat/splash.png` to the same place in it and add:
+
+```
+boot_splash/image="res://addons/bouldercat/splash.png"
+```
+
+`shot` begins after the start screen, so it isn't in its pictures.
+
 ## A scene
 
 ```
