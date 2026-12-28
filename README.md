@@ -89,8 +89,8 @@ shadows to the refresh rate of the screen. It works in the official Godot too. [
 
 ## Large worlds, and what Unreal has
 
-Every game made with `new` has building blocks that official Godot lacks: endless ground, forests by rules and a world that
-is loaded in cells ([more](docs/open-worlds.md)); things that break, abilities and behavior ([more](docs/gameplay.md)).
+Every game made with `new` has building blocks that official Godot lacks: endless ground, forests by rules, water,
+crowds, and a world that is loaded in cells ([more](docs/open-worlds.md)); things that break, abilities and behavior ([more](docs/gameplay.md)).
 
 [Coming from Unreal Engine 5](docs/unreal.md) lists its functions, with what to use here and what is still missing.
 

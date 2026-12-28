@@ -1,14 +1,16 @@
 # Large open worlds
 
-Three nodes that make a world without an end, with only what is near in the game. They are in `addons/bouldercat`, so a game
+Nodes that make a world without an end, with only what is near in the game. They are in `addons/bouldercat`, so a game
 made with `new` has them, and they work in the official Godot too. `./bouldercat new my_world --template world` is a small
-game with all three.
+game with the first four.
 
 | Node | What it does |
 |---|---|
 | `BcTerrain` | ground with hills: fine near by, coarse far away, solid near the player |
 | `BcScatter` | strews trees, stones or grass by rules |
 | `BcWorld` | cuts everything else into cells, and has only the near ones in the game |
+| `BcWater` | a sea or a lake with waves, on which things float |
+| `BcCrowd` | thousands of figures that walk around walls and each other |
 
 They follow what is in `follow`, usually the player. When that is empty they follow the current camera. Work is done on
 other threads. What the player stands on is waited for, the rest arrives when it is ready.
@@ -86,6 +88,75 @@ node that is away isn't found by `get_node()` or a group.
 - With `far_distance` a scene `3_-2_far.tscn` takes the place of the cell further away: one simple mesh for a whole village.
 
 After a jump to the other side of the world, call `load_now()` of each to have everything there at once.
+
+## Water
+
+`BcWater` is a sea at its own height, everywhere or only in `area`. Where the ground is higher there is land. A
+`RigidBody3D` floats when it has a `BcFloater`:
+
+```gdscript
+extends Node3D
+
+
+func _ready() -> void:
+	var sea := BcWater.new()
+	sea.wave_height = 1.0
+	sea.wave_length = 25.0
+	add_child(sea)
+	var boat := RigidBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	boat.add_child(shape)
+	var floater := BcFloater.new()
+	floater.water = sea
+	floater.under = 0.4 # 40 percent under water. Above 1 it sinks.
+	boat.add_child(floater)
+	add_child(boat)
+```
+
+- `depth_of(place)` tells how deep a place is under water, for swimming and drowning. `height_at(x, z)` is the surface, with
+  the same waves as the picture. `time` is the moment of the waves: keep it in a saved game.
+- Colors, `foam` and `clearness` are parameters of `material`, which uses `water.gdshader`. It shows the bottom through the
+  water, foam at the shore, and mirrors the sky. It doesn't mirror trees; turn on `ssr_enabled` in the `Environment` for that.
+- There is no view from below, no current, and waves don't get lower near the shore. For a river, let the ground go under a
+  flat sea.
+
+## Thousands of figures
+
+`BcCrowd` lets a crowd walk between `goals`, around walls and out of each other's way:
+
+```gdscript
+extends Node3D
+
+
+func _ready() -> void:
+	var people := BcCrowd.new()
+	people.count = 3000
+	people.area = Rect2(-60, -60, 120, 120)
+	people.goals = [Vector3(-50, 0, 0), Vector3(50, 0, 20), Vector3(0, 0, -50)]
+	people.blocked = func(place: Vector3) -> bool: return absf(place.x) < 5.0 and absf(place.z) < 5.0 # A house.
+	add_child(people)
+```
+
+The figures aren't nodes. Scripts on all cores decide ten times per second where each one goes, and the graphics card moves
+them in between. The same `crowd_seed` gives the same walk each time.
+
+| | |
+|---|---|
+| `near(place, distance)` | the numbers of the figures there |
+| `place_of(number)`, `speed_of(number)` | where a figure is and goes |
+| `send(number, goal)` | to another goal |
+| `scare(place, distance, seconds)` | everyone runs away |
+| `take(number)`, `put_back(number, where)` | out of the crowd and back, to put a real character there that can talk or fight |
+
+- `blocked` is asked for each square of `square` meters in `area`. Make walls about `radius` wider than they are. Outside
+  `area` nobody knows of walls. After a change call `find_ways()`, which waits until the ways are found.
+- `mesh` is your own figure, with its feet in the origin and looking to `-z`. A mesh has no skeleton here, so `crowd.gdshader`
+  swings the legs and arms that UV2 names; look at `figure()` for how. Set `uses_limbs` to false for a mesh without that. A shader
+  of your own includes `crowd.gdshaderinc`.
+- The figures have no collision. Take the near ones out when they need it.
+- Measured on 4 cores of a 2.1 GHz server processor, all threads together: 1.2 ms for each frame with 1,000 figures, 7.5 ms
+  with 5,000 and 17 ms with 10,000. Drawing comes on top, and wasn't measured on a graphics card.
 
 ## Limits
 

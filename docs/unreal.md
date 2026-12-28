@@ -34,7 +34,7 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 | Mesh Terrain | nothing for caves and overhangs, other than meshes | Missing |
 | PCG, Foliage | `BcScatter`: rules in a script instead of a graph | Partly |
 | Large World Coordinates | only when Godot is built with `precision=double` | Partly |
-| Water | a plane with a shader of your own | Missing |
+| Water | `BcWater` and `BcFloater`: `docs/open-worlds.md`. No rivers with a current, no view from below | Partly |
 | Sky Atmosphere, volumetric clouds | `PhysicalSkyMaterial`; clouds with a sky shader of your own | Partly |
 | Modeling tools | `CSGShape3D`, `GridMap`, `SurfaceTool`; models from Blender through glTF | Partly |
 
@@ -68,7 +68,7 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 | StateTree, Behavior Tree | `BcStateTree`: `docs/gameplay.md` | There |
 | Navigation, crowd avoidance | `NavigationRegion3D`, `NavigationAgent3D` | There |
 | EQS, Smart Objects | write it in a script | Missing |
-| Mass, for tens of thousands of characters | `MultiMesh` with a script or shader of your own | Missing |
+| Mass, for tens of thousands of characters | `BcCrowd`: `docs/open-worlds.md`. Thousands, not tens of thousands, and no skeletons | Partly |
 | Learning Agents | `train` and `Env`: `docs/neural-networks.md` | There |
 | Enhanced Input | input actions in `project.godot`. No chords or combos | Partly |
 | Replication | `MultiplayerSpawner`, `MultiplayerSynchronizer`, RPC. No prediction, no Iris | Partly |
@@ -82,6 +82,6 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 
 ## What comes next
 
-In this order: thousands of characters at once (Mass), water, motion matching, caves. Triangle clusters as in Nanite, and
+In this order: motion matching, caves, skeletons in crowds. Triangle clusters as in Nanite, and
 better light as in Lumen, are changes to the engine itself that take far more work and need measurements on real graphics
 cards first. See `docs/ROADMAP.md`.
