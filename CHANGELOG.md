@@ -91,6 +91,10 @@ Repaired in the engine, later:
   `BOULDERCAT_SCRIPT_CHECK=1`.
 - A game hung when the camera was so far away that `GPUParticlesCollisionHeightField3D` could not follow it in small steps.
 - A surface of a mesh that needs more than 2 GiB gives an error, and the game goes on. It crashed.
+- A game no longer hangs when a script on the main thread waits for a thread or task that itself needs the main thread, such as one
+  that reads a mesh back or loads a material. A loop that only looks at a variable of your own still hangs.
+- `load()` with `CACHE_MODE_IGNORE` in a task gave nothing back, without an error, while the same file was being loaded elsewhere.
+- A resource that was loaded in a task could stay in memory after nobody used it any more.
 - `build` says what to do when the Python package `zstandard` is missing.
 
 Repaired in the tools:

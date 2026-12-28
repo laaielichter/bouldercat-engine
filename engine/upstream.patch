@@ -41,29 +41,118 @@ index a77a2a5ed1b64f7d59a21456f8d38fe358ed9ef0..bced4355adcaa67cbdf2aa1b3fbd8d42
  if env["brotli"] and env["builtin_brotli"]:
      thirdparty_brotli_dir = "#thirdparty/brotli/"
 diff --git a/core/core_bind.cpp b/core/core_bind.cpp
-index b4223bbd522f23ad960725441910065c6db72ecd..9bb4f4de486b79d15d0ecb70681e82abc23d42bf 100644
+index b4223bbd522f23ad960725441910065c6db72ecd..81f13a6611213cec536b3318e402c39d0abc4a61 100644
 --- a/core/core_bind.cpp
 +++ b/core/core_bind.cpp
-@@ -45,6 +45,7 @@
+@@ -45,7 +45,9 @@
  #include "core/os/main_loop.h"
  #include "core/os/os.h"
  #include "core/os/process_id.h"
 +#include "core/os/bc_quit_wait.h"
  #include "core/os/thread_safe.h"
++#include "core/templates/main_thread_wait.h"
  #include "core/variant/typed_array.h"
  
-@@ -1464,6 +1465,10 @@ void Mutex::_bind_methods() {
+ namespace CoreBind {
+@@ -66,6 +68,9 @@ ResourceLoader::ThreadLoadStatus ResourceLoader::load_threaded_get_status(const
+ 		r_progress.resize(1);
+ 		r_progress[0] = progress;
+ 	}
++	if (tls == ::ResourceLoader::THREAD_LOAD_IN_PROGRESS) {
++		MainThreadWait::process_pending();
++	}
+ 	return (ThreadLoadStatus)tls;
+ }
+ 
+@@ -623,6 +628,7 @@ void OS::delay_usec(int p_usec) const {
+ 	ERR_FAIL_COND_MSG(
+ 			p_usec < 0,
+ 			vformat("Can't sleep for %d microseconds. The delay provided must be greater than or equal to 0 microseconds.", p_usec));
++	MainThreadWait::process_pending(); // Often part of a loop that waits for another thread.
+ 	::OS::get_singleton()->delay_usec(p_usec);
+ }
+ 
+@@ -631,6 +637,7 @@ void OS::delay_msec(int p_msec) const {
+ 	ERR_FAIL_COND_MSG(
+ 			p_msec < 0,
+ 			vformat("Can't sleep for %d milliseconds. The delay provided must be greater than or equal to 0 milliseconds.", p_msec));
++	MainThreadWait::process_pending();
+ 	::OS::get_singleton()->delay_usec(int64_t(p_msec) * 1000);
+ }
+ 
+@@ -1423,16 +1430,25 @@ void Marshalls::_bind_methods() {
+ ////// Semaphore //////
+ 
+ void Semaphore::wait() {
+-	semaphore.wait();
++	if (MainThreadWait::is_needed()) {
++		MainThreadWait::wait_until([this]() { return semaphore.try_wait(); });
++	} else {
++		semaphore.wait();
++	}
+ }
+ 
+ bool Semaphore::try_wait() {
+-	return semaphore.try_wait();
++	if (semaphore.try_wait()) {
++		return true;
++	}
++	MainThreadWait::process_pending();
++	return false;
+ }
+ 
+ void Semaphore::post(int p_count) {
+ 	ERR_FAIL_COND(p_count <= 0);
+ 	semaphore.post(p_count);
++	MainThreadWait::notify();
+ }
+ 
+ void Semaphore::_bind_methods() {
+@@ -1444,15 +1460,27 @@ void Semaphore::_bind_methods() {
+ ////// Mutex //////
+ 
+ void Mutex::lock() {
+-	mutex.lock();
++	if (mutex.try_lock()) {
++		return;
++	}
++	if (MainThreadWait::is_needed()) {
++		MainThreadWait::wait_until([this]() { return mutex.try_lock(); });
++	} else {
++		mutex.lock();
++	}
+ }
+ 
+ bool Mutex::try_lock() {
+-	return mutex.try_lock();
++	if (mutex.try_lock()) {
++		return true;
++	}
++	MainThreadWait::process_pending();
++	return false;
+ }
+ 
+ void Mutex::unlock() {
+ 	mutex.unlock();
++	MainThreadWait::notify();
+ }
+ 
+ void Mutex::_bind_methods() {
+@@ -1464,6 +1492,13 @@ void Mutex::_bind_methods() {
  ////// Thread //////
  
  void Thread::_start_func(void *p_ud) {
 +	struct Finished { // However this function ends.
-+		~Finished() { BcQuitWait::done(); }
++		~Finished() {
++			BcQuitWait::done();
++			MainThreadWait::notify();
++		}
 +	} finished;
 +
  	Ref<Thread> *tud = (Ref<Thread> *)p_ud;
  	Ref<Thread> t = *tud;
  	memdelete(tud);
-@@ -1520,6 +1525,7 @@ Error Thread::start(const Callable &p_callable, Priority p_priority) {
+@@ -1520,6 +1555,7 @@ Error Thread::start(const Callable &p_callable, Priority p_priority) {
  
  	::Thread::Settings s;
  	s.priority = (::Thread::Priority)p_priority;
@@ -71,6 +160,179 @@ index b4223bbd522f23ad960725441910065c6db72ecd..9bb4f4de486b79d15d0ecb70681e82ab
  	thread.start(_start_func, ud, s);
  
  	return OK;
+@@ -1534,11 +1570,18 @@ bool Thread::is_started() const {
+ }
+ 
+ bool Thread::is_alive() const {
+-	return running.is_set();
++	if (!running.is_set()) {
++		return false;
++	}
++	MainThreadWait::process_pending();
++	return true;
+ }
+ 
+ Variant Thread::wait_to_finish() {
+ 	ERR_FAIL_COND_V_MSG(!is_started(), Variant(), "Thread must have been started to wait for its completion.");
++	if (MainThreadWait::is_needed()) {
++		MainThreadWait::wait_until([this]() { return !running.is_set(); });
++	}
+ 	thread.wait_to_finish();
+ 	Variant r = ret;
+ 	target_callable = Callable();
+diff --git a/core/io/resource_loader.cpp b/core/io/resource_loader.cpp
+index be050c9c78f575a01ebf25e7b14cd2890ffa3d39..13514ae030adae1415d091747a2d50f1661543a0 100644
+--- a/core/io/resource_loader.cpp
++++ b/core/io/resource_loader.cpp
+@@ -45,6 +45,7 @@
+ #include "core/os/safe_binary_mutex.h"
+ #include "core/string/print_string.h"
+ #include "core/string/translation_server.h"
++#include "core/templates/main_thread_wait.h"
+ #include "core/templates/rb_set.h"
+ #include "core/variant/variant_parser.h"
+ #include "servers/rendering/rendering_server.h"
+@@ -332,10 +333,23 @@ Ref<Resource> ResourceLoader::_load(const String &p_path, const String &p_origin
+ 	ERR_FAIL_V_MSG(Ref<Resource>(), vformat("No loader found for resource: %s (expected type: %s)", p_path, !p_type_hint.is_empty() ? p_type_hint : "unknown"));
+ }
+ 
++// Must be called with thread_load_mutex locked. If this returns true, delete the token once it is unlocked.
++// When the thread that asked for the resource was done with the token first, nobody deleted it. The task then stayed in thread_load_tasks,
++// and kept the resource in memory until the same path was loaded again.
++bool ResourceLoader::_unreference_after_run(LoadToken *p_load_token) {
++	if (!p_load_token->unreference()) {
++		return false;
++	}
++	p_load_token->clear();
++	return true;
++}
++
+ // This implementation must allow re-entrancy for a task that started awaiting in a deeper stack frame.
+ // The load task token must be manually re-referenced before this is called, which includes threaded runs.
+ void ResourceLoader::_run_load_task(void *p_userdata) {
+ 	ThreadLoadTask &load_task = *(ThreadLoadTask *)p_userdata;
++	LoadToken *load_token = load_task.load_token;
++	const String local_path = load_task.local_path; // The task may be gone before this function ends.
+ 	int thread_index = WorkerThreadPool::get_singleton()->get_thread_index();
+ 	String thread_waiting_on_backup;
+ 
+@@ -489,6 +503,7 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
+ 				// This is not the most optimal thing to do, but it is safe. Either the
+ 				// dependency will complete soon, or will block soon when we can safely
+ 				// yield.
++				MainThreadWait::process_pending();
+ 				OS::get_singleton()->delay_usec(1000);
+ 			}
+ 		} while (wait && status == THREAD_LOAD_IN_PROGRESS && !cleaning_tasks);
+@@ -506,14 +521,17 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
+ 		}
+ 
+ 		if (status != THREAD_LOAD_IN_PROGRESS) {
+-			load_task.load_token->unreference();
+ 			thread_load_mutex.lock();
+ 			if (thread_waiting_on_backup.is_empty()) {
+ 				thread_waiting_on.erase(thread_index);
+ 			} else {
+ 				thread_waiting_on[thread_index] = thread_waiting_on_backup;
+ 			}
++			const bool last = _unreference_after_run(load_token);
+ 			thread_load_mutex.unlock();
++			if (last) {
++				memdelete(load_token);
++			}
+ 			return;
+ 		}
+ 
+@@ -669,10 +687,12 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
+ 		WorkerThreadPool::get_singleton()->notify_yield_over(tid);
+ 	}
+ 
+-	thread_load_mutex.unlock();
+-
+ 	// It's safe now to let the task go in case no one else was grabbing the token.
+-	load_task.load_token->unreference();
++	const bool last = _unreference_after_run(load_token);
++	thread_load_mutex.unlock();
++	if (last) {
++		memdelete(load_token);
++	}
+ 
+ 	if (load_nesting == 0) {
+ 		if (own_mq_override) {
+@@ -683,7 +703,7 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
+ 
+ 	curr_load_task = curr_load_task_backup;
+ 
+-	print_verbose(vformat("Completed load for: '%s' remapped '%s' at thread %d", load_task.local_path, remapped_path, thread_index));
++	print_verbose(vformat("Completed load for: '%s' remapped '%s' at thread %d", local_path, remapped_path, thread_index));
+ }
+ 
+ String ResourceLoader::_validate_local_path(const String &p_path) {
+@@ -766,9 +786,11 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
+ 			}
+ 		}
+ 
+-		if (!ignoring_cache && thread_load_tasks.has(local_path)) {
++		if (thread_load_tasks.has(local_path)) {
+ 			load_token = Ref<LoadToken>(thread_load_tasks[local_path].load_token);
+-			if (load_token.is_valid()) {
++			if (load_token.is_valid() && ignoring_cache) {
++				load_token = Ref<LoadToken>(); // This load needs its own.
++			} else if (load_token.is_valid()) {
+ 				if (p_for_user) {
+ 					// Load task exists, with no user tokens at the moment.
+ 					// Let's "attach" to it.
+@@ -1033,6 +1055,14 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
+ 	ThreadLoadTask *load_task_ptr = nullptr;
+ 	if (p_load_token.task_if_unregistered) {
+ 		load_task_ptr = p_load_token.task_if_unregistered;
++		if (load_task_ptr->status == THREAD_LOAD_IN_PROGRESS && load_task_ptr->task_id != 0 && load_task_ptr->task_id != WorkerThreadPool::get_singleton()->get_caller_task_id()) {
++			// Somebody else is loading the same path, so nobody can find this load by its path. But a load that started in a task still gets a task of
++			// its own, and that isn't ready yet. Without this, load() returned nothing, without an error.
++			p_thread_load_lock.temp_unlock();
++			load_task_ptr->load_token->reference();
++			_run_load_task(load_task_ptr);
++			p_thread_load_lock.temp_relock();
++		}
+ 	} else {
+ 		if (!thread_load_tasks.has(p_load_token.local_path)) {
+ 			if (r_error) {
+@@ -1133,15 +1163,18 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
+ 			} else {
+ 				// On non-main threads, we have to queue and call it done when processed.
+ 				if (!load_task_ptr->resource_changed_connections.is_empty()) {
++					Vector<Callable> connections;
+ 					for (const ThreadLoadTask::ResourceChangedConnection &rcc : load_task_ptr->resource_changed_connections) {
+ 						if (rcc.callable.is_valid()) {
+-							MessageQueue::get_main_singleton()->push_callable(callable_mp(rcc.source, &Resource::connect_changed).bind(rcc.callable, rcc.flags));
++							connections.push_back(callable_mp(rcc.source, &Resource::connect_changed).bind(rcc.callable, rcc.flags));
+ 						}
+ 					}
+-					if (!import_thread) { // Main thread is blocked by initial resource reimport, do not wait.
+-						CoreBind::Semaphore done;
+-						MessageQueue::get_main_singleton()->push_callable(callable_mp(&done, &CoreBind::Semaphore::post).bind(1));
+-						done.wait();
++					if (import_thread) { // Main thread is blocked by initial resource reimport, do not wait.
++						for (const Callable &c : connections) {
++							MessageQueue::get_main_singleton()->push_callable(c);
++						}
++					} else {
++						MainThreadWait::call_on_main_thread(connections);
+ 					}
+ 				}
+ 			}
+diff --git a/core/io/resource_loader.h b/core/io/resource_loader.h
+index b708c5a4bfa27b13c79c4f2da4d2ea4dc36874aa..ef4e63b77c4a022696f368153acb45e8d0d82934 100644
+--- a/core/io/resource_loader.h
++++ b/core/io/resource_loader.h
+@@ -223,6 +223,7 @@ private:
+ 				connections_propagated(false) {}
+ 	};
+ 	static void _run_load_task(void *p_userdata);
++	static bool _unreference_after_run(LoadToken *p_load_token);
+ 
+ 	static thread_local bool import_thread;
+ 	static thread_local int load_nesting;
 diff --git a/core/object/script_instance.h b/core/object/script_instance.h
 index 7cc2f7972d22e4bbf0e4ed0553eb46ebd74749dd..63951648f830b6138bcab2b37e26f7b9baaa499c 100644
 --- a/core/object/script_instance.h
@@ -85,10 +347,10 @@ index 7cc2f7972d22e4bbf0e4ed0553eb46ebd74749dd..63951648f830b6138bcab2b37e26f7b9
  	virtual bool get(const StringName &p_name, Variant &r_ret) const = 0;
  	virtual void get_property_list(List<PropertyInfo> *r_properties) const = 0;
 diff --git a/core/object/worker_thread_pool.cpp b/core/object/worker_thread_pool.cpp
-index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e107fc5fe6 100644
+index 87be597b89ffb42f6481e80c6d71e1866f3deca6..c120f949995172f8accebec7030b8a531a12e5a0 100644
 --- a/core/object/worker_thread_pool.cpp
 +++ b/core/object/worker_thread_pool.cpp
-@@ -30,10 +30,13 @@
+@@ -30,12 +30,16 @@
  
  #include "worker_thread_pool.h"
  
@@ -101,8 +363,11 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
 +#include "core/os/bc_cores.h"
  #include "core/os/safe_binary_mutex.h"
  #include "core/os/thread_safe.h"
++#include "core/templates/main_thread_wait.h"
  
-@@ -88,8 +91,11 @@ void WorkerThreadPool::_process_task(Task *p_task) {
+ WorkerThreadPool::Task *const WorkerThreadPool::ThreadData::YIELDING = (Task *)1;
+ 
+@@ -88,8 +92,11 @@ void WorkerThreadPool::_process_task(Task *p_task) {
  
  #ifdef THREADS_ENABLED
  	bool low_priority = p_task->low_priority;
@@ -114,7 +379,23 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
  	if (p_task->group) {
  		// Handling a group
  		bool do_post = false;
-@@ -162,9 +168,14 @@ void WorkerThreadPool::_process_task(Task *p_task) {
+@@ -122,6 +129,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
+ 
+ 		if (do_post) {
+ 			p_task->group->done_semaphore.post();
++			MainThreadWait::notify();
+ 			p_task->group->completed.set_to(true);
+ 		}
+ 		uint32_t max_users = p_task->group->tasks_used + 1; // Add 1 because the thread waiting for it is also user. Read before to avoid another thread freeing task after increment.
+@@ -152,6 +160,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
+ 		p_task->pool_thread_index = -1;
+ 		if (p_task->waiting_user) {
+ 			p_task->done_semaphore.post(p_task->waiting_user);
++			MainThreadWait::notify();
+ 		}
+ 		// Let awaiters know.
+ 		for (uint32_t i = 0; i < threads.size(); i++) {
+@@ -162,9 +171,14 @@ void WorkerThreadPool::_process_task(Task *p_task) {
  		}
  	}
  
@@ -129,7 +410,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
  		if (low_priority) {
  			low_priority_threads_used--;
  
-@@ -178,6 +189,10 @@ void WorkerThreadPool::_process_task(Task *p_task) {
+@@ -178,6 +192,10 @@ void WorkerThreadPool::_process_task(Task *p_task) {
  		task_mutex.unlock();
  	}
  
@@ -140,7 +421,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
  	set_current_thread_safe_for_nodes(safe_for_nodes_backup);
  	MessageQueue::set_thread_singleton_override(call_queue_backup);
  #endif
-@@ -186,6 +201,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
+@@ -186,6 +204,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
  void WorkerThreadPool::_thread_function(void *p_user) {
  	ThreadData *thread_data = (ThreadData *)p_user;
  	Thread::set_name(vformat("WorkerThread %d", thread_data->index));
@@ -148,7 +429,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
  
  	while (true) {
  		Task *task_to_process = nullptr;
-@@ -257,6 +273,7 @@ void WorkerThreadPool::_post_tasks(Task **p_tasks, uint32_t p_count, bool p_high
+@@ -257,6 +276,7 @@ void WorkerThreadPool::_post_tasks(Task **p_tasks, uint32_t p_count, bool p_high
  		} else {
  			// Too many threads using low priority, must go to queue.
  			low_priority_task_queue.add_last(&p_tasks[i]->task_elem);
@@ -156,7 +437,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
  			to_promote++;
  		}
  	}
-@@ -332,6 +349,7 @@ bool WorkerThreadPool::_try_promote_low_priority_task() {
+@@ -332,6 +352,7 @@ bool WorkerThreadPool::_try_promote_low_priority_task() {
  	if (low_priority_task_queue.first()) {
  		Task *low_prio_task = low_priority_task_queue.first()->self();
  		low_priority_task_queue.remove(low_priority_task_queue.first());
@@ -164,7 +445,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
  		task_queue.add_last(&low_prio_task->task_elem);
  		low_priority_threads_used++;
  		return true;
-@@ -340,6 +358,113 @@ bool WorkerThreadPool::_try_promote_low_priority_task() {
+@@ -340,6 +361,113 @@ bool WorkerThreadPool::_try_promote_low_priority_task() {
  	}
  }
  
@@ -278,7 +559,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
  WorkerThreadPool::TaskID WorkerThreadPool::add_native_task(void (*p_func)(void *), void *p_userdata, bool p_high_priority, const String &p_description) {
  	return _add_task(Callable(), p_func, p_userdata, nullptr, p_high_priority, p_description);
  }
-@@ -358,6 +483,9 @@ WorkerThreadPool::TaskID WorkerThreadPool::_add_task(const Callable &p_callable,
+@@ -358,6 +486,9 @@ WorkerThreadPool::TaskID WorkerThreadPool::_add_task(const Callable &p_callable,
  	task->template_userdata = p_template_userdata;
  	task->is_pump_task = p_pump_task;
  	tasks.insert(id, task);
@@ -288,7 +569,24 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
  
  #ifdef THREADS_ENABLED
  	if (p_pump_task) {
-@@ -439,6 +567,7 @@ Error WorkerThreadPool::wait_for_task_completion(TaskID p_task_id) {
+@@ -400,7 +531,15 @@ bool WorkerThreadPool::is_task_completed(TaskID p_task_id) const {
+ 	return (*taskp)->completed;
+ }
+ 
+-Error WorkerThreadPool::wait_for_task_completion(TaskID p_task_id) {
++void WorkerThreadPool::_wait_for_semaphore(const Semaphore &p_semaphore, bool p_from_script) {
++	if (p_from_script && MainThreadWait::is_needed()) {
++		MainThreadWait::wait_until([&p_semaphore]() { return p_semaphore.try_wait(); });
++	} else {
++		p_semaphore.wait();
++	}
++}
++
++Error WorkerThreadPool::wait_for_task_completion(TaskID p_task_id, bool p_from_script) {
+ 	task_mutex.lock();
+ 	Task **taskp = tasks.getptr(p_task_id);
+ 	if (!taskp) {
+@@ -439,6 +578,7 @@ Error WorkerThreadPool::wait_for_task_completion(TaskID p_task_id) {
  		task->waiting_pool++;
  	} else {
  		task->waiting_user++;
@@ -296,7 +594,16 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
  	}
  
  	if (caller_pool_thread) {
-@@ -538,7 +667,10 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
+@@ -452,7 +592,7 @@ Error WorkerThreadPool::wait_for_task_completion(TaskID p_task_id) {
+ 		}
+ 	} else {
+ 		task_mutex.unlock();
+-		task->done_semaphore.wait();
++		_wait_for_semaphore(task->done_semaphore, p_from_script);
+ 		task_mutex.lock();
+ 		task->waiting_user--;
+ 		if (task->waiting_pool == 0 && task->waiting_user == 0) {
+@@ -538,7 +678,10 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
  
  			if (p_caller_pool_thread->pool->task_queue.first()) {
  				task_to_process = task_queue.first()->self();
@@ -308,7 +615,7 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
  					task_to_process = nullptr;
  					_notify_threads(p_caller_pool_thread, 1, 0);
  				} else {
-@@ -593,6 +725,14 @@ bool WorkerThreadPool::_handle_runlevel(ThreadData *p_thread_data, MutexLock<Bin
+@@ -593,6 +736,14 @@ bool WorkerThreadPool::_handle_runlevel(ThreadData *p_thread_data, MutexLock<Bin
  					p_thread_data->pre_exited_languages = true;
  					runlevel_data.pre_exit_languages.num_idle_threads++;
  					control_cond_var.notify_all();
@@ -323,7 +630,15 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
  				}
  			}
  		} break;
-@@ -686,6 +826,9 @@ WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_ca
+@@ -670,6 +821,7 @@ WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_ca
+ 		// Should really not call it with zero Elements, but at least it should work.
+ 		group->completed.set_to(true);
+ 		group->done_semaphore.post();
++		MainThreadWait::notify();
+ 		group->tasks_used = 0;
+ 		p_tasks = 0;
+ 		memdelete(p_template_userdata);
+@@ -686,6 +838,9 @@ WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_ca
  			task->callable = p_callable;
  			task->template_userdata = p_template_userdata;
  			tasks_posted[i] = task;
@@ -333,10 +648,20 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
  			// No task ID is used.
  		}
  	}
-@@ -737,6 +880,14 @@ void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
+@@ -722,7 +877,7 @@ bool WorkerThreadPool::is_group_task_completed(GroupID p_group) const {
+ 	return (*groupp)->completed.is_set();
+ }
+ 
+-void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
++void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group, bool p_from_script) {
+ #ifdef THREADS_ENABLED
+ 	task_mutex.lock();
+ 	Group **groupp = groups.getptr(p_group);
+@@ -737,7 +892,15 @@ void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
  		if (this == singleton) {
  			_unlock_unlockable_mutexes();
  		}
+-		group->done_semaphore.wait();
 +		{
 +			// A regular pool thread would sleep here without giving its place in the pool to anyone. If every pool thread waits for a
 +			// group this way (for instance, many models loading at once, each needing shaders compiled), nobody is left to run those
@@ -345,10 +670,11 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
 +			int th_index = get_thread_index();
 +			_help_group(group, th_index != -1 && !threads[th_index].has_pump_task);
 +		}
- 		group->done_semaphore.wait();
++		_wait_for_semaphore(group->done_semaphore, p_from_script);
  		if (this == singleton) {
  			_lock_unlockable_mutexes();
-@@ -812,11 +963,17 @@ void WorkerThreadPool::init(int p_thread_count, float p_low_priority_task_ratio)
+ 		}
+@@ -812,11 +975,17 @@ void WorkerThreadPool::init(int p_thread_count, float p_low_priority_task_ratio)
  	runlevel = RUNLEVEL_NORMAL;
  
  	if (p_thread_count < 0) {
@@ -367,8 +693,46 @@ index 87be597b89ffb42f6481e80c6d71e1866f3deca6..5c6c6652c7f5b6b051e9bd57d54b42e1
  	print_verbose(vformat("WorkerThreadPool: %d threads, %d max low-priority.", p_thread_count, max_low_priority_threads));
  
  #ifdef THREADS_ENABLED
+@@ -882,16 +1051,33 @@ void WorkerThreadPool::finish() {
+ 	threads.clear();
+ }
+ 
++// A script may wait in a loop of its own, instead of with wait_for_task_completion().
++bool WorkerThreadPool::_is_task_completed_bind(TaskID p_task_id) const {
++	const bool completed = is_task_completed(p_task_id);
++	if (!completed) {
++		MainThreadWait::process_pending();
++	}
++	return completed;
++}
++
++bool WorkerThreadPool::_is_group_task_completed_bind(GroupID p_group) const {
++	const bool completed = is_group_task_completed(p_group);
++	if (!completed) {
++		MainThreadWait::process_pending();
++	}
++	return completed;
++}
++
+ void WorkerThreadPool::_bind_methods() {
+ 	ClassDB::bind_method(D_METHOD("add_task", "action", "high_priority", "description"), &WorkerThreadPool::add_task_bind, DEFVAL(false), DEFVAL(String()));
+-	ClassDB::bind_method(D_METHOD("is_task_completed", "task_id"), &WorkerThreadPool::is_task_completed);
+-	ClassDB::bind_method(D_METHOD("wait_for_task_completion", "task_id"), &WorkerThreadPool::wait_for_task_completion);
++	ClassDB::bind_method(D_METHOD("is_task_completed", "task_id"), &WorkerThreadPool::_is_task_completed_bind);
++	ClassDB::bind_method(D_METHOD("wait_for_task_completion", "task_id"), &WorkerThreadPool::_wait_for_task_completion_bind);
+ 	ClassDB::bind_method(D_METHOD("get_caller_task_id"), &WorkerThreadPool::get_caller_task_id);
+ 
+ 	ClassDB::bind_method(D_METHOD("add_group_task", "action", "elements", "tasks_needed", "high_priority", "description"), &WorkerThreadPool::add_group_task, DEFVAL(-1), DEFVAL(false), DEFVAL(String()));
+-	ClassDB::bind_method(D_METHOD("is_group_task_completed", "group_id"), &WorkerThreadPool::is_group_task_completed);
++	ClassDB::bind_method(D_METHOD("is_group_task_completed", "group_id"), &WorkerThreadPool::_is_group_task_completed_bind);
+ 	ClassDB::bind_method(D_METHOD("get_group_processed_element_count", "group_id"), &WorkerThreadPool::get_group_processed_element_count);
+-	ClassDB::bind_method(D_METHOD("wait_for_group_task_completion", "group_id"), &WorkerThreadPool::wait_for_group_task_completion);
++	ClassDB::bind_method(D_METHOD("wait_for_group_task_completion", "group_id"), &WorkerThreadPool::_wait_for_group_task_completion_bind);
+ 	ClassDB::bind_method(D_METHOD("get_caller_group_id"), &WorkerThreadPool::get_caller_group_id);
+ }
+ 
 diff --git a/core/object/worker_thread_pool.h b/core/object/worker_thread_pool.h
-index 008d3b481fda08956aff26ffc68021d6c7f1e9d3..bdf039a09dc53582eb29991839276de1c859f778 100644
+index 008d3b481fda08956aff26ffc68021d6c7f1e9d3..fadd0fa64f26d405dd31bcbc719b77e7be30d1d4 100644
 --- a/core/object/worker_thread_pool.h
 +++ b/core/object/worker_thread_pool.h
 @@ -87,6 +87,8 @@ private:
@@ -380,7 +744,7 @@ index 008d3b481fda08956aff26ffc68021d6c7f1e9d3..bdf039a09dc53582eb29991839276de1
  		BaseTemplateUserdata *template_userdata = nullptr;
  		int pool_thread_index = -1;
  
-@@ -181,6 +183,8 @@ private:
+@@ -181,8 +183,16 @@ private:
  	void _post_tasks(Task **p_tasks, uint32_t p_count, bool p_high_priority, MutexLock<BinaryMutex> &p_lock, bool p_pump_task);
  	void _notify_threads(const ThreadData *p_current_thread_data, uint32_t p_process_count, uint32_t p_promote_count);
  
@@ -388,7 +752,33 @@ index 008d3b481fda08956aff26ffc68021d6c7f1e9d3..bdf039a09dc53582eb29991839276de1
 +	void _help_group(Group *p_group, bool p_always);
  	bool _try_promote_low_priority_task();
  
++	static void _wait_for_semaphore(const Semaphore &p_semaphore, bool p_from_script); // See MainThreadWait.
++	Error _wait_for_task_completion_bind(TaskID p_task_id) { return wait_for_task_completion(p_task_id, true); }
++	void _wait_for_group_task_completion_bind(GroupID p_group) { wait_for_group_task_completion(p_group, true); }
++	bool _is_task_completed_bind(TaskID p_task_id) const;
++	bool _is_group_task_completed_bind(GroupID p_group) const;
++
  	static WorkerThreadPool *singleton;
+ 
+ #ifdef THREADS_ENABLED
+@@ -247,7 +257,7 @@ public:
+ 	TaskID add_task_bind(const Callable &p_action, bool p_high_priority = false, const String &p_description = String());
+ 
+ 	bool is_task_completed(TaskID p_task_id) const;
+-	Error wait_for_task_completion(TaskID p_task_id);
++	Error wait_for_task_completion(TaskID p_task_id, bool p_from_script = false);
+ 
+ 	void yield();
+ 	void notify_yield_over(TaskID p_task_id);
+@@ -265,7 +275,7 @@ public:
+ 	GroupID add_group_task(const Callable &p_action, int p_elements, int p_tasks = -1, bool p_high_priority = false, const String &p_description = String());
+ 	uint32_t get_group_processed_element_count(GroupID p_group) const;
+ 	bool is_group_task_completed(GroupID p_group) const;
+-	void wait_for_group_task_completion(GroupID p_group);
++	void wait_for_group_task_completion(GroupID p_group, bool p_from_script = false);
+ 
+ 	_FORCE_INLINE_ int get_thread_count() const {
+ #ifdef THREADS_ENABLED
 diff --git a/core/os/memory.cpp b/core/os/memory.cpp
 index b910424b182c251162af08f83ac663eec35a9893..b9b06472d3f27c35b7a7726d74c805f93afe8de0 100644
 --- a/core/os/memory.cpp
@@ -505,18 +895,20 @@ index fabf9345bd9beb6cb5da8e417cdaa37d17fc5688..95eb43fb58e2eec1e6ae079997ae3b46
  		dynamic_delay = MAX(dynamic_delay, (uint64_t)(1000000 / max_fps));
  	}
 diff --git a/core/templates/command_queue_mt.h b/core/templates/command_queue_mt.h
-index 41358556877babf0295d3719956d5340c2e0c7f2..caf51906d58ce2f408825f63325e29b5611bdaf0 100644
+index 41358556877babf0295d3719956d5340c2e0c7f2..2459b08c485c151c2811bef781ed09b6b35f5251 100644
 --- a/core/templates/command_queue_mt.h
 +++ b/core/templates/command_queue_mt.h
-@@ -33,6 +33,7 @@
+@@ -33,7 +33,9 @@
  #include "core/object/worker_thread_pool.h"
  #include "core/os/condition_variable.h"
  #include "core/os/mutex.h"
 +#include "core/os/os.h"
  #include "core/templates/local_vector.h"
++#include "core/templates/main_thread_wait.h"
  #include "core/templates/tuple.h"
  #include "core/typedefs.h"
-@@ -114,6 +115,17 @@ class CommandQueueMT {
+ 
+@@ -114,6 +116,17 @@ class CommandQueueMT {
  	uint32_t sync_head = 0;
  	uint32_t sync_tail = 0;
  	uint32_t sync_awaiters = 0;
@@ -534,10 +926,11 @@ index 41358556877babf0295d3719956d5340c2e0c7f2..caf51906d58ce2f408825f63325e29b5
  	WorkerThreadPool::TaskID pump_task_id = WorkerThreadPool::INVALID_TASK_ID;
  	uint64_t flush_read_ptr = 0;
  	std::atomic<bool> pending{ false };
-@@ -142,7 +154,11 @@ class CommandQueueMT {
+@@ -142,7 +155,12 @@ class CommandQueueMT {
  
  		if constexpr (NeedsSync) {
  			sync_tail++;
++			MainThreadWait::notify();
 +			const uint64_t from = OS::get_singleton()->get_ticks_usec();
  			_wait_for_sync(p_lock);
 +			Waits &w = std::is_same_v<T, Command<CommandQueueMT, void (CommandQueueMT::*)(), true>> ? waits_sync : waits;
@@ -546,7 +939,18 @@ index 41358556877babf0295d3719956d5340c2e0c7f2..caf51906d58ce2f408825f63325e29b5
  		}
  	}
  
-@@ -278,6 +294,15 @@ public:
+@@ -257,6 +275,10 @@ public:
+ 		_push_internal<CommandType, true>(lock, p_instance, p_method, r_ret, std::forward<Args>(p_args)...);
+ 	}
+ 
++	// Is the calling thread running commands of a queue right now?
++	static bool is_flushing() { return flushing; }
++	bool is_pending() const { return pending.load(); }
++
+ 	_FORCE_INLINE_ void flush_if_pending() {
+ 		if (unlikely(pending.load())) {
+ 			_flush();
+@@ -278,6 +300,15 @@ public:
  		_flush();
  	}
  
@@ -2772,7 +3176,7 @@ index e52a1a111234330e65ad2cc046c813049be10e82..4e8c6dc8afdd72251bb831026cfae69e
  
  void Node::set_multiplayer_authority(int p_peer_id, bool p_recursive) {
 diff --git a/scene/main/scene_tree.cpp b/scene/main/scene_tree.cpp
-index b755ff4296fe98deb2f7c59d06ae73a2af31e0da..d216d096e7313bb00cb29f8ddab36c67c20342de 100644
+index b755ff4296fe98deb2f7c59d06ae73a2af31e0da..ff26b1118c5b29b7303e723bffc2446903514003 100644
 --- a/scene/main/scene_tree.cpp
 +++ b/scene/main/scene_tree.cpp
 @@ -41,6 +41,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
@@ -2814,6 +3218,15 @@ index b755ff4296fe98deb2f7c59d06ae73a2af31e0da..d216d096e7313bb00cb29f8ddab36c67
 +		_wait_for_scripts_on_threads();
  		memdelete(root); //delete root
  		root = nullptr;
+ 
+@@ -1327,7 +1346,7 @@ void SceneTree::_process(bool p_physics) {
+ 
+ 				if (using_threads) {
+ 					WorkerThreadPool::GroupID id = WorkerThreadPool::get_singleton()->add_template_group_task(this, &SceneTree::_process_groups_thread, p_physics, local_process_group_cache.size(), -1, true);
+-					WorkerThreadPool::get_singleton()->wait_for_group_task_completion(id);
++					WorkerThreadPool::get_singleton()->wait_for_group_task_completion(id, true); // Runs script code of nodes, see MainThreadWait.
+ 				}
+ 			}
  
 diff --git a/scene/resources/texture_rd.cpp b/scene/resources/texture_rd.cpp
 index 61a90499058d5839ae3c22cee22fa5d724cb9933..7005681b4adfca817d949ca67770586d2f9693c6 100644
@@ -2887,6 +3300,46 @@ index 61a90499058d5839ae3c22cee22fa5d724cb9933..7005681b4adfca817d949ca67770586d
  		RS::get_singleton()->call_on_render_thread(callable_mp(this, &Texture3DRD::_set_texture_rd_rid).bind(p_texture_rd_rid));
  	} else if (texture_rid.is_valid()) {
  		RS::get_singleton()->free_rid(texture_rid);
+diff --git a/servers/physics_2d/physics_server_2d_wrap_mt.cpp b/servers/physics_2d/physics_server_2d_wrap_mt.cpp
+index 33cbbc64bbd12eb94f7f189977be6509d5305cf4..198e9b428909c8ef31d3b0069b8312fb5c24e40a 100644
+--- a/servers/physics_2d/physics_server_2d_wrap_mt.cpp
++++ b/servers/physics_2d/physics_server_2d_wrap_mt.cpp
+@@ -96,6 +96,7 @@ void PhysicsServer2DWrapMT::init() {
+ 	} else {
+ 		server_thread = Thread::MAIN_ID;
+ 		physics_server_2d->init();
++		MainThreadWait::add_queue(&command_queue);
+ 	}
+ }
+ 
+@@ -109,6 +110,7 @@ void PhysicsServer2DWrapMT::finish() {
+ 		}
+ 		server_thread = Thread::MAIN_ID;
+ 	} else {
++		MainThreadWait::remove_queue(&command_queue);
+ 		physics_server_2d->finish();
+ 	}
+ }
+diff --git a/servers/physics_3d/physics_server_3d_wrap_mt.cpp b/servers/physics_3d/physics_server_3d_wrap_mt.cpp
+index 376ab69ec9ca366ddf4a1e8e5f730d5b23b44918..ca0cd75ba9a03731ffb3bde8c39a30dee781db88 100644
+--- a/servers/physics_3d/physics_server_3d_wrap_mt.cpp
++++ b/servers/physics_3d/physics_server_3d_wrap_mt.cpp
+@@ -96,6 +96,7 @@ void PhysicsServer3DWrapMT::init() {
+ 	} else {
+ 		server_thread = Thread::MAIN_ID;
+ 		physics_server_3d->init();
++		MainThreadWait::add_queue(&command_queue);
+ 	}
+ }
+ 
+@@ -109,6 +110,7 @@ void PhysicsServer3DWrapMT::finish() {
+ 		}
+ 		server_thread = Thread::MAIN_ID;
+ 	} else {
++		MainThreadWait::remove_queue(&command_queue);
+ 		physics_server_3d->finish();
+ 	}
+ }
 diff --git a/servers/register_server_types.cpp b/servers/register_server_types.cpp
 index ead74e21f0b161677ce29290a8b587fd6749e709..748b06a110beb333845c952f14af62a6cb485437 100644
 --- a/servers/register_server_types.cpp
@@ -7454,7 +7907,7 @@ index 9883103dfdb91a976acadb3ffbe04eb85d592e40..49a548ad2dc4017ee458fcbf073b3564
  			Vector<uint8_t> noattrib;
  			Vector<uint8_t> noskin;
 diff --git a/servers/rendering/rendering_server_default.cpp b/servers/rendering/rendering_server_default.cpp
-index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..4f00ac7ca36a46bf5c1736a61c2cb271a6dcef44 100644
+index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..0582e697f714253cbe4837d09f555bc7b703e1e5 100644
 --- a/servers/rendering/rendering_server_default.cpp
 +++ b/servers/rendering/rendering_server_default.cpp
 @@ -30,8 +30,13 @@
@@ -7637,7 +8090,15 @@ index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..4f00ac7ca36a46bf5c1736a61c2cb271
  			print_gpu_profile_task_time.clear();
  			print_frame_profile_ticks_from = OS::get_singleton()->get_ticks_usec();
  			print_frame_profile_frame_count = 0;
-@@ -297,6 +362,13 @@ void RenderingServerDefault::finish() {
+@@ -285,6 +350,7 @@ void RenderingServerDefault::init() {
+ 	} else {
+ 		server_thread = Thread::MAIN_ID;
+ 		_init();
++		MainThreadWait::add_queue(&command_queue);
+ 	}
+ }
+ 
+@@ -297,7 +363,15 @@ void RenderingServerDefault::finish() {
  			server_task_id = WorkerThreadPool::INVALID_TASK_ID;
  		}
  		server_thread = Thread::MAIN_ID;
@@ -7649,9 +8110,11 @@ index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..4f00ac7ca36a46bf5c1736a61c2cb271
 +		}
 +#endif
  	} else {
++		MainThreadWait::remove_queue(&command_queue);
  		_finish();
  	}
-@@ -415,6 +487,7 @@ void RenderingServerDefault::_thread_exit() {
+ }
+@@ -415,6 +489,7 @@ void RenderingServerDefault::_thread_exit() {
  }
  
  void RenderingServerDefault::_thread_loop() {
@@ -7659,7 +8122,7 @@ index 2d83384940a0b6d0ff7a4d9e848dc26e6be63700..4f00ac7ca36a46bf5c1736a61c2cb271
  	DisplayServer::get_singleton()->gl_window_make_current(DisplayServerEnums::MAIN_WINDOW_ID); // Move GL to this thread.
  
  	while (!exit) {
-@@ -447,22 +520,43 @@ void RenderingServerDefault::draw(bool p_present, double frame_step) {
+@@ -447,22 +522,43 @@ void RenderingServerDefault::draw(bool p_present, double frame_step) {
  	// Needs to be done before changes is reset to 0, to not force the editor to redraw.
  	RS::get_singleton()->emit_signal(SNAME("frame_pre_draw"));
  	changes = 0;

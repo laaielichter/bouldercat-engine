@@ -886,6 +886,92 @@ func test_far(t) -> void:
         self.assertEqual(run("test", path, "--timeout", "30")["problems"], [])
 
     @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
+    def test_waiting_for_a_thread_that_needs_the_main_thread(self) -> None:
+        path = self.write({"main.gd": "extends Node2D\n", "test_wait.gd": """extends RefCounted
+
+const FILE := "user://material.tres"
+
+var mesh := ArrayMesh.new()
+var lock := Mutex.new()
+var done := 0
+
+
+func _init() -> void:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.UP])
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var material := ShaderMaterial.new()
+	material.shader = Shader.new()
+	material.shader.code = "shader_type spatial; uniform sampler2D t; void fragment() { ALBEDO = texture(t, UV).rgb; }"
+	material.set_shader_parameter("t", GradientTexture2D.new())
+	ResourceSaver.save(material, FILE)
+
+
+func work(_number := 0) -> void: # Both wait for the main thread.
+	mesh.surface_get_arrays(0)
+	var good := ResourceLoader.load(FILE, "", ResourceLoader.CACHE_MODE_IGNORE) is ShaderMaterial
+	lock.lock()
+	done += int(good)
+	lock.unlock()
+
+
+func test_task(t) -> void:
+	WorkerThreadPool.wait_for_task_completion(WorkerThreadPool.add_task(work))
+	t.eq(done, 1)
+
+
+func test_group(t) -> void:
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(work, 50))
+	t.eq(done, 50)
+
+
+func test_thread(t) -> void:
+	var thread := Thread.new()
+	thread.start(work)
+	thread.wait_to_finish()
+	t.eq(done, 1)
+
+
+func test_semaphore(t) -> void:
+	var ready := Semaphore.new()
+	var id := WorkerThreadPool.add_task(func() -> void: work(); ready.post())
+	ready.wait()
+	WorkerThreadPool.wait_for_task_completion(id)
+	t.eq(done, 1)
+
+
+func test_mutex(t) -> void:
+	var held := Mutex.new()
+	var ready := Semaphore.new()
+	var id := WorkerThreadPool.add_task(func() -> void: held.lock(); ready.post(); work(); held.unlock())
+	ready.wait()
+	held.lock()
+	t.eq(done, 1)
+	held.unlock()
+	WorkerThreadPool.wait_for_task_completion(id)
+
+
+func test_loop(t) -> void:
+	var id := WorkerThreadPool.add_task(work)
+	while not WorkerThreadPool.is_task_completed(id):
+		pass
+	WorkerThreadPool.wait_for_task_completion(id)
+	t.eq(done, 1)
+
+
+func test_loading_one_file_many_times_at_once(t) -> void:
+	var ids := []
+	for i in 200:
+		ids.append(WorkerThreadPool.add_task(work, true))
+	for id: int in ids:
+		WorkerThreadPool.wait_for_task_completion(id)
+	t.eq(done, 200)
+"""})
+        answer = run("test", path, "--timeout", "30")
+        self.assertEqual((answer["problems"], answer["data"].get("passed")), ([], 7))
+
+    @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
     def test_quitting_while_scripts_run_on_other_threads(self) -> None:
         path = self.write({"main.gd": """extends Node2D
 
