@@ -34,6 +34,8 @@ STEP = {
     "type": "object",
     "properties": {
         "frames": {"type": "integer", "minimum": 1, "maximum": 36000, "description": "How many frames of 1/60 s pass. Default 1."},
+        "until": {"type": "object", "description": "Stop as soon as this holds, such as {\"score\": 1, \"Main/Player:position:y\": {\"<\": 50}}. frames is then the most (default 600)."},
+        "expect": {"type": "object", "description": "Must hold after this step, written like until. If not, that is a problem."},
         "actions": {"type": "array", "items": {"type": "string"}, "description": "Input actions held during this step. Everything else is let go."},
         "keys": {"type": "array", "items": {"type": "string"}, "description": "Keys held during this step, such as A, Space, Left."},
         "mouse": {"type": "object", "description": "In the coordinates of the game: those of click in texts.", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "click": {"enum": ["left", "right", "middle"]}}},
@@ -41,6 +43,8 @@ STEP = {
         "nodes": {"type": "boolean", "description": "false: leave out nodes and texts."},
         "limit": {"type": "integer", "minimum": 0, "description": "The most nodes and texts to list. Default 40."},
         "reset": {"type": "integer", "description": "Start the game again with this seed, instead of a step."},
+        "save": {"type": "string", "description": "Instead of a step: keep what was played since the start or the last reset as a test with this name."},
+        "replace": {"type": "boolean", "description": "With save: overwrite the test with that name."},
     },
 }
 
@@ -124,8 +128,11 @@ class Server:
                 session.close()
                 observation = {"event": "ended"}
             else:
-                seed = a.pop("reset", None)
-                observation = session.ask({**a, "cmd": "step"} if seed is None else {**a, "cmd": "reset", "seed": seed})
+                if "save" in a:
+                    a = {"cmd": "save", "name": a.pop("save"), **a}
+                elif "reset" in a:
+                    a = {"cmd": "reset", "seed": a.pop("reset"), **a}
+                observation = session.ask(a)
         if observation["event"] == "ended":
             self.sessions.pop(handle, None)
         problems = observation.pop("problems", [])

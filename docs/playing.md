@@ -21,7 +21,9 @@ each line. This works from any language. With MCP: `play_start`, `play_step`, `p
 
 | Field | Meaning |
 |---|---|
-| `frames` | how many frames of 1/60 s pass (default 1) |
+| `frames` | how many frames of 1/60 s pass (default 1); with `until`: the most (default 600) |
+| `until` | stop as soon as this holds, see below |
+| `expect` | must hold after this step; if not, that is a problem |
 | `actions` | input actions held during this step: `["jump"]`, or with a strength: `{"steer_left": 0.4}` |
 | `keys` | keys held during this step: `["A", "Space"]` |
 | `mouse` | `{"x": 100, "y": 40, "click": "left"}`; click is `left`, `right` or `middle`, and optional |
@@ -30,11 +32,33 @@ each line. This works from any language. With MCP: `play_start`, `play_step`, `p
 | `limit` | the most nodes and texts to list (default 40) |
 
 Whatever isn't named in a step is let go. A field that doesn't exist is an error, and then nothing happens. Other commands:
-`{"cmd": "reset", "seed": 3}`, `{"cmd": "state"}` and `{"cmd": "quit"}`. With MCP: `play_step` with `"reset": 3`.
+`{"cmd": "reset", "seed": 3}`, `{"cmd": "state"}`, `{"cmd": "save", "name": "..."}` and `{"cmd": "quit"}`. With MCP:
+`play_step` with `"reset": 3` or `"save": "..."`.
 
 To press a button, pass on what `texts` says: `"click": {"x": 320, "y": 214}` becomes
 `"mouse": {"x": 320, "y": 214, "click": "left"}`. These are the coordinates of the game, as in `size`, whatever the size of
 the window.
+
+## Until something happens
+
+Counting frames is guessing. `until` lets time pass until the game is where you want it, and `expect` says what must be so:
+
+```json
+{"actions": ["move_right"], "until": {"player:x": {">": 400}}, "expect": {"score": 0, "Main/Hud/Score:text": {"has": "Coins"}}}
+```
+
+| Name | Stands for |
+|---|---|
+| `score`, `player:x`, `items:0` | something from `agent_state()`, or a part of it |
+| `done` | what `agent_done()` says |
+| `Main/Player:position:y` | a property of a node, with the path as in `nodes` |
+| `Main/Player:on_floor` | whether a body stands on the floor |
+| `Main/Enemy` | whether that node is there: `true` or `false` |
+
+A plain value must be equal. Otherwise use `=`, `!=`, `>`, `>=`, `<`, `<=`, or `has` for a piece of text. Everything named must
+hold at the same time. If `until` isn't reached, the problem `not_reached` tells what the values were.
+
+A game you played can become a test: see "Keeping a game as a test" in `docs/testing.md`.
 
 ## An observation
 

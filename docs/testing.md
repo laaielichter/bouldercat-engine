@@ -1,7 +1,7 @@
 # Testing a game
 
-`./bouldercat test <project>` runs every function that begins with `test_` in every file named `test_*.gd`. No add-on is
-needed.
+`./bouldercat test <project>` runs every function that begins with `test_` in every file named `test_*.gd`, and plays every
+game that was kept as a test. No add-on is needed.
 
 ## A test
 
@@ -31,6 +31,26 @@ func test_scene_opens(t) -> void:
 | `await t.frames(count, actions)` | lets the game run for that many frames of 1/60 s while these input actions are held |
 
 A test with a script error has failed, even if all checks before it pass. A test without checks gives a warning.
+
+## Keeping a game as a test
+
+Play the game, and save it when it went well. No test has to be written:
+
+```sh
+./bouldercat play my_game --steps '[{"actions": ["move_right"], "until": {"player:x": {">": 400}}}, {"expect": {"score": 0}}, {"cmd": "save", "name": "walks_right"}]'
+```
+
+This makes `tests/walks_right.play.json`, and from then on `test` plays it too, each time in a new game without a window. It
+fails when a script gives an error, when `until` isn't reached, or when `expect` doesn't hold.
+
+- What was played before the last `reset` is left out. So try things first, then reset and play it well.
+- Before saving, the game is played again from the start. If it goes differently, nothing is saved and you get the reason.
+- A game with a mistake in it isn't saved. `"replace": true` overwrites an earlier one with the same name.
+- An `until` without `frames` gets twice the time it took. So small changes to the game are fine, and big ones are noticed.
+- Without `until` or `expect` it only notices errors in scripts, and you get the warning `test_checks_nothing`.
+- Ask for what matters, such as a score or a place that is reached. An exact position breaks at every small change.
+
+The file is plain JSON with one step on each line, so a step can be changed by hand.
 
 ## Saved games
 

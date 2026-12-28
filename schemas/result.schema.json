@@ -25,7 +25,7 @@
     "line": {"type": "integer", "minimum": 0},
     "hint": {"type": "string", "description": "What probably repairs it."},
     "count": {"type": "integer", "minimum": 2, "description": "How many times it happened."},
-    "step": {"type": "integer", "minimum": 0, "description": "Only for play: the observation it belongs to."}
+    "step": {"type": "integer", "minimum": 0, "description": "Only for play, and for test with a game that was played: the observation it belongs to."}
    }
   }
  }

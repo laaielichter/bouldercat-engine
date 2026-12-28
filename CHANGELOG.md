@@ -11,6 +11,11 @@ First version, experimental.
 
 - A game made with `new` starts with the logo of Bouldercat, also on the official Godot. See `docs/writing-games.md`.
 
+Playing and testing:
+
+- A step of `play` can last `until` something holds, and `expect` checks the game.
+- `save` keeps a game that was played as a test, after playing it again to see that it goes the same way.
+
 Repaired after a new agent built a game with only this repository:
 
 - A click in `play` lands where `texts` says, whatever the size of the window. Without a window the game has its own size.
