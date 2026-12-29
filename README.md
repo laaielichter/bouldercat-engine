@@ -28,9 +28,6 @@ npx bouldercat new my_game --template 3d    # or 2d, platformer, racing, shooter
 npx bouldercat test my_game
 ```
 
-This page describes the newest version. `npx bouldercat --version` tells which one you have: 0.1.0 has only the templates `2d`, `3d`,
-`world` and `balance`, and not the newest commands.
-
 Or with Git, and `./bouldercat` instead of `npx bouldercat` (on Windows `py bouldercat`):
 
 ```sh
