@@ -20,6 +20,8 @@ point per tile. Every object, and every instance of a MultiMesh, has a box. If t
 all tiles that it covers, the draw call gets a count of zero. Then the depth of the rest is drawn, so nothing appears a
 frame late when the camera turns.
 
+Heavy meshes are tested in parts: `docs/engine/clusters.md`.
+
 ## What stays out of it
 
 - Meshes with a skeleton or blend shapes, particles, transparent objects, and meshes of fewer than 200 triangles.

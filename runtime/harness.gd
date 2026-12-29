@@ -106,6 +106,8 @@ func _start() -> void:
 		physics_frame.connect(_bench_begins)
 		process_frame.connect(_bench_begins)
 		RenderingServer.frame_pre_draw.connect(_bench_draws)
+	if mode == "graphics" and Engine.has_singleton("BouldercatDLSS"):
+		_no_limit_of_dlss()
 	if mode == "play" and job.get("virtual_screen", false):
 		var filter := OnlyOurMouse.new()
 		filter.harness = self
@@ -130,6 +132,9 @@ func _process(_delta: float) -> bool:
 				_finish({"frames": frame, "nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT)})
 		"bench":
 			_bench_frame()
+		"graphics":
+			if frame >= int(job.get("frames", 120)):
+				_finish(_graphics())
 		"play":
 			_play_frame()
 	return false
@@ -865,6 +870,48 @@ func _hidden_between(shown: Array[Dictionary], from: int, to: int, area: Rect2) 
 
 func _rect_text(area: Rect2) -> String:
 	return "x %d to %d, y %d to %d" % [area.position.x, area.end.x, area.position.y, area.end.y]
+
+#endregion
+#region graphics
+
+# What of the graphics card is really used at this moment, and otherwise why not.
+func _graphics() -> Dictionary:
+	var dlss := Engine.get_singleton("BouldercatDLSS")
+	var upscaler := Engine.get_singleton("BouldercatUpscaler")
+	var kind: String = upscaler.get_kind()
+	var found := {"upscaler": {"on": kind != "", "kind": kind, "version": upscaler.get_version(), "why": upscaler.get_message()}}
+	if dlss.can_framegen():
+		var extra: int = dlss.get_framegen()
+		found["extra_frames"] = {"on": extra > 0, "count": extra, "most": dlss.framegen_max(), "why": dlss.get_framegen_reason(), "switch": "framegen"}
+	else:
+		var makes: bool = upscaler.has_method("is_generating_frames") and upscaler.is_generating_frames()
+		found["extra_frames"] = {"on": makes, "count": int(makes), "most": int(upscaler.has_method("can_generate_frames") and upscaler.can_generate_frames()), "why": upscaler.get_frames_message() if upscaler.has_method("get_frames_message") else "", "switch": "fsr_framegen"}
+	if upscaler.has_method("get_low_latency_kind"):
+		var how: String = upscaler.get_low_latency_kind()
+		found["low_latency"] = {"on": upscaler.is_low_latency(), "kind": how, "why": "" if upscaler.is_low_latency() else "This card can do it, but it was not chosen." if how else "Neither Reflex nor Anti-Lag 2 is there."}
+	else:
+		found["low_latency"] = {"on": dlss.can_reflex() and dlss.get_reflex() > 0, "why": ""}
+	if dlss.has_method("get_rays_reason"):
+		var reason: String = dlss.get_rays_reason()
+		found["ray_reconstruction"] = {"on": reason == "on", "why": "" if reason == "on" else reason, "switch": "ray_reconstruction"}
+	else:
+		found["ray_reconstruction"] = {"on": false, "why": "This build of the engine is too old for it."}
+	for item: Array in [["rays", "BouldercatRays", "get_surface_count", "surfaces"], ["clusters", "BouldercatClusters", "get_mesh_count", "meshes"]]:
+		if Engine.has_singleton(item[1]):
+			var part := Engine.get_singleton(item[1])
+			found[item[0]] = {"on": part.is_enabled(), item[3]: part.call(item[2]), "why": part.get_message(), "switch": item[0]}
+		else:
+			found[item[0]] = {"on": false, "why": "This build of the engine is too old for it."}
+	var folders: Array[String] = []
+	for folder in ["dlss", "fsr", "xess"]:
+		if DirAccess.dir_exists_absolute(OS.get_executable_path().get_base_dir().path_join(folder)):
+			folders.append(folder)
+	var world := root.get_world_3d()
+	var environment: Environment = world.environment if world else null
+	var effects := {}
+	for effect in ["ssao", "ssil", "ssr", "sdfgi"]:
+		effects[effect] = environment != null and environment.get(effect + "_enabled")
+	return {"techniques": found, "folders": folders, "effects": effects, "renderer": RenderingServer.get_current_rendering_method(), "driver": RenderingServer.get_current_rendering_driver_name(), "gpu": RenderingServer.get_video_adapter_name(), "graphics_card": RenderingServer.get_video_adapter_type() != RenderingDevice.DEVICE_TYPE_CPU}
 
 #endregion
 #region bench

@@ -12,6 +12,7 @@ void BcInstancePlaces::clear() {
 	count = 0;
 	version++;
 	numbers.reset();
+	transforms.reset();
 }
 
 void BcInstancePlaces::fill(const float *p_data, uint32_t p_count, uint32_t p_step) {
@@ -21,6 +22,7 @@ void BcInstancePlaces::fill(const float *p_data, uint32_t p_count, uint32_t p_st
 	upright = true;
 	first_zero = UINT32_MAX;
 	numbers.resize(p_count * 5);
+	transforms.resize(wants_transforms ? p_count * PER_TRANSFORM : 0);
 
 	float *w_x = numbers.ptr();
 	float *w_y = w_x + p_count;
@@ -43,11 +45,17 @@ void BcInstancePlaces::fill(const float *p_data, uint32_t p_count, uint32_t p_st
 
 		if (!Math::is_finite(scale) || !Math::is_finite(r[3]) || !Math::is_finite(r[7]) || !Math::is_finite(r[11]) || scale > 1.0e6f) {
 			numbers.reset();
+			transforms.reset();
 			count = 0;
 			state = UNUSABLE;
 			return;
 		}
 
+		if (wants_transforms) {
+			for (int j = 0; j < PER_TRANSFORM; j++) {
+				transforms[i * PER_TRANSFORM + j] = r[j / 3 * 4 + j % 3];
+			}
+		}
 		w_x[i] = r[3];
 		w_y[i] = r[7];
 		w_z[i] = r[11];

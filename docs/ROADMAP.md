@@ -54,7 +54,7 @@ What Unreal Engine 5 has and Godot hasn't. The whole list is in `docs/unreal.md`
 - [ ] Measurements on ordinary computers, not only on the fastest
 - [ ] Ready-made downloads for Windows and Linux
 - [x] Skipping what is hidden behind something else, on the graphics card
-- [ ] The same for the shadow maps, and for parts of one heavy mesh
-- [ ] Triangles in clusters, as Nanite has them, after the measurements above
+- [x] The same for parts of one heavy mesh, with triangles in clusters as Nanite has them: `docs/engine/clusters.md`
+- [ ] Measuring those on a real graphics card, and the same for the shadow maps
 - [ ] Better indirect light than SDFGI
 - [ ] Automatic guarding of speed with `bench --baseline`

@@ -263,6 +263,78 @@
    "what": "FSR 4.1 of AMD, for cards that can't do DLSS. Does nothing without the folder 'fsr' next to the executable. See docs/engine/upscalers.md."
   },
   {
+   "name": "clusters",
+   "default": true,
+   "group": "triangles",
+   "platform": "vulkan",
+   "startup_only": true,
+   "image": "same",
+   "what": "Splits heavy meshes into groups of at most 128 triangles, so the graphics card can skip the hidden and turned away parts of a mesh. Only in Forward+. See docs/engine/clusters.md."
+  },
+  {
+   "name": "cluster_detail",
+   "default": true,
+   "group": "triangles",
+   "platform": "vulkan",
+   "startup_only": true,
+   "image": "different",
+   "what": "Chooses per group of triangles how fine it is drawn, by its size on the screen, in the place of one level of detail for the whole mesh. Needs clusters. See docs/engine/clusters.md."
+  },
+  {
+   "name": "cluster_test",
+   "default": true,
+   "group": "triangles",
+   "platform": "vulkan",
+   "startup_only": true,
+   "image": "same",
+   "what": "For finding faults: off draws every group of triangles, so nothing is left out. See docs/engine/clusters.md."
+  },
+  {
+   "name": "ray_reconstruction",
+   "default": false,
+   "group": "nvidia",
+   "platform": "windows, NVIDIA",
+   "startup_only": false,
+   "image": "different",
+   "what": "DLSS Ray Reconstruction: NVIDIA smooths the rays, in the place of the engine. The project setting rendering/upscaling/ray_reconstruction turns it on too. See docs/engine/nvidia.md."
+  },
+  {
+   "name": "rays",
+   "default": false,
+   "group": "light",
+   "platform": "all",
+   "startup_only": true,
+   "image": "different",
+   "what": "Ray tracing with the hardware of the graphics card, in the place of SSAO, SSIL and SSR. The project setting rendering/ray_tracing/enabled turns it on too. See docs/engine/rays.md."
+  },
+  {
+   "name": "fsr_framegen",
+   "default": true,
+   "group": "upscalers",
+   "platform": "windows",
+   "startup_only": true,
+   "image": "different",
+   "what": "Frame generation of AMD: an extra frame between every two real ones, once a script asks for it. Does nothing without amd_fidelityfx_framegeneration_vk.dll in the folder 'fsr'. See docs/engine/upscalers.md."
+  },
+  {
+   "name": "compute_queue",
+   "default": true,
+   "group": "light",
+   "platform": "vulkan",
+   "startup_only": false,
+   "image": "same",
+   "what": "On NVIDIA cards, works out SSAO, SSIL, SSR and contact shadows on the compute queue while the sun shadows are drawn. Only in Forward+, from 1.5 million pixels, and not together with ray tracing."
+  },
+  {
+   "name": "low_latency",
+   "default": true,
+   "group": "upscalers",
+   "platform": "vulkan, AMD",
+   "startup_only": true,
+   "image": "same",
+   "what": "Anti-Lag 2 of AMD, a shorter time between the mouse and the picture, once the project or a script asks for it. Part of the driver, so without files. See docs/engine/upscalers.md."
+  },
+  {
    "name": "xess",
    "default": true,
    "group": "upscalers",

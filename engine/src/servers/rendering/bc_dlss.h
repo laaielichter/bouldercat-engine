@@ -24,6 +24,9 @@ public:
 
 	bool can_dlss() const;
 	bool can_framegen() const;
+	bool can_reconstruct_rays() const;
+	void set_ray_reconstruction(bool p_enabled);
+	String get_rays_reason() const;
 	bool can_reflex() const;
 	int framegen_max() const;
 

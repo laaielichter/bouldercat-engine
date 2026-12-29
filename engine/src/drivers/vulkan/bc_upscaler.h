@@ -52,6 +52,7 @@ public:
 	static int get_kind();
 	static const char *get_version(); // Of the part that is running, for instance 4.1.2.
 	static const char *get_message();
+	static void *fsr_library(); // HMODULE of the loader of AMD, nullptr if this card doesn't use FSR.
 
 	// Choices, the same modes as DLSS. MODE_AUTO follows the scaling_3d_scale of the project.
 	static void set_mode(int p_mode);

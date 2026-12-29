@@ -11,6 +11,7 @@
 #include "core/config/bc_switch.h"
 #include "core/config/bc_startup_log.h"
 #include "core/os/mutex.h"
+#include "core/io/file_access.h"
 #include "core/os/os.h"
 #include "core/string/print_string.h"
 #include "core/string/ustring.h"
@@ -27,6 +28,7 @@
 #include "thirdparty/streamline/sl.h"
 #include "thirdparty/streamline/sl_consts.h"
 #include "thirdparty/streamline/sl_dlss.h"
+#include "thirdparty/streamline/sl_dlss_d.h"
 #include "thirdparty/streamline/sl_dlss_g.h"
 #include "thirdparty/streamline/sl_pcl.h"
 #include "thirdparty/streamline/sl_reflex.h"
@@ -50,6 +52,7 @@ static struct {
 
 	PFun_slDLSSSetOptions *slDLSSSetOptions = nullptr;
 	PFun_slDLSSGSetOptions *slDLSSGSetOptions = nullptr;
+	PFun_slDLSSDSetOptions *slDLSSDSetOptions = nullptr;
 	PFun_slDLSSGGetState *slDLSSGGetState = nullptr;
 	PFun_slReflexSetOptions *slReflexSetOptions = nullptr;
 	PFun_slReflexGetState *slReflexGetState = nullptr;
@@ -66,6 +69,11 @@ static bool loaded = false; // slInit succeeded.
 static bool with_framegen = false; // The plugin is loaded, so it sits in front of the swapchain.
 static bool ok_dlss = false;
 static bool ok_framegen = false;
+static bool with_rays = false; // The files for Ray Reconstruction are there.
+static bool ok_rays = false;
+static std::atomic<bool> rays_choice{ false };
+static std::atomic<bool> rays_broken{ false };
+static std::atomic<uint64_t> rays_last{ 0 }; // When it last made a frame, in microseconds.
 static bool ok_reflex = false;
 static bool ok_pcl = false;
 static int framegen_limit = 0;
@@ -279,7 +287,15 @@ static void _load() {
 		mode_choice = BcStreamline::MODE_QUALITY;
 	}
 
-	sl::Feature parts[4] = { sl::kFeatureDLSS, sl::kFeatureReflex, sl::kFeaturePCL, sl::kFeatureDLSS_G };
+	sl::Feature parts[5] = { sl::kFeatureDLSS, sl::kFeatureReflex, sl::kFeaturePCL };
+	uint32_t parts_count = 3;
+	if (with_framegen) {
+		parts[parts_count++] = sl::kFeatureDLSS_G;
+	}
+	with_rays = FileAccess::exists(folder.path_join("sl.dlss_d.dll")) && FileAccess::exists(folder.path_join("nvngx_dlssd.dll"));
+	if (with_rays) {
+		parts[parts_count++] = sl::kFeatureDLSS_RR;
+	}
 	const wchar_t *folders[1] = { (const wchar_t *)folder_w.get_data() };
 	const bool many_log = OS::get_singleton()->get_environment("BOULDERCAT_DLSS_LOG") == "1";
 
@@ -293,7 +309,7 @@ static void _load() {
 	// the driver check for a mandatory new version at each start; that can't be turned off.
 	preferences.flags = sl::PreferenceFlags::eDisableCLStateTracking | sl::PreferenceFlags::eUseManualHooking | sl::PreferenceFlags::eUseFrameBasedResourceTagging;
 	preferences.featuresToLoad = parts;
-	preferences.numFeaturesToLoad = with_framegen ? 4 : 3;
+	preferences.numFeaturesToLoad = parts_count;
 	preferences.engine = sl::EngineType::eCustom;
 	preferences.engineVersion = "4.8";
 	preferences.projectId = PROJECT_ID;
@@ -357,6 +373,8 @@ void BcStreamline::device_ready(void *p_physical_device, void *p_device) {
 	const sl::Result r_fg = with_framegen ? f.slIsFeatureSupported(sl::kFeatureDLSS_G, gpu) : sl::Result::eErrorFeatureMissing;
 
 	ok_dlss = r_dlss == sl::Result::eOk && _function(sl::kFeatureDLSS, "slDLSSSetOptions", f.slDLSSSetOptions);
+	const sl::Result r_rays = with_rays ? f.slIsFeatureSupported(sl::kFeatureDLSS_RR, gpu) : sl::Result::eErrorFeatureMissing;
+	ok_rays = ok_dlss && r_rays == sl::Result::eOk && _function(sl::kFeatureDLSS_RR, "slDLSSDSetOptions", f.slDLSSDSetOptions);
 	ok_reflex = r_reflex == sl::Result::eOk && _function(sl::kFeatureReflex, "slReflexSetOptions", f.slReflexSetOptions) && _function(sl::kFeatureReflex, "slReflexSleep", f.slReflexSleep);
 	if (ok_reflex) {
 		_function(sl::kFeatureReflex, "slReflexGetState", f.slReflexGetState);
@@ -370,14 +388,14 @@ void BcStreamline::device_ready(void *p_physical_device, void *p_device) {
 		framegen_limit = f.slDLSSGGetState(MAIN_VIEW, stands, nullptr) == sl::Result::eOk ? MAX(1, (int)stands.numFramesToGenerateMax) : 1;
 	}
 
-	_report(vformat("dlss %s (%d), framegen %s (%d, at most %dx), reflex %s (%d)", ok_dlss ? "yes" : "no", (int)r_dlss, ok_framegen ? "yes" : "no", (int)r_fg, framegen_limit + 1, ok_reflex ? "yes" : "no", (int)r_reflex));
+	_report(vformat("dlss %s (%d), framegen %s (%d, at most %dx), reflex %s (%d), ray reconstruction %s (%d)", ok_dlss ? "yes" : "no", (int)r_dlss, ok_framegen ? "yes" : "no", (int)r_fg, framegen_limit + 1, ok_reflex ? "yes" : "no", (int)r_reflex, ok_rays ? "yes" : "no", (int)r_rays));
 }
 
 void BcStreamline::shutdown(void *p_device) {
 	if (!loaded || p_device != image_device) {
 		return;
 	}
-	ok_dlss = ok_framegen = ok_reflex = ok_pcl = false;
+	ok_dlss = ok_framegen = ok_reflex = ok_pcl = ok_rays = false;
 	bc_paced_usec = 0;
 	f.slShutdown();
 	loaded = false;
@@ -385,6 +403,42 @@ void BcStreamline::shutdown(void *p_device) {
 
 bool BcStreamline::can_dlss() {
 	return ok_dlss && !dlss_broken;
+}
+
+bool BcStreamline::can_reconstruct_rays() {
+	return ok_rays && !rays_broken;
+}
+
+void BcStreamline::set_ray_reconstruction(bool p_enabled) {
+	rays_choice = p_enabled;
+}
+
+bool BcStreamline::ray_reconstruction_active() {
+	static BcSwitch ray_switch("ray_reconstruction", false);
+	ray_switch.refresh();
+	return (rays_choice || ray_switch.enabled()) && can_reconstruct_rays() && get_mode() != MODE_OFF;
+}
+
+const char *BcStreamline::get_rays_reason() {
+	if (!can_dlss()) {
+		return "DLSS doesn't work here.";
+	}
+	if (!with_rays) {
+		return "sl.dlss_d.dll and nvngx_dlssd.dll are not in the folder dlss.";
+	}
+	if (!ok_rays) {
+		return "This card or driver can't do it.";
+	}
+	if (rays_broken) {
+		return "It gave an error, so the engine smooths the rays itself.";
+	}
+	if (!ray_reconstruction_active()) {
+		return get_mode() == MODE_OFF ? "DLSS is off." : "It was not chosen.";
+	}
+	if (rays_last == 0 || OS::get_singleton()->get_ticks_usec() - rays_last > 1000000) {
+		return "No rays are drawn, or MSAA is on.";
+	}
+	return "on";
 }
 
 bool BcStreamline::can_framegen() {
@@ -822,12 +876,8 @@ void BcStreamline::camera(const Camera &p_camera) {
 	}
 }
 
-bool BcStreamline::dlss_configure(uint32_t p_out_width, uint32_t p_out_height) {
-	if (get_mode() == MODE_OFF || !camera_applied) {
-		return false;
-	}
-
-	const float scale = get_scale();
+static sl::DLSSMode _mode_now() {
+	const float scale = BcStreamline::get_scale();
 	sl::DLSSMode mode = sl::DLSSMode::eDLAA;
 	if (scale < 0.45f) {
 		mode = sl::DLSSMode::eUltraPerformance;
@@ -838,7 +888,15 @@ bool BcStreamline::dlss_configure(uint32_t p_out_width, uint32_t p_out_height) {
 	} else if (scale < 0.99f) {
 		mode = sl::DLSSMode::eMaxQuality;
 	}
+	return mode;
+}
 
+bool BcStreamline::dlss_configure(uint32_t p_out_width, uint32_t p_out_height) {
+	if (get_mode() == MODE_OFF || !camera_applied) {
+		return false;
+	}
+
+	const sl::DLSSMode mode = _mode_now();
 	const sl::DLSSPreset model = (sl::DLSSPreset)(int)model_choice;
 
 	static sl::DLSSMode applied = sl::DLSSMode::eOff;
@@ -886,6 +944,56 @@ static sl::Resource _source(const BcStreamline::Texture &p_texture) {
 	r.flags = 0;
 	r.usage = p_texture.usage;
 	return r;
+}
+
+bool BcStreamline::rays_execute(void *p_command_buffer, const Texture &p_color, const Texture &p_depth, const Texture &p_motion, const Texture &p_out, const RayGuides &p_guides) {
+	sl::FrameToken *token = render_token;
+	if (!token || rays_broken) {
+		return false;
+	}
+	sl::DLSSDOptions options;
+	options.mode = _mode_now();
+	options.outputWidth = p_out.width;
+	options.outputHeight = p_out.height;
+	options.colorBuffersHDR = sl::Boolean::eTrue;
+	options.normalRoughnessMode = sl::DLSSDNormalRoughnessMode::ePacked;
+	memcpy(&options.worldToCameraView, p_guides.world_to_view, sizeof(p_guides.world_to_view));
+	memcpy(&options.cameraViewToWorld, p_guides.view_to_world, sizeof(p_guides.view_to_world));
+	sl::Result result = f.slDLSSDSetOptions(MAIN_VIEW, options);
+	if (result == sl::Result::eOk) {
+		sl::Resource color = _source(p_color);
+		sl::Resource depth = _source(p_depth);
+		sl::Resource motion = _source(p_motion);
+		sl::Resource output = _source(p_out);
+		sl::Resource albedo = _source(p_guides.albedo);
+		sl::Resource specular = _source(p_guides.specular);
+		sl::Resource normals = _source(p_guides.normals);
+		sl::Resource distance = _source(p_guides.distance);
+		const sl::Extent inside{ 0, 0, p_color.width, p_color.height };
+		const sl::Extent outside{ 0, 0, p_out.width, p_out.height };
+		const sl::ResourceTag t_color(&color, sl::kBufferTypeScalingInputColor, sl::eValidUntilPresent, &inside);
+		const sl::ResourceTag t_depth(&depth, sl::kBufferTypeDepth, sl::eValidUntilPresent, &inside);
+		const sl::ResourceTag t_motion(&motion, sl::kBufferTypeMotionVectors, sl::eValidUntilPresent, &inside);
+		const sl::ResourceTag t_out(&output, sl::kBufferTypeScalingOutputColor, sl::eValidUntilPresent, &outside);
+		const sl::ResourceTag t_albedo(&albedo, sl::kBufferTypeAlbedo, sl::eValidUntilPresent, &inside);
+		const sl::ResourceTag t_specular(&specular, sl::kBufferTypeSpecularAlbedo, sl::eValidUntilPresent, &inside);
+		const sl::ResourceTag t_normals(&normals, sl::kBufferTypeNormalRoughness, sl::eValidUntilPresent, &inside);
+		const sl::ResourceTag t_distance(&distance, sl::kBufferTypeSpecularHitDistance, sl::eValidUntilPresent, &inside);
+		const sl::BaseStructure *input[] = { &MAIN_VIEW, &t_color, &t_depth, &t_motion, &t_out, &t_albedo, &t_specular, &t_normals, &t_distance };
+		result = f.slEvaluateFeature(sl::kFeatureDLSS_RR, *token, input, p_guides.distance.image ? 9 : 8, p_command_buffer);
+	}
+	if (result == sl::Result::eOk) {
+		rays_last = OS::get_singleton()->get_ticks_usec();
+		static bool reported = false;
+		if (!reported) {
+			reported = true;
+			_report(vformat("ray reconstruction runs, mode %d", (int)options.mode));
+		}
+		return true;
+	}
+	rays_broken = true;
+	_report(vformat("ray reconstruction stops (code %d), the engine smooths the rays itself", (int)result));
+	return false;
 }
 
 void BcStreamline::dlss_execute(void *p_command_buffer, const Texture &p_color, const Texture &p_depth, const Texture &p_motion, const Texture &p_out) {
@@ -1091,6 +1199,19 @@ int BcStreamline::get_mode_choice() {
 }
 int BcStreamline::get_mode() {
 	return MODE_OFF;
+}
+bool BcStreamline::can_reconstruct_rays() {
+	return false;
+}
+void BcStreamline::set_ray_reconstruction(bool p_enabled) {}
+bool BcStreamline::ray_reconstruction_active() {
+	return false;
+}
+const char *BcStreamline::get_rays_reason() {
+	return "Only on Windows with an NVIDIA RTX card.";
+}
+bool BcStreamline::rays_execute(void *p_command_buffer, const Texture &p_color, const Texture &p_depth, const Texture &p_motion, const Texture &p_out, const RayGuides &p_guides) {
+	return false;
 }
 void BcStreamline::set_scale(float p_scale) {}
 void BcStreamline::set_project_scale(float p_scale) {}

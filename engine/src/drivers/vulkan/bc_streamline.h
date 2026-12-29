@@ -37,6 +37,15 @@ public:
 		uint32_t height = 0;
 	};
 
+	struct RayGuides { // What Ray Reconstruction wants to know besides the usual.
+		Texture albedo;
+		Texture specular;
+		Texture normals; // With how rough the surface is in the fourth channel.
+		Texture distance; // image is 0: there are no reflections.
+		float world_to_view[16] = {};
+		float view_to_world[16] = {};
+	};
+
 	struct ScreenRegion { // Where the image is on the screen.
 		uint32_t left = 0;
 		uint32_t top = 0;
@@ -76,6 +85,7 @@ public:
 
 	static bool can_dlss();
 	static bool can_framegen();
+	static bool can_reconstruct_rays(); // DLSS Ray Reconstruction.
 	static bool can_reflex();
 	static int framegen_max(); // How many frames can be generated between two real ones, 0 if it isn't possible.
 
@@ -98,6 +108,9 @@ public:
 	static int get_target_fps();
 	static double get_real_fps();
 	static double get_presented_fps();
+	static void set_ray_reconstruction(bool p_enabled);
+	static bool ray_reconstruction_active();
+	static const char *get_rays_reason(); // "on", or why it doesn't run.
 	static uint64_t get_choice_counter(); // Changes when the internal resolution has to be determined again.
 	static const char *get_message();
 	static const char *get_framegen_reason();
@@ -113,6 +126,8 @@ public:
 	static void camera(const Camera &p_camera);
 	static bool dlss_configure(uint32_t p_out_width, uint32_t p_out_height);
 	static void dlss_execute(void *p_command_buffer, const Texture &p_color, const Texture &p_depth, const Texture &p_motion, const Texture &p_out);
+	// In the place of dlss_execute(). False: it didn't work, so do that after all.
+	static bool rays_execute(void *p_command_buffer, const Texture &p_color, const Texture &p_depth, const Texture &p_motion, const Texture &p_out, const RayGuides &p_guides);
 	static bool framegen_active(); // Do the image without HUD and the HUD mask have to be made?
 	static void framegen_textures(void *p_command_buffer, const Texture &p_depth, const Texture &p_motion, const Texture &p_hudless, const Texture &p_hud_mask, const ScreenRegion &p_on_screen);
 	static void before_present();

@@ -56,6 +56,7 @@ layout(set = 1, binding = 0) uniform sampler2D pyramid;
 #define MODE_FIRST_ROUND 1u // Against the depth of the previous frame: what can be drawn right away?
 #define MODE_TWO_ROUNDS 2u
 #define MODE_COUNT 4u
+#define MODE_ALL 8u // There is no previous frame: leave nothing out.
 
 // BcHidden::BAND_LIMITS has the same limits.
 #define BANDS 8u
@@ -125,7 +126,7 @@ void main() {
 	const uint i = params.first + gl_GlobalInvocationID.x;
 	const Item v = items[i];
 	const Shape shape = shapes[v.shape];
-	const bool gone = hidden(v);
+	const bool gone = (params.mode & MODE_ALL) == 0u && hidden(v);
 
 	if ((params.mode & MODE_FIRST_ROUND) != 0u) {
 		depth_draws[i] = DrawCall(shape.indices_depth, gone ? 0u : v.count, 0u, 0, v.first);

@@ -127,10 +127,15 @@ if "godot" in words:
 turns(*sides)
 # 4. What each effect costs by itself.
 tour("effects", [{"name": "plain"}, {"name": "sdfgi", "sdfgi": True}, {"name": "ssil", "ssil": True}, {"name": "ssao", "ssao": True}, {"name": "ssr", "ssr": True}, {"name": "fog", "fog": True}, {"name": "taa", "taa": True}, {"name": "msaa4", "msaa": 2}], settle=1.5, seconds=3.0, env=NONE)
+# 4b. The same three effects from the picture and from rays. Pictures too, because rays should look better.
+tour("rays", [{"name": f"{n}_{side}", **which, "rays": side == "rays"} for n, which in (("ssao", {"ssao": True}), ("ssil", {"ssil": True}), ("ssr", {"ssr": True}), ("all", {"ssao": True, "ssil": True, "ssr": True})) for side in ("screen", "rays")], settle=2.0, seconds=3.0, env={**NONE, "BOULDERCAT_RAYS": "1"})
 # 5. Skipping what is hidden: the part of Nanite that is there.
 turns({"name": "hidden_off", "env": {**NONE, **OFF}, "project": "hidden"}, {"name": "hidden_on", "env": NONE, "project": "hidden"})
 # 6. How many triangles the card can take, to know what clusters as in Nanite would gain.
 tour("triangles", [{"name": "none", "spheres": 0}] + [{"name": f"{n * 40 // 1000}_million", "spheres": n} for n in ((1, 2) if quick else (100, 500, 1250, 2500))], seconds=2.0, env=NONE)
+# 6b. The same spheres whole, in clusters, and in clusters that also get coarser. These switches need a start each.
+for name, env in (("whole", {"BOULDERCAT_CLUSTERS": "0"}), ("clusters", {"BOULDERCAT_CLUSTERS": "1", "BOULDERCAT_CLUSTER_DETAIL": "0"}), ("cluster_detail", {"BOULDERCAT_CLUSTERS": "1", "BOULDERCAT_CLUSTER_DETAIL": "1"})):
+    tour(name, [{"name": name, "spheres": 1 if quick else 500}], settle=3.0, env={**NONE, **env})
 # 7. The visual styles, on the starting line of the racing template.
 tour("looks", [{"name": n, "style": i} for i, n in ((0, "none"), (1, "film"), (3, "toon"), (4, "comic"), (6, "paint"), (7, "pixel"))], project="racing", seconds=2.0, env=NONE)
 # 8. Adapting, with more to do than fits in a frame of a 240 Hz screen.

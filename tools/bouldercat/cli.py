@@ -124,6 +124,9 @@ def parser() -> Parser:
     p.add_argument("--headless", action="store_true", help="without drawing: scripts and physics only")
     p.add_argument("--counts", action="store_true", help="the same moments on every computer: for draw calls, triangles, nodes and memory, not for times")
     p.add_argument("--adapt", action="store_true", help="let addons/bouldercat/adapt.gd fit the game to this computer while measuring")
+    p = add("graphics", "Turn on DLSS, FSR, XeSS, extra frames or ray tracing, and see what really runs, and why not.", True)
+    p.add_argument("--set", default="", metavar="CHOICES", help="write in project.godot, such as rays=on,upscaler=quality,extra_frames=1,low_latency=on; auto lets the engine choose")
+    p.add_argument("--seconds", type=above_zero, default=2.0, help="game time before looking (default 2)")
     p = add("play", "Play the game step by step: the game stands still between steps.", True)
     p.add_argument("--steps", default="", help='JSON list, for example [{"frames":30,"actions":["move_right"],"image":true}]')
     p.add_argument("--stdio", action="store_true", help="one JSON step per line on stdin, one observation per line on stdout")
@@ -169,11 +172,11 @@ def parser() -> Parser:
         p.add_argument("--ping", type=float, default=None, help="with --players: milliseconds to the server and back (default 80)")
         p.add_argument("--jitter", type=float, default=None, help="with --players: milliseconds that something is later at most (default 10)")
         p.add_argument("--loss", type=float, default=None, help="with --players: percent that gets lost (default 1)")
-    for name in ("run", "shot", "bench", "play", "debug", "fuzz", "train"):
+    for name in ("run", "shot", "bench", "graphics", "play", "debug", "fuzz", "train"):
         commands.choices[name].add_argument("--scene", default="", help="res:// path (default: the main scene)")
-    for name in ("run", "test", "shot", "bench", "play", "debug", "fuzz", "train"):
+    for name in ("run", "test", "shot", "bench", "graphics", "play", "debug", "fuzz", "train"):
         commands.choices[name].add_argument("--seed", type=int, default=1, help="seed of the random numbers (default 1)")
-    for name, size in (("shot", "1280x720"), ("bench", "1920x1080"), ("play", ""), ("debug", ""), ("fuzz", "")):
+    for name, size in (("shot", "1280x720"), ("bench", "1920x1080"), ("graphics", "1280x720"), ("play", ""), ("debug", ""), ("fuzz", "")):
         commands.choices[name].add_argument("--size", default="" if name == "shot" else size, help=f"of the window (default {size or 'the size in project.godot'})" + ("; several, such as 1280x720,390x844, are looked at one by one" if name == "shot" else ""))
     p = add("task", "Small jobs of making a game, with a score, to compare agents, models and people.")
     p.add_argument("action", nargs="?", default="list", choices=["list", "start", "score", "run", "results"])
@@ -294,6 +297,10 @@ def execute(a: argparse.Namespace, result: Result) -> None:
             project.shot(result, path, folder, moments=moments(a.at), strip=a.strip, shapes=a.shapes, describe=a.describe, baseline=a.baseline, tolerance=a.tolerance, output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
         elif a.command == "bench":
             project.bench(result, path, folder, rounds=a.rounds, compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, most=a.most, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, counts=a.counts, seed=a.seed, timeout=a.timeout)
+        elif a.command == "graphics":
+            from .graphics import graphics
+
+            graphics(result, path, folder, set=a.set, seconds=a.seconds, scene=a.scene, size=a.size, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":
             project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, timeout=a.timeout, **of_players(a))
         elif a.command == "debug":

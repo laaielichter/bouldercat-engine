@@ -8,6 +8,7 @@
 
 #include "core/config/bc_switch.h"
 #include "core/os/os.h"
+#include "drivers/vulkan/bc_framegen.h"
 #include "drivers/vulkan/bc_upscaler.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
@@ -36,6 +37,8 @@ struct DlssCommand {
 	BcStreamline::Texture depth;
 	BcStreamline::Texture motion;
 	BcStreamline::Texture output;
+	bool with_guides = false;
+	BcStreamline::RayGuides guides;
 };
 
 struct FramegenCommand {
@@ -53,7 +56,11 @@ static BcUpscaler::Frame upscaler_command;
 
 static void _dlss_execute(RDD *p_driver, RDD::CommandBufferID p_command_buffer, void *p_data) {
 	const DlssCommand &o = *(const DlssCommand *)p_data;
-	BcStreamline::dlss_execute(BcStreamline::command_buffer(p_command_buffer.id), o.color, o.depth, o.motion, o.output);
+	void *commands = BcStreamline::command_buffer(p_command_buffer.id);
+	if (o.with_guides && BcStreamline::rays_execute(commands, o.color, o.depth, o.motion, o.output, o.guides)) {
+		return;
+	}
+	BcStreamline::dlss_execute(commands, o.color, o.depth, o.motion, o.output);
 }
 
 static void _upscaler_execute(RDD *p_driver, RDD::CommandBufferID p_command_buffer, void *p_data) {
@@ -62,7 +69,12 @@ static void _upscaler_execute(RDD *p_driver, RDD::CommandBufferID p_command_buff
 
 static void _framegen_execute(RDD *p_driver, RDD::CommandBufferID p_command_buffer, void *p_data) {
 	const FramegenCommand &o = *(const FramegenCommand *)p_data;
-	BcStreamline::framegen_textures(BcStreamline::command_buffer(p_command_buffer.id), o.depth, o.motion, o.hudless, o.mask, o.on_screen);
+	void *commands = BcStreamline::command_buffer(p_command_buffer.id);
+	if (BcFramegen::active()) {
+		BcFramegen::textures(commands, o.depth, o.motion, o.hudless, o.on_screen);
+	} else {
+		BcStreamline::framegen_textures(commands, o.depth, o.motion, o.hudless, o.mask, o.on_screen);
+	}
 }
 
 static BcStreamline::Texture _texture(RID p_rid, uint32_t p_layout) {
@@ -118,7 +130,7 @@ bool BcDlssInputs::find_spinners(const Ref<RenderSceneBuffersRD> &p_buffers) {
 		return false;
 	}
 	spinners_count = 0;
-	return enabled && BcStreamline::wants_no_vsync() && wants(p_buffers);
+	return enabled && (BcStreamline::wants_no_vsync() || BcFramegen::active()) && wants(p_buffers);
 }
 
 // Is this a part that spins quickly around an axis that stands still for the camera? That's the rotor, propeller or
@@ -306,6 +318,11 @@ void BcDlssInputs::_spinners_color(const Ref<RenderSceneBuffersRD> &p_buffers, R
 	}
 }
 
+void BcDlssInputs::set_guides(const Guides &p_guides) {
+	guides = p_guides;
+	guides_frame = RSG::rasterizer->get_frame_number();
+}
+
 bool BcDlssInputs::process(const Ref<RenderSceneBuffersRD> &p_buffers, const RenderDataRD *p_data) {
 	const bool dlss = BcStreamline::get_mode() != BcStreamline::MODE_OFF;
 	if (!wants(p_buffers)) {
@@ -382,6 +399,7 @@ bool BcDlssInputs::process(const Ref<RenderSceneBuffersRD> &p_buffers, const Ren
 		// Another camera or a jump across the map: the previous frame says nothing about this one.
 		c.reset = difference.origin.length_squared() > 300.0 * 300.0 || difference.basis.get_column(2).z < 0.5;
 		BcStreamline::camera(c);
+		BcFramegen::camera(c, CLAMP(RSG::rasterizer->get_frame_delta_time() * 1000.0, 0.1, 1000.0));
 		upscaler_command.jitter[0] = c.jitter[0];
 		upscaler_command.jitter[1] = c.jitter[1];
 		upscaler_command.near_plane = c.near_plane;
@@ -406,8 +424,29 @@ bool BcDlssInputs::process(const Ref<RenderSceneBuffersRD> &p_buffers, const Ren
 	dlss_command.depth = _texture(depth, LAYOUT_READ);
 	dlss_command.motion = _texture(motion, LAYOUT_READ);
 	dlss_command.output = _texture(output, LAYOUT_GENERAL);
-	const RD::CallbackResource access[4] = { _access(color), _access(depth), _access(motion), _access(output, true) };
-	const Error error_sum = rd->driver_callback_add(&_dlss_execute, &dlss_command, VectorView<RD::CallbackResource>(access, 4));
+	thread_local LocalVector<RD::CallbackResource> access;
+	access.clear();
+	for (const RID &rid : { color, depth, motion }) {
+		access.push_back(_access(rid));
+	}
+	access.push_back(_access(output, true));
+	dlss_command.with_guides = guides_frame == RSG::rasterizer->get_frame_number() && BcStreamline::ray_reconstruction_active();
+	if (dlss_command.with_guides) {
+		BcStreamline::RayGuides &g = dlss_command.guides;
+		g.albedo = _texture(guides.albedo, LAYOUT_READ);
+		g.specular = _texture(guides.specular, LAYOUT_READ);
+		g.normals = _texture(guides.normals, LAYOUT_READ);
+		g.distance = guides.distance.is_valid() ? _texture(guides.distance, LAYOUT_READ) : BcStreamline::Texture();
+		const Transform3D world(now.basis.orthonormalized(), now.origin);
+		_copy(Projection(world), g.view_to_world);
+		_copy(Projection(world.affine_inverse()), g.world_to_view);
+		for (const RID &rid : { guides.albedo, guides.specular, guides.normals, guides.distance }) {
+			if (rid.is_valid()) {
+				access.push_back(_access(rid));
+			}
+		}
+	}
+	const Error error_sum = rd->driver_callback_add(&_dlss_execute, &dlss_command, VectorView<RD::CallbackResource>(access.ptr(), access.size()));
 	rd->draw_command_end_label();
 	return error_sum == OK;
 }
@@ -436,7 +475,7 @@ bool BcDlssInputs::_upscaler(const Ref<RenderSceneBuffersRD> &p_buffers, RID p_d
 
 void BcDlssInputs::keep_without_hud(const Ref<RenderSceneBuffers> &p_buffers, RID p_render_target) {
 	hudless_from.unref();
-	if (p_render_target != main_target || !BcStreamline::framegen_active()) {
+	if (p_render_target != main_target || !(BcStreamline::framegen_active() || BcFramegen::active())) {
 		return;
 	}
 	Ref<RenderSceneBuffersRD> rb = p_buffers;
@@ -488,7 +527,8 @@ void BcDlssInputs::before_screen(RID p_render_target, const Rect2 &p_on_screen) 
 	// No R8_UNORM: NVIDIA's layer doesn't know it on Vulkan (getFormat in sl.chi/vulkan.cpp), which gave eight errors per
 	// frame.
 	const RID mask = rb->create_texture(RB_SCOPE_BC_DLSS, SNAME("mask"), RD::DATA_FORMAT_R16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, measure, 1);
-	{
+	const bool without_blades = trail > 0 && space_image == RSG::rasterizer->get_frame_number();
+	if (without_blades || !BcFramegen::active()) { // FSR finds the HUD by itself.
 		const float push[4] = { (float)measure.x, (float)measure.y, 1.5f / 255.0f, 0.0f };
 		const RID sampler = MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
 		const RID shader = mask_shader.version_get_shader(mask_version, 0);
@@ -504,7 +544,6 @@ void BcDlssInputs::before_screen(RID p_render_target, const Rect2 &p_on_screen) 
 		rd->compute_list_end();
 	}
 
-	const bool without_blades = trail > 0 && space_image == RSG::rasterizer->get_frame_number();
 	if (without_blades) {
 		_spinners_color(rb, hudless, mask);
 	}

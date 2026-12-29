@@ -347,9 +347,12 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 <ul>
 <li>Shadows, large groups of objects and shaders cost less work.</li>
 <li>The graphics card skips what is completely hidden behind something else.</li>
+<li>Heavy meshes are split into <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/engine/clusters.md">groups of triangles</a>. The graphics card skips the hidden ones and draws far ones coarser. This has not been tried on a real card yet.</li>
 <li>Calls between scripts take a shorter way.</li>
 <li>On Windows with an NVIDIA RTX card: DLSS, DLAA, Frame Generation and Reflex, with files you download from NVIDIA yourself.</li>
-<li>On other cards on Windows: FSR 4.1 of AMD or XeSS 3 of Intel, <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/engine/upscalers.md">chosen by the card</a>, also with files you download yourself. DLSS, FSR and XeSS have not been tried on a real card in this version yet.</li>
+<li>On other cards on Windows: FSR 4.1 of AMD, with its frame generation, or XeSS 3 of Intel, <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/engine/upscalers.md">chosen by the card</a>, also with files you download yourself. DLSS, FSR and XeSS have not been tried on a real card in this version yet.</li>
+<li>One command, <code>graphics</code>, turns on these techniques in a game and tells <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/graphics.md">what really runs on your computer</a>, and why not.</li>
+<li>Ray tracing for reflections and bounced light, <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/engine/rays.md">off by default</a>. It has not been tried on a real card yet either.</li>
 </ul>
 <p><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/engine/overview.md">Everything that is different</a></p>
 </div>

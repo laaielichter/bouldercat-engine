@@ -88,6 +88,8 @@ func _next() -> void:
 	if world:
 		for key: String in EFFECTS:
 			world.set(EFFECTS[key], bool(step.get(key, usual[key])))
+	if Engine.has_singleton("BouldercatRays"):
+		Engine.get_singleton("BouldercatRays").set_enabled(bool(step.get("rays", false)))
 	if dlss:
 		dlss.set_mode(int(step.get("dlss", 0)))
 		dlss.set_framegen(int(step.get("framegen", 0)))

@@ -18,6 +18,8 @@ protected:
 	static void _bind_methods();
 
 public:
+	void apply_settings(); // rendering/upscaling/... of the project, at the start.
+
 	String get_kind() const; // "dlss", "fsr", "xess" or "" if none of them runs.
 	String get_version() const;
 	void set_mode(int p_mode);
@@ -25,4 +27,17 @@ public:
 	void set_scale(float p_scale);
 	float get_scale() const;
 	String get_message() const;
+
+	// A made-up frame between every two real ones, for cards that use FSR. DLSS has its own: BouldercatDLSS.
+	bool can_generate_frames() const;
+	void set_generate_frames(bool p_enabled);
+	bool is_generating_frames() const;
+	void set_frames_paused(bool p_paused);
+	double get_presented_fps() const;
+	String get_frames_message() const;
+
+	// Shorter time between the mouse and the picture: Reflex on NVIDIA, Anti-Lag 2 on AMD.
+	String get_low_latency_kind() const; // "reflex", "anti_lag", or "" if this card has none.
+	void set_low_latency(bool p_enabled);
+	bool is_low_latency() const;
 };

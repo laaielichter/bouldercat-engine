@@ -21,13 +21,14 @@ from xml.etree import ElementTree
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-from bouldercat import actions, api, engine, hints, tasks  # noqa: E402
+from bouldercat import actions, api, engine, graphics, hints, tasks  # noqa: E402
 from bouldercat.cli import call, parser  # noqa: E402
 from bouldercat.debug import Place, only_looks  # noqa: E402
 from bouldercat.env import Env  # noqa: E402
 from bouldercat.mcp import Server  # noqa: E402
 from bouldercat.project import Saves, has_screen, wrong_step  # noqa: E402
 from bouldercat.result import Stop  # noqa: E402
+from bouldercat.scenes import parse  # noqa: E402
 from bouldercat.train import compute  # noqa: E402
 
 try:
@@ -55,7 +56,7 @@ class WithoutEngine(unittest.TestCase):
                 self.assertTrue(picture and (game / picture[1]).is_file(), template)
 
     def test_wrong_use_is_explained(self) -> None:
-        for arguments in (["nonsense"], ["shot", "--at", "x", "."], ["run", "--seconds", "nan"], ["run", "--timeout", "0"], ["bench", "--rounds", "0"], ["train", "--frames", "0"], ["mcp", "--nonsense"], ["new"], ["new", __file__], ["features", "nonsense"]):
+        for arguments in (["nonsense"], ["shot", "--at", "x", "."], ["run", "--seconds", "nan"], ["run", "--timeout", "0"], ["bench", "--rounds", "0"], ["train", "--frames", "0"], ["mcp", "--nonsense"], ["new"], ["new", __file__], ["features", "nonsense"], ["graphics", "--seconds", "0"]):
             result, _ = call(arguments)
             self.assertFalse(result.ok, arguments)
             self.assertIn(result.code, (2, 3), arguments)
@@ -153,6 +154,27 @@ class WithoutEngine(unittest.TestCase):
                 before = sorted(p for p in game.rglob("*"))
                 self.assertEqual(codes(run("move", str(game), *given)), [code], given)
                 self.assertEqual(sorted(p for p in game.rglob("*")), before)
+
+    def test_choices_for_the_graphics_card(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "project.godot"
+            for before in ('config_version=5\n', 'config_version=5\n\n[rendering]\n\nrenderer/rendering_method="mobile"\n\n[zzz]\n\na=1\n', "config_version=5\r\n\r\n[rendering]\r\n"):
+                path.write_bytes(before.encode())
+                graphics.write_choices(path.parent, graphics.read_choices("rays=on, upscaler=quality,extra_frames=3"))
+                text = path.read_bytes().decode()
+                self.assertEqual("\r\n" in before, "\r\n" in text)
+                section = next(s for s in parse(text.replace("\r\n", "\n")) if s.kind == "rendering")
+                values = {n: v for n, v, _ in section.properties}
+                self.assertEqual((values["ray_tracing/enabled"], values["upscaling/mode"], values["upscaling/extra_frames"]), ("true", "2", "3"))
+                graphics.write_choices(path.parent, graphics.read_choices("upscaler=off"))
+                self.assertIn("upscaling/mode=0", path.read_text())
+                graphics.write_choices(path.parent, graphics.read_choices("rays=off,upscaler=auto,extra_frames=auto"))
+                self.assertNotIn("upscaling", path.read_text())
+                self.assertNotIn("ray_tracing", path.read_text())
+                self.assertEqual("mobile" in before, "mobile" in path.read_text())
+        for wrong in ("rays", "rays=maybe", "nonsense=on"):
+            with self.assertRaises(Stop):
+                graphics.read_choices(wrong)
 
     def test_input_actions(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -1744,6 +1766,8 @@ func _physics_process(_delta: float) -> void:
         self.assertIn("slower", codes(answer))
         self.assertEqual(codes(run("bench", path, "--headless", "--baseline", str(saved.with_name("nothing.json")))), ["baseline_unreadable"])
         self.assertEqual(codes(run("bench", path, "--compare", "nonsense")), ["feature_unknown"])
+        if engine.kind_of(Path(engine.find()["path"])) == "godot":
+            self.assertEqual(codes(run("graphics", path)), ["needs_bouldercat"])
 
     def test_bench_knows_limits_and_finds_stutters(self) -> None:
         path = Path(self.new("2d"))

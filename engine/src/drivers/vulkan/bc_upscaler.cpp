@@ -77,126 +77,9 @@ float BcUpscaler::get_scale() {
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-#include "drivers/vulkan/godot_vulkan.h"
+#include "drivers/vulkan/bc_fsr_api.h"
 
-// The parts of the two libraries that are used here, described again. Their own headers aren't needed to build.
-//
-// FSR SDK 2.4, "FSR API": every description starts with a type and a pointer to the next one.
-namespace fsr {
-
-struct Header {
-	uint64_t type = 0;
-	Header *next = nullptr;
-};
-
-struct Size {
-	uint32_t width = 0;
-	uint32_t height = 0;
-};
-
-struct Pair {
-	float x = 0.0f;
-	float y = 0.0f;
-};
-
-struct Resource {
-	void *image = nullptr;
-	uint32_t type = 0;
-	uint32_t format = 0;
-	uint32_t width = 0;
-	uint32_t height = 0;
-	uint32_t depth = 0;
-	uint32_t mipmaps = 0;
-	uint32_t flags = 0;
-	uint32_t usage = 0;
-	uint32_t state = 0;
-};
-
-typedef void (*Message)(uint32_t p_type, const wchar_t *p_text);
-
-struct CreateUpscale {
-	Header header;
-	uint32_t flags = 0;
-	Size max_in;
-	Size max_out;
-	Message message = nullptr;
-};
-
-struct CreateVersion {
-	Header header;
-	uint32_t version = 0;
-};
-
-struct CreateVulkan {
-	Header header;
-	VkDevice device = VK_NULL_HANDLE;
-	VkPhysicalDevice physical_device = VK_NULL_HANDLE;
-	PFN_vkGetDeviceProcAddr get_device_proc_addr = nullptr;
-};
-
-struct QueryProvider {
-	Header header;
-	uint64_t id = 0;
-	const char *name = nullptr;
-};
-
-struct DispatchUpscale {
-	Header header;
-	void *command_buffer = nullptr;
-	Resource color;
-	Resource depth;
-	Resource motion;
-	Resource exposure;
-	Resource reactive;
-	Resource composition;
-	Resource output;
-	Pair jitter;
-	Pair motion_scale;
-	Size in;
-	Size out;
-	bool sharpen = false;
-	float sharpness = 0.0f;
-	float delta_ms = 0.0f;
-	float pre_exposure = 1.0f;
-	bool reset = false;
-	float near_plane = 0.0f;
-	float far_plane = 0.0f;
-	float fov = 0.0f;
-	float meters = 1.0f;
-	uint32_t flags = 0;
-};
-
-enum : uint64_t {
-	TYPE_CREATE_UPSCALE = 0x00010000,
-	TYPE_DISPATCH_UPSCALE = 0x00010001,
-	TYPE_CREATE_VERSION = 0x0001000b,
-	TYPE_CREATE_VULKAN = 0x01000003,
-	TYPE_QUERY_PROVIDER = 6,
-};
-
-enum : uint32_t {
-	VERSION = (4u << 22) | (1u << 12) | 2u, // The version these descriptions belong to.
-	FLAG_HDR = 1 << 0,
-	FLAG_DEPTH_INVERTED = 1 << 3,
-	FLAG_AUTO_EXPOSURE = 1 << 5,
-	FLAG_DYNAMIC_RESOLUTION = 1 << 6,
-	FLAG_CHECK = 1 << 7,
-	TEXTURE_2D = 2,
-	STATE_WRITE = 1 << 1,
-	STATE_READ = 1 << 2,
-	USAGE_WRITE = 1 << 1,
-	USAGE_DEPTH = 1 << 2,
-	USAGE_STENCIL = 1 << 5,
-};
-
-typedef uint32_t (*Create)(void **r_context, Header *p_description, const void *p_memory);
-typedef uint32_t (*Destroy)(void **p_context, const void *p_memory);
-typedef uint32_t (*Query)(void **p_context, Header *r_description);
-typedef uint32_t (*Dispatch)(void **p_context, const Header *p_description);
-
-} // namespace fsr
-
-// XeSS SDK 3.0, super resolution on Vulkan.
+// XeSS SDK 3.0, super resolution on Vulkan. The parts that are used here, described again.
 namespace xess {
 
 struct Size {
@@ -752,6 +635,10 @@ int BcUpscaler::get_kind() {
 	return own_active() ? kind : (int)KIND_NONE;
 }
 
+void *BcUpscaler::fsr_library() {
+	return usable && kind == KIND_FSR ? (void *)lib_dll : nullptr;
+}
+
 const char *BcUpscaler::get_version() {
 	return own_active() && version.length() ? version.get_data() : "";
 }
@@ -760,8 +647,7 @@ const char *BcUpscaler::get_message() {
 	return lib_message.length() ? lib_message.get_data() : "";
 }
 
-// Some drivers also give the functions for names in debugging tools when those are off. FSR then uses them each frame.
-static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL _device_function(VkDevice p_device, const char *p_name) {
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL fsr::device_function(VkDevice p_device, const char *p_name) {
 	return strstr(p_name, "DebugUtils") ? nullptr : vkGetDeviceProcAddr(p_device, p_name);
 }
 
@@ -774,7 +660,7 @@ static bool _fsr_configure(fsr::Size p_in, fsr::Size p_out) {
 	vulkan.header.next = &made_for.header;
 	vulkan.device = device;
 	vulkan.physical_device = physical_device;
-	vulkan.get_device_proc_addr = &_device_function;
+	vulkan.get_device_proc_addr = &fsr::device_function;
 	fsr::CreateUpscale create;
 	create.header.type = fsr::TYPE_CREATE_UPSCALE;
 	create.header.next = &vulkan.header;
@@ -873,44 +759,48 @@ bool BcUpscaler::configure(uint32_t p_in_width, uint32_t p_in_height, uint32_t p
 	return kind == KIND_FSR ? _fsr_configure(in, out) : _xess_configure(in, out);
 }
 
-static fsr::Resource _fsr_resource(const BcStreamline::Texture &p_texture, bool p_writing = false) {
+uint32_t fsr::format(VkFormat p_format) {
+	switch (p_format) {
+		case VK_FORMAT_R16G16B16A16_SFLOAT:
+			return 4;
+		case VK_FORMAT_R8G8B8A8_UNORM:
+			return 10;
+		case VK_FORMAT_R8G8B8A8_SRGB:
+			return 12;
+		case VK_FORMAT_B8G8R8A8_UNORM:
+			return 14;
+		case VK_FORMAT_B8G8R8A8_SRGB:
+			return 15;
+		case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
+			return 17;
+		case VK_FORMAT_R16G16_SFLOAT:
+			return 18;
+		case VK_FORMAT_R32_SFLOAT:
+		case VK_FORMAT_D32_SFLOAT:
+		case VK_FORMAT_D32_SFLOAT_S8_UINT:
+			return 28;
+		case VK_FORMAT_D24_UNORM_S8_UINT:
+			return 8; // R32_UINT stands for 24 bits of depth.
+		default:
+			return 0;
+	}
+}
+
+fsr::Resource fsr::resource(const BcStreamline::Texture &p_texture, bool p_writing) {
 	fsr::Resource r;
 	r.image = (void *)p_texture.image;
 	r.type = fsr::TEXTURE_2D;
+	r.format = fsr::format((VkFormat)p_texture.format);
 	r.width = p_texture.width;
 	r.height = p_texture.height;
 	r.depth = 1;
 	r.mipmaps = 1;
 	r.usage = p_writing ? fsr::USAGE_WRITE : 0u;
 	r.state = p_writing ? fsr::STATE_WRITE : fsr::STATE_READ;
-	switch ((VkFormat)p_texture.format) {
-		case VK_FORMAT_R16G16B16A16_SFLOAT:
-			r.format = 4;
-			break;
-		case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
-			r.format = 17;
-			break;
-		case VK_FORMAT_R16G16_SFLOAT:
-			r.format = 18;
-			break;
-		case VK_FORMAT_R32_SFLOAT:
-			r.format = 28;
-			break;
-		case VK_FORMAT_D32_SFLOAT:
-			r.format = 28;
-			r.usage |= fsr::USAGE_DEPTH;
-			break;
-		case VK_FORMAT_D32_SFLOAT_S8_UINT:
-			r.format = 28;
-			r.usage |= fsr::USAGE_DEPTH | fsr::USAGE_STENCIL;
-			break;
-		case VK_FORMAT_D24_UNORM_S8_UINT:
-			r.format = 8; // R32_UINT stands for 24 bits of depth.
-			r.usage |= fsr::USAGE_DEPTH | fsr::USAGE_STENCIL;
-			break;
-		default:
-			r.format = 0;
-			break;
+	if (p_texture.format == VK_FORMAT_D32_SFLOAT) {
+		r.usage |= fsr::USAGE_DEPTH;
+	} else if (p_texture.format == VK_FORMAT_D32_SFLOAT_S8_UINT || p_texture.format == VK_FORMAT_D24_UNORM_S8_UINT) {
+		r.usage |= fsr::USAGE_DEPTH | fsr::USAGE_STENCIL;
 	}
 	return r;
 }
@@ -939,10 +829,10 @@ void BcUpscaler::execute(void *p_command_buffer, const Frame &p_frame) {
 		fsr::DispatchUpscale d;
 		d.header.type = fsr::TYPE_DISPATCH_UPSCALE;
 		d.command_buffer = p_command_buffer;
-		d.color = _fsr_resource(p_frame.color);
-		d.depth = _fsr_resource(p_frame.depth);
-		d.motion = _fsr_resource(p_frame.motion);
-		d.output = _fsr_resource(p_frame.output, true);
+		d.color = fsr::resource(p_frame.color);
+		d.depth = fsr::resource(p_frame.depth);
+		d.motion = fsr::resource(p_frame.motion);
+		d.output = fsr::resource(p_frame.output, true);
 		d.jitter = { p_frame.jitter[0], p_frame.jitter[1] };
 		d.motion_scale = { (float)width, (float)height };
 		d.in = { width, height };
@@ -987,6 +877,9 @@ void BcUpscaler::device_ready(void *p_device) {}
 void BcUpscaler::shutdown(void *p_device) {}
 bool BcUpscaler::own_active() {
 	return false;
+}
+void *BcUpscaler::fsr_library() {
+	return nullptr;
 }
 int BcUpscaler::get_kind() {
 	return BcStreamline::get_mode() != BcStreamline::MODE_OFF ? (int)KIND_DLSS : (int)KIND_NONE;

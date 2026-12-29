@@ -11,11 +11,11 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 
 | Unreal | Here | State |
 |---|---|---|
-| Nanite | meshes get coarser with distance by themselves on import; Bouldercat Engine skips hidden objects and instances. No streaming of triangles in clusters | Partly |
+| Nanite | meshes get coarser with distance by themselves on import; Bouldercat Engine splits heavy meshes into clusters, and picks and skips them on the graphics card: `docs/engine/clusters.md`. No streaming from disk, not for shadows, and not yet tried on a real card | Partly |
 | Lumen | `Environment.sdfgi_enabled` for large worlds, `VoxelGI` for rooms, `LightmapGI` baked; `ssr_enabled`, `ssil_enabled`. Coarser, and slower to follow changes | Partly |
 | MegaLights | clustered lights in Forward+: many lamps, but few with shadows | Partly |
 | Virtual Shadow Maps | cascades; Bouldercat Engine leaves out what casts no visible shadow | Partly |
-| Hardware ray tracing | only by hand through `RenderingDevice` | Missing |
+| Hardware ray tracing | Reflections, bounced light and dark corners: `docs/engine/rays.md`. Not yet for shadows, and not yet tried on a real card | Partly |
 | TSR | FSR 2 and TAA; DLSS, FSR 4.1 and XeSS 3 in Bouldercat Engine on Windows | There |
 | Virtual textures | `TextureStreaming` loads less of a texture that is far away. No runtime virtual textures | Partly |
 | Material Editor | shaders as text, or `VisualShader` | There |
@@ -87,5 +87,5 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 
 ## What comes next
 
-Triangle clusters as in Nanite, and better light as in Lumen, are changes to the engine itself. They take far more work and
-need measurements on real graphics cards first. See `docs/ROADMAP.md`.
+Better light as in Lumen, without a card that has ray tracing, is a change to the engine itself. It takes far more work and
+needs measurements on real graphics cards first. So do shadows for triangle clusters. See `docs/ROADMAP.md`.

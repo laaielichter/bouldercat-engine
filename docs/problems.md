@@ -115,6 +115,8 @@ About a file of `BcTalk`: `docs/gameplay.md`.
 
 | Code | What it means, and what to do |
 |---|---|
+| `not_running` | a technique was chosen that doesn't run on this computer; the message tells why: `docs/graphics.md` |
+| `nothing_for_rays` | ray tracing is on, but the `Environment` asks for no effect that it does: `docs/graphics.md` |
 | `slower`, `heavier` | worse than the baseline of `bench`, by more than `--tolerance` |
 | `not_comparable` | the baseline was measured with another engine, size or computer |
 | `not_drawn` | measured without drawing, so it says nothing about the graphics card |

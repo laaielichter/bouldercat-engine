@@ -20,6 +20,18 @@ bool BouldercatDLSS::can_framegen() const {
 	return BcStreamline::can_framegen();
 }
 
+bool BouldercatDLSS::can_reconstruct_rays() const {
+	return BcStreamline::can_reconstruct_rays();
+}
+
+void BouldercatDLSS::set_ray_reconstruction(bool p_enabled) {
+	BcStreamline::set_ray_reconstruction(p_enabled);
+}
+
+String BouldercatDLSS::get_rays_reason() const {
+	return String::utf8(BcStreamline::get_rays_reason());
+}
+
 bool BouldercatDLSS::can_reflex() const {
 	return BcStreamline::can_reflex();
 }
@@ -107,6 +119,9 @@ String BouldercatDLSS::get_framegen_reason() const {
 void BouldercatDLSS::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("can_dlss"), &BouldercatDLSS::can_dlss);
 	ClassDB::bind_method(D_METHOD("can_framegen"), &BouldercatDLSS::can_framegen);
+	ClassDB::bind_method(D_METHOD("can_reconstruct_rays"), &BouldercatDLSS::can_reconstruct_rays);
+	ClassDB::bind_method(D_METHOD("set_ray_reconstruction", "enabled"), &BouldercatDLSS::set_ray_reconstruction);
+	ClassDB::bind_method(D_METHOD("get_rays_reason"), &BouldercatDLSS::get_rays_reason);
 	ClassDB::bind_method(D_METHOD("can_reflex"), &BouldercatDLSS::can_reflex);
 	ClassDB::bind_method(D_METHOD("framegen_max"), &BouldercatDLSS::framegen_max);
 	ClassDB::bind_method(D_METHOD("set_mode", "mode"), &BouldercatDLSS::set_mode);

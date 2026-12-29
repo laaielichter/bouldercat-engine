@@ -122,6 +122,7 @@ Line 13 never lets the health drop below 1. The answer also has every variable a
 | `export` | make a finished game for Windows, Linux or a web page |
 | `train` | let a small neural network learn to play |
 | `bench` | measure frame times, tell whether the processor or the graphics card is the slow one, what made a frame stutter, and what got worse since an earlier measurement |
+| `graphics` | turn on [DLSS, FSR, XeSS, extra frames or ray tracing](docs/graphics.md), and see what really runs, and why not |
 | `docs` | search the documentation |
 | `api` | look up classes and functions of Godot, offline |
 | `task` | small jobs of making a game, with a score, to compare agents, models and people |
@@ -145,11 +146,15 @@ changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
 
 - Shadows of the sun, large groups of objects, and shaders cost less work, mostly with exactly the same image.
 - What is completely hidden behind something else is skipped by the graphics card.
+- Heavy meshes are split into [groups of triangles](docs/engine/clusters.md). The graphics card skips the hidden ones and draws
+  far ones coarser. Not yet tried on a real card.
 - Calls between scripts take a shorter way.
 - Shaders are built beside the game and remembered, against stutter.
 - On Windows with an NVIDIA RTX card: DLSS, DLAA, Frame Generation and Reflex, with
-  [files you download yourself](docs/engine/nvidia.md). On other cards FSR 4.1 of AMD or XeSS 3 of Intel,
-  [chosen by the card](docs/engine/upscalers.md).
+  [files you download yourself](docs/engine/nvidia.md). On other cards FSR 4.1 of AMD, with its
+  frame generation, or XeSS 3 of Intel, [chosen by the card](docs/engine/upscalers.md).
+- With a graphics card that has ray tracing: [reflections and bounced light from rays](docs/engine/rays.md), off by default and
+  not yet tried on a real card.
 - Repairs of errors in Godot 4.8, such as a hang when all worker threads wait.
 
 [What is different](docs/engine/overview.md) · [Building](docs/engine/building.md) · [Changing it](docs/engine/changing.md)

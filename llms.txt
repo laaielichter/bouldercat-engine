@@ -16,6 +16,7 @@ Start with AGENTS.md. Then search with `./bouldercat docs <words>` instead of re
 - [Export](docs/export.md): a finished game for Windows, Linux or the web
 - [Tasks](docs/tasks.md): small jobs with a score, to compare agents
 - [Neural networks](docs/neural-networks.md): learning, Env, networks inside a game
+- [Graphics](docs/graphics.md): turning on DLSS, FSR, XeSS and ray tracing by command, and seeing what runs
 - [Measuring](docs/measuring.md): frame times, baselines, comparing switches
 - [Every computer](docs/every-computer.md): adapting to the processor and graphics card of the player
 - [Open worlds](docs/open-worlds.md): endless ground, caves, forests, water, crowds, loading a world in cells

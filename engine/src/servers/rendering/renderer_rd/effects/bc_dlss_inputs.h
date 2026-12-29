@@ -20,6 +20,13 @@ class BcDlssInputs {
 public:
 	enum { MAX_SPINNERS = 12 };
 
+	struct Guides { // For Ray Reconstruction, see BcRays.
+		RID albedo;
+		RID specular;
+		RID normals;
+		RID distance;
+	};
+
 private:
 	static BcDlssInputs *singleton;
 
@@ -33,6 +40,8 @@ private:
 	RID main_target; // Render target of the window, this frame.
 	Ref<RenderSceneBuffersRD> hudless_from; // Set as long as an image without HUD is ready for this frame.
 	RID motion;
+	Guides guides;
+	uint64_t guides_frame = 0;
 
 	// Spinning blades go to Frame Generation separately from the rest, see bc_spinners.glsl.
 	enum { TRAIL_FRAMES = 30 };
@@ -70,6 +79,7 @@ public:
 	// Does this frame look for blades? If so, the renderer reports each part that moved to inspect_spinner().
 	bool find_spinners(const Ref<RenderSceneBuffersRD> &p_buffers);
 	void inspect_spinner(const Transform3D &p_now, const Transform3D &p_then, const RenderSceneDataRD *p_scene, const AABB &p_extent, Vector3 &r_axis, uint64_t &r_axis_image);
+	void set_guides(const Guides &p_guides); // The rays of this frame still have their noise.
 	bool process(const Ref<RenderSceneBuffersRD> &p_buffers, const RenderDataRD *p_data);
 	void keep_without_hud(const Ref<RenderSceneBuffers> &p_buffers, RID p_render_target);
 	void before_screen(RID p_render_target, const Rect2 &p_on_screen);

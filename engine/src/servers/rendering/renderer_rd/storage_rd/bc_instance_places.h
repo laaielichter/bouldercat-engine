@@ -21,6 +21,7 @@ struct BcInstancePlaces {
 
 	State state = CLEAR;
 	bool desired = false; // Keep the copy up to date from now on.
+	bool wants_transforms = false; // Also keep the whole transform of every instance.
 	bool stale = false; // One or more instances were changed separately.
 	bool upright = true; // The height axis of all instances points straight up.
 	uint32_t version = 0;
@@ -36,6 +37,8 @@ struct BcInstancePlaces {
 	float height_max = 0.0f;
 
 	LocalVector<float> numbers;
+	enum { PER_TRANSFORM = 9 };
+	LocalVector<float> transforms; // Per instance three rows of three numbers, without the origin. Only with wants_transforms.
 
 	const float *x() const { return numbers.ptr(); }
 	const float *y() const { return numbers.ptr() + count; }
