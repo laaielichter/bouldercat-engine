@@ -34,6 +34,7 @@ var _touch := false
 @onready var sky: BcSky = $Sky
 @onready var view: View = $View
 @onready var skids: Skids = $Skids
+@onready var art: BcLook = $Look
 @onready var sounds: Sounds = $Sounds
 @onready var hud: Control = $Hud/Dials
 @onready var place: Label = $Hud/Place
@@ -153,6 +154,9 @@ func _physics_process(delta: float) -> void:
 
 
 func _take_input() -> void:
+	if Input.is_action_just_pressed("look"): # The same race as a comic, as a painting, in pixels ...
+		art.next()
+		_say("Look: %s" % str(BcLook.Style.find_key(art.style)).to_lower(), 1.2)
 	if finished:
 		if Input.is_action_just_pressed("drift") and _message_left < -2.0:
 			start()

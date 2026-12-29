@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://hud.gd" id="6"]
 [ext_resource type="Script" path="res://addons/bouldercat/sky.gd" id="7"]
 [ext_resource type="Script" path="res://addons/bouldercat/water.gd" id="8"]
+[ext_resource type="Script" path="res://addons/bouldercat/look.gd" id="9"]
 
 [sub_resource type="Gradient" id="glass"]
 offsets = PackedFloat32Array(0, 0.92, 1)
@@ -52,6 +53,11 @@ script = ExtResource("3")
 
 [node name="Sounds" type="Node" parent="."]
 script = ExtResource("5")
+
+[node name="Look" type="CanvasLayer" parent="."]
+layer = 0
+script = ExtResource("9")
+style = 0
 
 [node name="Hud" type="CanvasLayer" parent="."]
 
@@ -138,6 +144,8 @@ action = "drift"
 [node name="Sign" type="Label" parent="Hud/Right/Drift"]
 offset_right = 130.0
 offset_bottom = 130.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.5)
+theme_override_constants/outline_size = 6
 theme_override_font_sizes/font_size = 24
 text = "Drift"
 horizontal_alignment = 1
@@ -152,7 +160,25 @@ action = "brake"
 [node name="Sign" type="Label" parent="Hud/Right/Brake"]
 offset_right = 130.0
 offset_bottom = 130.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.5)
+theme_override_constants/outline_size = 6
 theme_override_font_sizes/font_size = 24
 text = "Brake"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Look" type="TouchScreenButton" parent="Hud/Right"]
+position = Vector2(-98, -280)
+scale = Vector2(0.6, 0.6)
+texture_normal = SubResource("round")
+action = "look"
+
+[node name="Sign" type="Label" parent="Hud/Right/Look"]
+offset_right = 130.0
+offset_bottom = 130.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.5)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 34
+text = "Look"
 horizontal_alignment = 1
 vertical_alignment = 1

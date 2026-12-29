@@ -63,6 +63,8 @@ func _drawn_as_numbers() -> Image:
 	for node in tree.root.find_children("*", "GPUParticles3D", true, false) + tree.root.find_children("*", "CPUParticles3D", true, false):
 		set_for_now.call(node, &"layers", 0)
 
+	for node in tree.get_nodes_in_group(&"bouldercat_look"): # BcLook would change the numbers.
+		set_for_now.call(node, &"visible", false)
 	if camera:
 		var plain := Environment.new()
 		plain.background_mode = Environment.BG_COLOR
@@ -232,7 +234,7 @@ func describe(picture: Image) -> Dictionary:
 	var missing := _not_seen(pixels)
 	if missing:
 		result["not_seen"] = missing
-	var advice := _advice(result.light)
+	var advice := _advice(result.light, pixels, numbers.size())
 	if advice:
 		result["advice"] = advice
 	return result
@@ -326,7 +328,7 @@ func _light(data: PackedByteArray, width: int, high: int) -> Dictionary:
 
 
 # What usually makes a game look better, and isn't done here. Taste is up to the maker, so these are no problems.
-func _advice(light: Dictionary) -> Array[String]:
+func _advice(light: Dictionary, pixels: PackedInt32Array, total: int) -> Array[String]:
 	var result: Array[String] = []
 	if light.range < 0.12:
 		result.append("Everything has almost the same brightness. Make what matters lighter or darker than what is behind it.")
@@ -337,6 +339,21 @@ func _advice(light: Dictionary) -> Array[String]:
 	elif light.white > 0.2:
 		result.append("A large part is pure white, so no shapes are left there. Lower the light, or use tonemap_mode = 4 (AgX).")
 	var root := tree.root
+	var blurry: Array[String] = []
+	var bare: Array[String] = []
+	var bare_pixels := 0
+	for i in _nodes.size():
+		if pixels[i] == 0:
+			continue
+		if _is_blurry(_nodes[i]):
+			blurry.append(str(root.get_path_to(_nodes[i])))
+		elif _is_bare(_nodes[i]):
+			bare.append(str(root.get_path_to(_nodes[i])))
+			bare_pixels += pixels[i]
+	if blurry:
+		result.append("Small pictures are drawn large and blurry, such as %s. For pixel art set rendering/textures/canvas_textures/default_texture_filter=0 in project.godot." % blurry[0])
+	if bare_pixels > 0.1 * total:
+		result.append("%d things have no material, so they are plain white, such as %s. Give them a StandardMaterial3D with a color." % [bare.size(), bare[0]] if bare.size() > 1 else "%s has no material, so it is plain white. Give it a StandardMaterial3D with a color." % bare[0])
 	var camera := root.get_camera_3d()
 	if camera == null or not _nodes.any(func(node: Node) -> bool: return node is GeometryInstance3D):
 		return result
@@ -356,6 +373,33 @@ func _advice(light: Dictionary) -> Array[String]:
 	if root.msaa_3d == Viewport.MSAA_DISABLED and root.screen_space_aa == Viewport.SCREEN_SPACE_AA_DISABLED and not root.use_taa and root.scaling_3d_mode in [Viewport.SCALING_3D_MODE_BILINEAR, Viewport.SCALING_3D_MODE_FSR]:
 		result.append("Edges are jagged. Set rendering/anti_aliasing/quality/msaa_3d=1 in project.godot, or screen_space_aa=1, which costs less.")
 	return result
+
+# Pixel art of which the pixels run into each other.
+func _is_blurry(node: Node) -> bool:
+	var picture: Texture2D = node.texture if node is Sprite2D or node is TextureRect else null
+	if picture == null or picture is not ImageTexture and picture is not CompressedTexture2D and picture is not AtlasTexture or maxi(picture.get_width(), picture.get_height()) > 64:
+		return false
+	var filter := (node as CanvasItem).texture_filter
+	var above := node
+	while filter == CanvasItem.TEXTURE_FILTER_PARENT_NODE:
+		above = above.get_parent()
+		if above is not CanvasItem:
+			filter = [CanvasItem.TEXTURE_FILTER_NEAREST, CanvasItem.TEXTURE_FILTER_LINEAR, CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, CanvasItem.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS][tree.root.canvas_item_default_texture_filter]
+		else:
+			filter = above.texture_filter
+	var drawn: Vector2 = (node as CanvasItem).get_global_transform_with_canvas().get_scale() * (node.size / picture.get_size() if node is TextureRect else Vector2.ONE)
+	if tree.root.content_scale_mode == Window.CONTENT_SCALE_MODE_CANVAS_ITEMS:
+		drawn *= Vector2(tree.root.size) / tree.root.get_visible_rect().size
+	return filter not in [CanvasItem.TEXTURE_FILTER_NEAREST, CanvasItem.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS, CanvasItem.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC] and minf(drawn.x, drawn.y) >= 2.0
+
+
+# A mesh in 3D without any material.
+func _is_bare(node: Node) -> bool:
+	if node is CSGShape3D:
+		return node is CSGPrimitive3D and node.get(&"material") == null and node.material_override == null
+	if node is not MeshInstance3D or node.mesh == null or node.material_override:
+		return false
+	return range(node.mesh.get_surface_count()).all(func(i: int) -> bool: return node.get_active_material(i) == null)
 
 #endregion
 #region comparing

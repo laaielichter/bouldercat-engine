@@ -80,6 +80,8 @@ Added for large games:
   add-on didn't load anymore.
 - `BcSky` no longer uses ambient occlusion in the Compatibility renderer, where it drew stripes at a lower resolution.
 - `BcTerrain` begins faster when it follows many things.
+- `BcLook`: draws the whole game in one style, in 2D and 3D: film, black and white, cartoon, comic, ink, paint, pixels or an old
+  television, with lines around things and a palette of your own: `docs/looks.md`. Under L in the `racing` template.
 - What to use for each function of Unreal Engine 5, and what is missing: `docs/unreal.md`.
 
 Working on Bouldercat itself:

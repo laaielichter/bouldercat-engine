@@ -42,6 +42,9 @@ roads, use `VehicleBody3D`.
 What makes speed something you feel is in `view.gd`: the camera sees wider at high speed, stands further back, shakes a
 little, and looks where the car goes and not where it points.
 
+L, or Y on a gamepad, draws the race in another style: `docs/looks.md`. Set `style` of the node `Look` to begin with one, and take
+the action `look` out when your game has made its choice.
+
 ## Rivals
 
 `RIVALS` in `main.gd` has for each one how fast its car is and how much it dares in bends. `HELP` lets those far ahead of you

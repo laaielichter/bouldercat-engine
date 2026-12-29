@@ -21,6 +21,7 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 | Material Editor | shaders as text, or `VisualShader` | There |
 | Substrate | one layer of `StandardMaterial3D` with clearcoat and subsurface scattering | Partly |
 | Volumetric fog, decals, post process | `Environment`, `FogVolume`, `Decal`, `CompositorEffect` | There |
+| Post process materials for a style | `BcLook`: film, cartoon, comic, ink, paint, pixels: `docs/looks.md`; your own as a shader on a `ColorRect` | There |
 | Niagara | `GPUParticles3D` with process shaders, `Trail3D` | Partly |
 | Movie Render Graph | `--write-movie`, frame by frame. No layers | Partly |
 

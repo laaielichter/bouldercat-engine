@@ -1369,6 +1369,60 @@ func _ready() -> void:
         self.assertAlmostEqual(before["light"]["brightness"], after["light"]["brightness"], delta=0.01)  # Looking changes nothing.
         self.assertTrue(any("shadow" in a for a in after["advice"]), after["advice"])
 
+    def test_advice_about_a_picture(self) -> None:
+        path = Path(self.new("3d"))
+        (path / "tiny.gd").write_text("""extends Sprite2D
+
+
+func _ready() -> void:
+	var image := Image.create(16, 16, false, Image.FORMAT_RGB8)
+	image.fill(Color.ORANGE)
+	texture = ImageTexture.create_from_image(image)
+""", encoding="utf-8")
+        nodes = [
+            {"add": "Sprite2D", "name": "Tiny", "set": {"script": "res://tiny.gd", "position": [200, 200], "scale": [4, 4]}},
+            {"add": "MeshInstance3D", "name": "Bare", "set": {"mesh": {"type": "BoxMesh", "size": [6, 6, 6]}}},
+        ]
+        answer = run("scene", str(path), "main.tscn", "--edit", json.dumps(nodes))
+        self.assertTrue(answer["ok"], answer)
+        advice = " ".join(run("shot", str(path), "--describe")["data"]["pictures"][0]["advice"])
+        self.assertIn("such as Main/Tiny. For pixel art", advice)
+        self.assertIn("Main/Bare has no material", advice)
+
+        settings = path / "project.godot"
+        settings.write_text(settings.read_text(encoding="utf-8") + "\n[rendering]\n\ntextures/canvas_textures/default_texture_filter=0\n", encoding="utf-8")
+        self.assertNotIn("pixel art", " ".join(run("shot", str(path), "--describe")["data"]["pictures"][0]["advice"]))
+
+    def test_every_look(self) -> None:
+        styles = ["NONE", "FILM", "NOIR", "TOON", "COMIC", "INK", "PAINT", "PIXEL", "CRT"]
+        for template in ("2d", "3d"):
+            path = Path(self.new(template))
+            main = path / "main.gd"
+            main.write_text(main.read_text(encoding="utf-8") + """
+
+var _look := BcLook.new()
+var _seconds := 0.0
+
+
+func _enter_tree() -> void:
+	add_child(_look)
+	move_child(_look, 0)
+
+
+func _process(delta: float) -> void:
+	_seconds += delta
+	_look.style = clampi(int(_seconds * 10.0), 0, 8) as BcLook.Style
+""", encoding="utf-8")
+            moments = ",".join(f"{0.05 + n / 10:.2f}" for n in range(9))
+            answer = run("shot", str(path), "--at", moments, "--describe", "--renderer", "gl_compatibility", "--timeout", "240")
+            self.assertEqual([p for p in answer["problems"] if "video card drivers" not in p["message"]], [], template)
+            pictures = dict(zip(styles, answer["data"]["pictures"]))
+            self.assertEqual(len({Path(p["path"]).read_bytes() for p in pictures.values()}), 9)
+            for style, picture in pictures.items():  # The tools look through it.
+                self.assertIn("Main/Player/Body" if template == "2d" else "Main/Player/Mesh", [s["path"] for s in picture["seen"]], (template, style))
+            self.assertLess(pictures["NOIR"]["light"]["colorful"], 0.1)
+            self.assertGreater(pictures["COMIC"]["light"]["colorful"], pictures["NONE"]["light"]["colorful"])
+
     def test_what_changed_in_a_picture(self) -> None:
         def codes_of(*args: str) -> list[str]:
             # Windows without a graphics card gives a warning for every window. That says nothing about the game.

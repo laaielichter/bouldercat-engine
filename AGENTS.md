@@ -54,6 +54,7 @@ For people there is `--text`.
 | A game from the side with running and jumping | `docs/platform-games.md` |
 | A race with cars and rivals | `docs/racing-games.md` |
 | Large open worlds: ground, roads, caves, forests, water, crowds, sky and weather, loading in cells | `docs/open-worlds.md` |
+| A style for the whole game: film, cartoon, comic, ink, paint, pixels | `docs/looks.md` |
 | Things that break, abilities, behavior of enemies, finding cover or a seat, natural movement, conversations, cameras, saving a game | `docs/gameplay.md` |
 | You know Unreal Engine 5: what to use here | `docs/unreal.md` |
 | Neural networks in a game, learning | `docs/neural-networks.md` |
