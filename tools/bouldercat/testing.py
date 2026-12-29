@@ -13,7 +13,7 @@ from . import recording
 from .project import Game, ensure_imported
 from .result import Result, Stop, together, usable_cores
 
-_NOT_IN_XML = re.compile("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+_NOT_IN_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
 def test(result: Result, engine: str, project: Path, *, filter: str = "", seed: int = 1, seeds: int = 1, junit: str = "", timeout: float) -> None:

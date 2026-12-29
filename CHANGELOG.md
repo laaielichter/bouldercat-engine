@@ -74,6 +74,11 @@ Added for large games:
   and it stays dry under a roof: `docs/open-worlds.md`. The `world` template uses it.
 - What to use for each function of Unreal Engine 5, and what is missing: `docs/unreal.md`.
 
+Working on Bouldercat itself:
+
+- The tests also run on Python 3.10, and on macOS as far as they need no engine. Made by techkayacodes, the first contribution
+  from outside.
+
 Making games:
 
 - `tree` shows the nodes of a scene in a few lines, and `scene` changes a scene: add, set, move, remove and connect, all or

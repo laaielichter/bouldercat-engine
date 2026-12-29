@@ -21,18 +21,35 @@ concurrency:
 
 jobs:
   tools:
-    name: Tools (${{ matrix.os }})
+    name: Tools (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - label: Ubuntu
+            os: ubuntu-latest
+            python: ""
+          - label: Ubuntu, Python 3.10
+            os: ubuntu-latest
+            python: "3.10"
+          - label: Windows
+            os: windows-latest
+            python: ""
+          - label: macOS
+            os: macos-latest
+            python: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.python != ''
+        with:
+          python-version: ${{ matrix.python }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: runner.os != 'macOS'
         with:
           path: |
             .bouldercat/godot
@@ -46,8 +63,13 @@ jobs:
             sudo dpkg --configure -a
           done
           exit 1
-      - run: python bouldercat setup --text
-      - run: python -m unittest discover -s tests -v
+      - name: Skip engine setup on macOS
+        if: runner.os == 'macOS'
+        run: |
+          echo "Skipping bouldercat setup on macOS: engine/upstream.json does not pin a macOS Godot build yet; engine tests skip automatically."
+      - if: runner.os != 'macOS'
+        run: python bouldercat setup --text
+      - run: ${{ runner.os == 'macOS' && 'python3' || 'python' }} -m unittest discover -s tests -v
 
   source:
     name: Engine changes apply to Godot

@@ -177,7 +177,8 @@ class Server:
         if name == "play_start":
             if len(self.sessions) >= MOST_SESSIONS:
                 raise Stop("too_many_sessions", f"There are {MOST_SESSIONS} games running already.", "play_stop", 2)
-            session = project.Session(engine.find(self.engine_path)["path"], project.locate(self.inside(a.get("project"))), window=bool(a.get("window")), scene=a.get("scene", ""), seed=int(a.get("seed", 1)), **{k: a[k] for k in ("size", "image_width", "shapes", "timeout") if k in a})
+            folder = self.inside(a.get("project"))
+            session = project.Session(engine.find(self.engine_path)["path"], project.locate(folder), window=bool(a.get("window")), scene=a.get("scene", ""), seed=int(a.get("seed", 1)), **{k: a[k] for k in ("size", "image_width", "shapes", "timeout") if k in a})
             self.count += 1
             handle, observation = f"game{self.count}", session.first
             self.sessions[handle] = session
