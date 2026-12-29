@@ -169,12 +169,12 @@ func wind() -> Vector3:
 	return Vector3.FORWARD.rotated(Vector3.UP, deg_to_rad(wind_direction)) * now("wind")
 
 
-## Everything to put in a saved game. Give it back to restore().
-func save() -> Dictionary:
+## Everything to put in a saved game. Give it back to load_state().
+func save_state() -> Dictionary:
 	return {"hour": hour, "time": time, "wet": wet, "white": white, "from": Array(_from), "to": Array(_to), "way": _way, "seconds": _seconds, "drift": [_drift.x, _drift.y], "random": str(_random.state), "next_flash": _next_flash if is_finite(_next_flash) else -1.0}
 
 
-func restore(saved: Dictionary) -> void:
+func load_state(saved: Dictionary) -> void:
 	hour = saved.hour
 	time = saved.time
 	wet = saved.wet

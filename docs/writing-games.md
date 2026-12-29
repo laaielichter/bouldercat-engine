@@ -71,6 +71,32 @@ shape = SubResource("shape")
 The root has no `parent`. Its children have `parent="."`, grandchildren `parent="Child"` or `parent="Child/Grandchild"`.
 External resources come first, then sub-resources, then nodes. A resource must stand above whatever uses it.
 
+## Changing a scene with a command
+
+```sh
+./bouldercat tree my_game                          # the nodes of the main scene, without all their numbers
+./bouldercat tree my_game main.tscn --node Player  # everything of one node
+./bouldercat scene my_game main.tscn --edit '[{"add": "Sprite2D", "name": "Hat", "parent": "Player", "set": {"position": [0, -20], "texture": "res://hat.png"}}]'
+```
+
+`scene` writes the resources, numbers and connections for you. All changes in the list happen or none: when a name, a path or
+a value is wrong, or the engine can't load the result, the file stays as it was. The rest of the text isn't touched, so
+`git diff` stays small. `--dry-run` only shows what would change, and `--edit -` reads the list from standard input.
+
+| Change | |
+|---|---|
+| `{"add": "Timer", "name": "Clock", "parent": "Hud"}` | a class, a `class_name` of yours, or a scene such as `res://enemy.tscn`. Without `parent` below the root |
+| `{"node": "Player", "set": {"speed": 300}}` | set properties; `null` goes back to the default. Works for nodes inside an instance too |
+| `{"move": "Player/Hat", "to": "Enemy", "name": "Cap"}` | move, rename or both. Connections and paths in properties go along, paths in scripts and animations don't |
+| `{"remove": "Player/Hat"}` | with everything below it, its connections, and resources that nothing uses any more |
+| `{"connect": "pressed", "from": "Menu/Start", "to": ".", "method": "_on_start"}` | and `disconnect` with the same fields. The function has to be in the script already |
+
+`add` and `node` also take `script` and `groups`, and `add` and `move` take `before` with the name of the child that has to come
+after it. A scene that doesn't exist yet is made; its first `add` is the root.
+
+Values are JSON: `[10, 20]` for a vector, `"#ff8800"` for a color, `"res://hat.png"` for a file, `"../Player"` for a node, and
+`{"type": "CircleShape2D", "radius": 10}` for a new resource. `"shape:radius"` changes a resource that is there already.
+
 ## Mistakes in a scene
 
 Godot leaves out what it doesn't know in a `.tscn` or `.tres`, often without a word. `check` compares these files with the
@@ -86,8 +112,17 @@ classes of the engine and the scripts of the project, and gives the line and oft
 | `scene_node_missing`, `scene_unknown_signal`, `scene_unknown_method` | a connection that leads nowhere |
 | `scene_no_shape` | a warning: a `CollisionShape` without a shape, unless a script gives it one |
 
-It says nothing about what it can't be sure of: properties with a `/` in the name or a number at the end (except `theme_override_`), nodes inside an
-imported model, and scripts with their own `_set()` or that don't load.
+In scripts it looks at names that are written as plain text. The engine would only find these when that line runs, so here they
+are warnings:
+
+| Code | What is wrong |
+|---|---|
+| `script_node_missing` | `$Path`, `%Name` or `get_node("Path")` leads to no node in any scene that uses the script |
+| `script_action_missing` | `Input.is_action_pressed("jmp")` and the like, with an action that is neither in the project nor made by a script |
+
+It says nothing about what it can't be sure of: names that a script gives to a node, the root of a scene when scripts make
+instances, properties with a `/` in the name or a number at the end (except `theme_override_`), nodes inside an imported model,
+and scripts with their own `_set()` or that don't load.
 
 ## A script
 
@@ -155,7 +190,17 @@ explanation, only their parameters. It doesn't know the classes of your own proj
 
 ## An input action
 
-Actions are in `project.godot` under `[input]`. The physical key code is that of the key on a US keyboard: 65 is A, 68 is
+```sh
+./bouldercat input my_game                                                     # what there is
+./bouldercat input my_game jump --keys Space,W --mouse left --gamepad a        # make it, or replace it
+./bouldercat input my_game left --keys A,Left --gamepad dpad_left,left_stick_left
+./bouldercat input my_game jump --remove
+```
+
+A name that doesn't exist gives the nearest one. Keys go by their place on the keyboard, named as on an American one, so that
+W, A, S and D are next to each other everywhere.
+
+By hand: actions are in `project.godot` under `[input]`. The physical key code is that of the key on a US keyboard: 65 is A, 68 is
 D, 87 is W, 83 is S, 32 is Space, 4194319 to 4194322 are Left, Up, Right, Down.
 
 ```

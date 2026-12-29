@@ -652,8 +652,8 @@ def compare_with(result: Result, before: dict[str, Any], tolerance: float) -> No
     now["changes"] = changes
 
 
-_LOOK = ("image", "describe", "layout", "nodes", "limit")
-_FIELDS = {"step": ("frames", "until", "expect", "actions", "keys", "mouse", "strip", *_LOOK), "state": _LOOK, "reset": ("seed", "reload", *_LOOK), "save": ("name", "replace"), "quit": ()}
+_LOOK = ("image", "describe", "layout", "nodes", "limit", "changes")
+_FIELDS = {"step": ("frames", "until", "expect", "actions", "keys", "mouse", "gamepad", "type", "strip", *_LOOK), "state": _LOOK, "reset": ("seed", "reload", *_LOOK), "save": ("name", "replace"), "quit": ()}
 _SIGNS = ("=", "!=", ">", ">=", "<", "<=", "has")
 
 
@@ -693,17 +693,52 @@ def wrong_step(command: dict[str, Any]) -> str:
         return f"frames is a whole number from 1 to {MOST_FRAMES}."
     if not _number(command.get("limit", 0), int) or command.get("limit", 0) < 0 or not _number(command.get("seed", 0), int):
         return "limit is a whole number from 0, and seed is a whole number."
-    if not all(isinstance(command.get(name, True), bool) for name in ("image", "describe", "layout", "nodes", "reload")):
-        return "image, layout, nodes and reload are true or false."
+    if not all(isinstance(command.get(name, True), bool) for name in ("image", "describe", "layout", "nodes", "changes", "reload")):
+        return "image, describe, layout, nodes, changes and reload are true or false."
     if "strip" in command and (type(command["strip"]) is not int or not 2 <= command["strip"] <= 16):
         return "strip is how many pictures go into one, from 2 to 16."
     for name in ("until", "expect"):
         if name in command and (wrong := _wrong_condition(name, command[name])):
             return wrong
     mouse = command.get("mouse", {})
-    if not isinstance(mouse, dict) or set(mouse) - {"x", "y", "click", "hold"} or not all(_number(mouse.get(name, 0)) for name in ("x", "y")) or not all(mouse.get(name, "left") in ("left", "right", "middle") for name in ("click", "hold")):
-        return 'mouse is an object such as {"x": 100, "y": 40, "click": "left"}; click and hold are left, right or middle.'
+    if not isinstance(mouse, dict) or set(mouse) - {"x", "y", "click", "double", "hold", "wheel"} or not all(_number(mouse.get(name, 0)) for name in ("x", "y")) or not all(mouse.get(name, "left") in ("left", "right", "middle") for name in ("click", "double", "hold")):
+        return 'mouse is an object such as {"x": 100, "y": 40, "click": "left"}; click, double and hold are left, right or middle.'
+    if not _number(mouse.get("wheel", 0), int) or not -100 <= mouse.get("wheel", 0) <= 100:
+        return "wheel is a whole number of notches from -100 to 100: 3 is down, -3 is up."
+    pad = command.get("gamepad", {})
+    sticks = [pad.get(name, [0, 0]) for name in ("left", "right")] if isinstance(pad, dict) else []
+    if not isinstance(pad, dict) or set(pad) - {"buttons", "left", "right", "left_trigger", "right_trigger"} or not isinstance(pad.get("buttons", []), list) or not all(isinstance(b, str) for b in pad.get("buttons", [])) or not all(isinstance(s, list) and len(s) == 2 and all(_number(n) for n in s) for s in sticks) or not all(_number(pad.get(name, 0)) for name in ("left_trigger", "right_trigger")):
+        return 'gamepad is an object such as {"buttons": ["a"], "left": [0.5, -1], "right_trigger": 1}; left and right are the sticks, with x to the right and y down.'
+    if not isinstance(command.get("type", ""), str) or len(command.get("type", "")) > 1000:
+        return "type is a text of at most 1000 characters."
     return ""
+
+
+def only_changes(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """Of a new observation only what is different from what was told before, and what is gone. See docs/playing.md."""
+    short: dict[str, Any] = {**new, "changes": True}
+    gone: dict[str, list[str]] = {}
+    short["state"] = {k: v for k, v in new["state"].items() if k not in old["state"] or old["state"][k] != v}
+    gone["state"] = [k for k in old["state"] if k not in new["state"]]
+    for part in ("nodes", "texts"):
+        if part not in new:
+            continue
+        before = {item["path"]: item for item in old.get(part, [])}
+        short[part] = []
+        for item in new[part]:
+            known = before.pop(item["path"], None)
+            if known is None or set(known) != set(item) or known.get("type") != item.get("type"):
+                short[part].append(item)
+            elif known != item:
+                short[part].append({k: v for k, v in item.items() if k == "path" or known[k] != v})
+        gone[part] = list(before)
+        if not short[part]:
+            del short[part]
+    if not short["state"]:
+        del short["state"]
+    if any(gone.values()):
+        short["gone"] = {k: v for k, v in gone.items() if v}
+    return short
 
 
 class Session:
@@ -717,10 +752,11 @@ class Session:
         self.seed = seed
         self.steps: list[dict[str, Any]] = []  # What was played since the start or the last reset, for save.
         self.went_wrong = ""
+        self.told: dict[str, Any] = {}  # The last observation, for "changes".
         job = {"mode": "play", "scene": scene, "seed": seed, "output": str(output_folder(project) / "play_%d.png"), "image_width": image_width}
         self.game = Game(engine, project, job, self.result, window=window, size=size, renderer=renderer, environment=environment)
         try:
-            self.first = self._answer()
+            self.first = self.told = self._answer()
             self.frame = int(self.first.get("frame", 0))
         except BaseException:
             self.game.stop()
@@ -757,6 +793,11 @@ class Session:
             command = {**command, "seed": self.seed}
         self.game.send(command)
         answer = self._answer()
+        if answer["event"] == "observation":
+            full = {**{k: self.told[k] for k in ("nodes", "texts") if k in self.told}, **answer}
+            if command.get("changes") and kind != "reset" and self.told.get("event") == "observation":
+                answer = only_changes(self.told, answer)
+            self.told = full
         if kind in ("step", "reset"):
             step = {k: v for k, v in command.items() if k not in (*_LOOK, "strip")}
             frame = int(answer.get("frame", self.frame))

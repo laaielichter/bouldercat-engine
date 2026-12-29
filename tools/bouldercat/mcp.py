@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import __version__, engine, project
+from . import __version__, edit, engine, project
 from .cli import call
 from .result import Stop
 
@@ -39,12 +39,15 @@ STEP = {
         "expect": {"type": "object", "description": "Must hold after this step, written like until. If not, that is a problem."},
         "actions": {"type": ["array", "object"], "items": {"type": "string"}, "additionalProperties": {"type": "number"}, "description": "Input actions held during this step, or with strengths: {\"left\": 0.4}. Everything else is let go."},
         "keys": {"type": "array", "items": {"type": "string"}, "description": "Keys held during this step, such as A, Space, Left."},
-        "mouse": {"type": "object", "description": "In the coordinates of the game: those of click in texts.", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "click": {"enum": ["left", "right", "middle"]}, "hold": {"enum": ["left", "right", "middle"], "description": "Held during this step, to drag or keep firing."}}},
+        "mouse": {"type": "object", "description": "In the coordinates of the game: those of click in texts.", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "click": {"enum": ["left", "right", "middle"]}, "double": {"enum": ["left", "right", "middle"]}, "hold": {"enum": ["left", "right", "middle"], "description": "Held during this step, to drag or keep firing."}, "wheel": {"type": "integer", "description": "Notches: 3 is down, -3 up."}}},
+        "gamepad": {"type": "object", "description": "Held during this step: {\"buttons\": [\"a\"], \"left\": [0.5, -1], \"right_trigger\": 1}. left and right are sticks."},
+        "type": {"type": "string", "description": "Typed into whatever has the focus, after the click of this step. \\n is Enter."},
         "image": {"type": "boolean", "description": "Also return a picture. Only when play_start had window: true."},
         "strip": {"type": "integer", "minimum": 2, "maximum": 16, "description": "Instead of image: this many pictures of the step in one, to see movement."},
         "describe": {"type": "boolean", "description": "Also tell in words what can be seen. Only when play_start had window: true."},
         "layout": {"type": "boolean", "description": "Also report texts and buttons that are off screen, cut off, covered or overlapping."},
         "nodes": {"type": "boolean", "description": "false: leave out nodes and texts."},
+        "changes": {"type": "boolean", "description": "Only what is new, different or gone since the last observation. Saves context."},
         "limit": {"type": "integer", "minimum": 0, "description": "The most nodes and texts to list. Default 40."},
         "reset": {"type": "integer", "description": "Start the game again with this seed, instead of a step."},
         "save": {"type": "string", "description": "Instead of a step: keep what was played since the start or the last reset as a test with this name."},
@@ -58,6 +61,9 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "api", "description": "Look up a class, function, property or signal of Godot, or search them by words. Do this instead of guessing a name.", "inputSchema": _schema(["words"], words={"type": "string", "description": "CharacterBody2D, Node.add_child, move_and_slide, or: play sound"}), "annotations": {"readOnlyHint": True}},
     {"name": "features", "description": "The switches of the engine, with description and default.", "inputSchema": _schema(name={"type": "string"}), "annotations": {"readOnlyHint": True}},
     {"name": "new", "description": "Make a project from a template (2d, platformer, 3d, world or balance) in a new folder.", "inputSchema": _schema(["folder"], folder={"type": "string"}, template={"enum": ["2d", "platformer", "3d", "world", "balance"]})},
+    {"name": "tree", "description": "The nodes of a scene, or everything of one node.", "inputSchema": _schema(project=PROJECT, scene=SCENE, node={"type": "string", "description": "Such as Player/Shape."}, open={"type": "boolean", "description": "Also what is inside instances."}), "annotations": {"readOnlyHint": True}},
+    {"name": "scene", "description": "Change a scene or make one, instead of writing .tscn text. All changes happen or none. " + " ".join(edit.EXAMPLES[k] for k in ("add", "node", "move", "remove", "connect")) + " add also takes a scene such as res://enemy.tscn; a value can be a file or a new resource: {\"shape\": {\"type\": \"CircleShape2D\", \"radius\": 8}}.", "inputSchema": _schema(["scene", "edit"], project=PROJECT, scene={"type": "string"}, edit={"type": "array", "items": {"type": "object"}}, dry_run={"type": "boolean"})},
+    {"name": "input", "description": "List the input actions, or write one.", "inputSchema": _schema(project=PROJECT, action={"type": "string"}, keys={"type": "string", "description": "Such as Space,W."}, mouse={"type": "string", "description": "Such as left."}, gamepad={"type": "string", "description": "Such as a,left_stick_up."}, remove={"type": "boolean"})},
     {"name": "check", "description": "Load every script, scene and resource of a project. Returns errors with file and line. Do this after each change.", "inputSchema": _schema(project=PROJECT)},
     {"name": "run", "description": "Run the game without a window for some seconds and return every error.", "inputSchema": _schema(project=PROJECT, seconds=SECONDS, scene=SCENE, seed=SEED)},
     {"name": "test", "description": "Run the tests of a project.", "inputSchema": _schema(project=PROJECT, filter={"type": "string"}, seed=SEED)},
@@ -124,6 +130,12 @@ class Server:
             return [name, *([f"--engine={self.engine_path}"] if self.engine_path else []), "--", a["words"]]
         if name == "new":
             return ["new", f"--template={a.get('template', '2d')}", "--", self.inside(a["folder"])]
+        if name == "tree":
+            return [name, *([f"--node={a['node']}"] if a.get("node") else []), *(["--open"] if a.get("open") else []), "--", self.inside(a.get("project")), a.get("scene", "")]
+        if name == "scene":
+            return [name, *([f"--engine={self.engine_path}"] if self.engine_path else []), *(["--dry-run"] if a.get("dry_run") else []), f"--edit={json.dumps(a['edit'])}", "--", self.inside(a.get("project")), a["scene"]]
+        if name == "input":
+            return [name, *[f"--{k}={a[k]}" for k in ("keys", "mouse", "gamepad") if a.get(k)], *(["--remove"] if a.get("remove") else []), "--", self.inside(a.get("project")), a.get("action", "")]
         options = [name]
         if self.engine_path:
             options.append(f"--engine={self.engine_path}")

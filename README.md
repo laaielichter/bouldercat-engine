@@ -86,6 +86,9 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
 | `setup` | download the official Godot 4.8 |
 | `new` | make a project: `2d`, `3d`, `world` with endless ground and forests, or `balance` to learn in |
 | `check` | load every script, scene, shader and resource, and find what Godot leaves out of a scene in silence |
+| `tree` | show the nodes of a scene in a few lines, or everything of one node |
+| `scene` | add, change, move, remove and connect nodes: all changes happen or none |
+| `input` | list and write input actions: keys, mouse and gamepad |
 | `run` | run the game and report every error |
 | `test` | run `test_*` functions, and games that were kept as a test |
 | `shot` | make pictures, tell in words what is in them, find what changed since an earlier one, and texts and buttons that are off screen, cut off or covered |
@@ -147,6 +150,8 @@ crowds, a sky with weather and a time of day, and a world that is loaded in cell
 |---|---|
 | The commands, templates and examples in the documentation | by the tests in this repository, on Linux and Windows with the official Godot 4.8 |
 | Mistakes in scenes | `check` on 134 official demo projects of Godot (373 scenes) reported three connections to functions that don't exist. All three are real, and there were no false reports |
+| Names in scripts | the same 134 projects: two paths that lead to no node, both real, and no false reports. No wrong input actions |
+| Changing scenes | 397 scenes of those projects are the same text again after renaming nodes and naming them back. In 60 of the projects `scene --dry-run` made five changes: 59 times the engine loads the result, and once the change was refused because it would break another scene |
 | Learning | the `balance` example learned in 33 seconds on 4 processor cores, then 20 of 20 new attempts succeeded |
 | Adapting to the computer | the choices with made-up computers from fast to very slow, and in a real game on a processor that imitates a graphics card; not yet on real graphics cards |
 | Open worlds, breaking, abilities and behavior | by tests: no holes in the ground while it loads, solid where it is drawn, the same world each time; pictures without a graphics card. Not on a real graphics card, so nothing is known about frame rates |

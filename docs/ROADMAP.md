@@ -14,7 +14,7 @@ What works is in `README.md`. This is what comes next, in this order. Nothing he
       Done with Claude, on Linux without a graphics card. gpt-6-astra did the tasks, not yet a game of its own.
 - [x] Exporting a finished game with one command, for Windows, Linux and the web
 - [ ] The same for macOS and Android
-- [ ] Changing scenes through commands, for models that make mistakes in `.tscn` files
+- [x] Changing scenes through commands, for models that make mistakes in `.tscn` files
 
 ## 2. Language models: short and right
 

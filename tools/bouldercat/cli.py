@@ -14,7 +14,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from . import __version__, api, docs, engine, export, project, tasks
+from . import __version__, actions, api, docs, edit, engine, export, project, tasks
 from .result import EXIT_USAGE, REPO, Result, Stop, usable_cores
 
 
@@ -70,6 +70,26 @@ def parser() -> Parser:
     p.add_argument("folder")
     p.add_argument("--template", default="2d", help="a folder in templates/ (default 2d)")
     add("check", "Import the project and load every script, scene and resource. Reports errors with file and line, also what the engine leaves out of a scene in silence.", True)
+    p = add("tree", "Show the nodes of a scene in a few lines, or everything of one node. Needs no engine.")
+    p.add_argument("project", nargs="?", default=".", help="folder with project.godot (default: this folder)")
+    p.add_argument("scene", nargs="?", default="", help="such as main.tscn (default: the main scene)")
+    p.add_argument("--node", default="", help="everything of this node, such as Player/Shape")
+    p.add_argument("--open", action="store_true", help="also show what is inside other scenes that are used here")
+    p = add("scene", "Change a scene, or make a new one: add, change, move, remove and connect nodes. All changes happen or none.")
+    p.add_argument("project", help="folder with project.godot")
+    p.add_argument("scene", help="such as main.tscn")
+    p.add_argument("--edit", required=True, help='JSON list of changes, for example [{"add":"Sprite2D","name":"Hat","parent":"Player"}]; - reads it from stdin')
+    p.add_argument("--dry-run", action="store_true", help="show what would change and write nothing")
+    p.add_argument("--engine", help="path of the engine")
+    p.add_argument("--timeout", type=above_zero, default=120.0, help="seconds before it is stopped (default 120)")
+    p = add("input", "List the input actions of a project, or write one: keys, mouse and gamepad. Needs no engine.")
+    p.add_argument("project", nargs="?", default=".", help="folder with project.godot (default: this folder)")
+    p.add_argument("action", nargs="?", default="", help="such as jump")
+    p.add_argument("--keys", default="", help="such as Space,W,Up; by their place on an American keyboard")
+    p.add_argument("--mouse", default="", help="such as left,wheel_up")
+    p.add_argument("--gamepad", default="", help="such as a,dpad_left,left_stick_left,right_trigger")
+    p.add_argument("--deadzone", type=from_zero, default=0.2, help="of a stick (default 0.2)")
+    p.add_argument("--remove", action="store_true", help="take the action out")
     p = add("run", "Run the game without a window and report every error.", True)
     p.add_argument("--seconds", type=above_zero, default=2.0, help="game time (default 2)")
     p.add_argument("--window", action="store_true", help="with drawing, so that shaders are checked too")
@@ -208,6 +228,12 @@ def execute(a: argparse.Namespace, result: Result) -> None:
             tasks.start(result, a.name, a.folder)
         else:
             tasks.score_one(result, engine.find(a.engine)["path"], a.name, a.folder, a.timeout)
+    elif a.command == "tree":
+        edit.tree(result, project.locate(a.project), a.scene, node=a.node, open_all=a.open)
+    elif a.command == "scene":
+        edit.scene(result, engine.find(a.engine)["path"], project.locate(a.project), a.scene, changes(a.edit), dry_run=a.dry_run, timeout=a.timeout)
+    elif a.command == "input":
+        actions.actions(result, project.locate(a.project), a.action, given={"keys": words(a.keys), "mouse": words(a.mouse), "gamepad": words(a.gamepad)}, deadzone=a.deadzone, remove=a.remove)
     elif a.command == "api":
         api.api(result, engine.find(a.engine)["path"], " ".join(a.words), max(1, a.limit))
     else:
@@ -257,6 +283,13 @@ def moments(text: str) -> list[float]:
     if not found or not all(math.isfinite(m) and m >= 0 for m in found):
         raise Stop("usage", f"--at needs one or more moments in seconds, from 0, found '{text}'.", "For example --at 1,3", EXIT_USAGE)
     return found
+
+
+def changes(text: str) -> Any:
+    try:
+        return json.loads(sys.stdin.read() if text == "-" else text)
+    except ValueError as e:
+        raise Stop("usage", f"--edit is not valid JSON: {e}", exit_code=EXIT_USAGE) from None
 
 
 def steps(text: str) -> list[dict[str, Any]]:

@@ -20,7 +20,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-from bouldercat import api, engine, tasks  # noqa: E402
+from bouldercat import actions, api, engine, tasks  # noqa: E402
 from bouldercat.cli import call, parser  # noqa: E402
 from bouldercat.env import Env  # noqa: E402
 from bouldercat.mcp import Server  # noqa: E402
@@ -66,10 +66,34 @@ class WithoutEngine(unittest.TestCase):
         self.assertAlmostEqual(compute(network, [0.1, -0.2])[0], 2 * 0.197375 - 1, places=5)
 
     def test_misspelled_steps_are_refused(self) -> None:
-        for good in ({}, {"frames": 3, "actions": ["jump"], "keys": ["A"], "mouse": {"x": 1, "click": "left"}, "image": True}, {"cmd": "reset", "seed": 3}, {"cmd": "state", "nodes": False}, {"actions": {"jump": True}, "mouse": {"hold": "right"}}, {"until": {"score": 1, "player:x": {">": 1, "<": 5}}}, {"cmd": "save", "name": "a"}):
+        for good in ({}, {"frames": 3, "actions": ["jump"], "keys": ["A"], "mouse": {"x": 1, "click": "left"}, "image": True}, {"cmd": "reset", "seed": 3}, {"cmd": "state", "nodes": False}, {"actions": {"jump": True}, "mouse": {"hold": "right"}}, {"until": {"score": 1, "player:x": {">": 1, "<": 5}}}, {"cmd": "save", "name": "a"}, {"gamepad": {"buttons": ["a"], "left": [0.5, -1], "right_trigger": 1}, "type": "Ann", "changes": True}, {"mouse": {"double": "left", "wheel": -3}}):
             self.assertEqual(wrong_step(good), "", good)
-        for wrong in ({"action": ["jump"]}, {"actions": "jump"}, {"frames": 0}, {"mouse": {"click": "lefft"}}, {"cmd": "restart"}, {"cmd": "reset", "frames": 3}, {"cmd": []}, {"frames": True}, {"frames": 40000}, {"limit": None}, {"image": "yes"}, {"actions": {"jump": None}}, {"actions": {"jump": float("nan")}}, {"actions": [None]}, {"keys": [3]}, {"mouse": {"x": "3"}}, {"mouse": {"click": None}}, {"mouse": {"hold": []}}, {"until": {}}, {"expect": ["score"]}, {"expect": {"score": {"~": 1}}}, {"until": {"score": {">": "1"}}}):
+        for wrong in ({"action": ["jump"]}, {"actions": "jump"}, {"frames": 0}, {"mouse": {"click": "lefft"}}, {"cmd": "restart"}, {"cmd": "reset", "frames": 3}, {"cmd": []}, {"frames": True}, {"frames": 40000}, {"limit": None}, {"image": "yes"}, {"actions": {"jump": None}}, {"actions": {"jump": float("nan")}}, {"actions": [None]}, {"keys": [3]}, {"mouse": {"x": "3"}}, {"mouse": {"click": None}}, {"mouse": {"hold": []}}, {"until": {}}, {"expect": ["score"]}, {"expect": {"score": {"~": 1}}}, {"until": {"score": {">": "1"}}}, {"gamepad": ["a"]}, {"gamepad": {"button": ["a"]}}, {"gamepad": {"left": [1]}}, {"gamepad": {"left": 1}}, {"mouse": {"wheel": 0.5}}, {"mouse": {"double": True}}, {"type": 3}, {"changes": 1}):
             self.assertNotEqual(wrong_step(wrong), "", wrong)
+
+    def test_a_scene_in_a_few_lines(self) -> None:
+        path = str(REPO / "templates" / "2d")
+        lines = run("tree", path)["data"]["tree"]
+        self.assertEqual(lines[:3], ["Main (Node2D, res://main.gd)", "  Background (ColorRect)", "  Coins (Node2D)"])
+        shape = run("tree", path, "main.tscn", "--node", "Main/Player/Shape")["data"]["node"]
+        self.assertEqual(shape["properties"], {"shape": {"type": "CircleShape2D", "radius": "12.0"}})
+        self.assertIn('Did you mean "Player/Shape"?', run("tree", path, "main.tscn", "--node", "Shape")["problems"][0]["hint"])
+        for scene, code in (("nothing.tscn", "scene_not_found"), ("../3d/main.tscn", "outside_project"), ("main.gd", "scene_not_found")):
+            self.assertEqual(codes(run("tree", path, scene)), [code])
+
+    def test_input_actions(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            game = Path(folder) / "game"
+            run("new", str(game))
+            before = (game / "project.godot").read_text(encoding="utf-8")
+            made = run("input", str(game), "jump", "--keys", "space,W,arrow up", "--mouse", "left", "--gamepad", "a,left_stick_up")
+            self.assertEqual(made["data"]["actions"], {"jump": {"keys": ["Space", "W", "Up"], "mouse": ["left"], "gamepad": ["a", "left_stick_up"]}})
+            run("input", str(game), "jump", "--keys", "J")
+            self.assertEqual(run("input", str(game))["data"]["actions"]["jump"], {"keys": ["J"]})
+            self.assertTrue(run("input", str(game), "jump", "--remove")["ok"])
+            self.assertEqual((game / "project.godot").read_text(encoding="utf-8"), before)
+            self.assertIn('"Escape"', run("input", str(game), "stop", "--keys", "Escpe")["problems"][0]["hint"])
+            self.assertIn('"move_left"', run("input", str(game), "move_lft")["problems"][0]["hint"])
 
     def test_no_network_is_explained(self) -> None:
         with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(engine, "STATE", Path(folder)), unittest.mock.patch("urllib.request.urlopen", side_effect=OSError("no route")):
@@ -221,6 +245,260 @@ class WithEngine(unittest.TestCase):
         (path / "tests" / "test_wrong.gd").write_text('extends RefCounted\n\n\nfunc test_wrong(t) -> void:\n\tt.eq(1, 2, "one")\n', encoding="utf-8")
         answer = run("test", str(path), "--filter", "test_wrong")
         self.assertIn({"severity": "error", "code": "test_failed", "message": "test_wrong: one: expected 2, got 1", "file": "res://tests/test_wrong.gd", "line": 5}, answer["problems"])
+
+    def test_changing_a_scene(self) -> None:
+        path = Path(self.new("2d"))
+        main = path / "main.tscn"
+        old = main.read_text(encoding="utf-8")
+        (path / "foe.gd").write_text("class_name Foe\nextends Node2D\n\nsignal died\n\n@export var target: Node2D\n@export var speed := 3.0\n", encoding="utf-8")
+
+        def edit(*changes: dict, scene: str = "main.tscn") -> dict:
+            return run("scene", str(path), scene, "--edit", json.dumps(changes))
+
+        wrong = [
+            ({"add": "Sprit2D"}, "unknown_type", "Sprite2D"), ({"node": "Player", "set": {"positoin": [1, 2]}}, "unknown_property", "position"), ({"node": "Player", "set": {"position": 3}}, "wrong_value", ""),
+            ({"add": "Sprite2D", "set": {"texture": "res://splsh.png"}}, "file_not_found", "splash.png"), ({"node": "Shape", "set": {}}, "node_not_found", "Player/Shape"), ({"add": "Node", "name": "Player"}, "name_taken", ""),
+            ({"connect": "nothing", "from": "Player", "method": "queue_redraw"}, "scene_unknown_signal", ""), ({"move": "Player", "to": "Player/Shape"}, "wrong_parent", ""), ({"remove": "."}, "no_root", ""),
+            ({"node": "Player", "set": {"position": "Vector2(1, 2)\n[node name=\"x\"]"}}, "wrong_value", ""), ({"add": "CircleShape2D"}, "unknown_type", "value of a property"), ({"ad": "Node"}, "usage", ""),
+            ({"add": "Foe", "set": {"target": "Player"}}, "node_not_found", "../Player"),
+        ]
+        for change, code, hint in wrong:
+            answer = edit({"add": "Node", "name": "Fine"}, change)
+            self.assertEqual(codes(answer), [code], (change, answer))
+            self.assertIn(hint, answer["problems"][0].get("hint", ""), change)
+            self.assertEqual(main.read_text(encoding="utf-8"), old, change)
+
+        answer = edit({"add": "Node2D", "name": "Box"}, {"add": "Foe", "name": "Bob", "before": "Player", "groups": ["foes"], "set": {"target": "../Player", "speed": 4}}, {"connect": "died", "from": "Bob", "method": "queue_redraw"},
+                      {"node": "Player/Shape", "set": {"shape": {"type": "RectangleShape2D", "size": [20, 30]}}}, {"node": "Player/Shape", "set": {"shape:size": [21, 31]}},
+                      {"add": "res://coin.tscn", "name": "Coin", "parent": "Box"}, {"node": "Box/Coin/Body", "set": {"color": "#00ff00"}}, {"move": "Player", "to": "Box", "name": "Hero"})
+        self.assertEqual([(p["code"], p["file"], p["line"]) for p in answer["problems"]], [("script_node_missing", "res://main.gd", 12)])
+        script = path / "main.gd"
+        script.write_text(script.read_text(encoding="utf-8").replace("$Player", "$Box/Hero"), encoding="utf-8")
+        self.assertNotIn("CircleShape2D", main.read_text(encoding="utf-8"))
+        self.assertEqual(run("check", str(path))["problems"], [])
+        (path / "tests" / "test_scene.gd").write_text("""extends RefCounted
+
+
+func test_scene(t) -> void:
+	var main: Node = await t.scene("res://main.tscn")
+	var hero: Node = main.get_node("Box/Hero")
+	t.eq(main.get_node("Bob").target, hero)
+	t.eq(main.get_node("Bob").speed, 4.0)
+	t.ok(main.get_node("Bob").is_in_group("foes"))
+	t.ok(main.get_node("Bob").died.is_connected(main.queue_redraw))
+	t.eq(hero.get_node("Shape").shape.size, Vector2(21, 31))
+	t.eq(main.get_node("Box/Coin/Body").color, Color(0, 1, 0))
+	t.eq(main.get_node("Bob").get_index(), 2)
+""", encoding="utf-8")
+        self.assertEqual(run("test", str(path), "--filter", "test_scene")["problems"], [])
+
+        self.assertEqual(codes(edit({"remove": "Box/Hero"})), ["script_node_missing", "path_broken"])
+        self.assertEqual(edit({"add": "Node3D", "name": "World"}, {"add": "MeshInstance3D", "set": {"mesh": {"type": "BoxMesh", "size": [1, 2, 3]}}}, scene="levels/new.tscn")["problems"], [])
+        self.assertEqual(run("tree", str(path), "levels/new.tscn")["data"]["tree"], ["World (Node3D)", "  MeshInstance3D (MeshInstance3D)"])
+
+    def test_the_engine_reads_our_input_actions(self) -> None:
+        path = self.write({"main.gd": "extends Node2D\n", "test_a.gd": """extends RefCounted
+
+
+func test_names(t) -> void:
+	var names: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://keys.json"))
+	for name: String in names:
+		var called := OS.get_keycode_string(int(names[name])).replace(" ", "").to_lower()
+		t.eq({"windows": "meta", "command": "meta", "option": "alt"}.get(called, called), name.to_lower()) # Windows and macOS have their own names.
+	var events := InputMap.action_get_events("go")
+	t.eq(events.size(), 4)
+	t.eq([events[0].physical_keycode, events[1].button_index, events[2].button_index, events[3].axis, events[3].axis_value], [KEY_F5, MOUSE_BUTTON_WHEEL_UP, JOY_BUTTON_DPAD_RIGHT, JOY_AXIS_TRIGGER_RIGHT, 1.0])
+""", "keys.json": json.dumps(actions.KEYS)})
+        run("input", path, "go", "--keys", "F5", "--mouse", "wheel_up", "--gamepad", "dpad_right,right_trigger")
+        self.assertEqual(run("test", path)["problems"], [])
+
+    CONTROLS = {
+        "main.tscn": """[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Name" type="LineEdit" parent="."]
+offset_left = 10.0
+offset_top = 10.0
+offset_right = 200.0
+offset_bottom = 50.0
+
+[node name="Story" type="TextEdit" parent="."]
+offset_left = 10.0
+offset_top = 60.0
+offset_right = 200.0
+offset_bottom = 160.0
+
+[node name="List" type="ScrollContainer" parent="."]
+offset_left = 300.0
+offset_top = 10.0
+offset_right = 500.0
+offset_bottom = 110.0
+
+[node name="Long" type="ColorRect" parent="List"]
+custom_minimum_size = Vector2(180, 2000)
+
+[node name="Start" type="Button" parent="."]
+offset_left = 300.0
+offset_top = 200.0
+offset_right = 400.0
+offset_bottom = 240.0
+text = "Start"
+
+[node name="Beep" type="AudioStreamPlayer" parent="."]
+volume_db = -6.0
+
+[node name="Music" type="AudioStreamPlayer" parent="."]
+""",
+        "main.gd": """extends Node2D
+
+var seen: Array[String] = []
+var started := 0
+
+
+func _ready() -> void:
+	add_to_group("agent")
+	$Start.pressed.connect(func() -> void: started += 1)
+	for data: Array in [[$Beep, 0.05], [$Music, 1.0]]:
+		var stream := AudioStreamWAV.new()
+		var bytes := PackedByteArray()
+		stream.mix_rate = 8000
+		bytes.resize(int(data[1] * 8000))
+		stream.data = bytes
+		if data[1] == 1.0:
+			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			stream.loop_end = bytes.size()
+		data[0].stream = stream
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton:
+		seen.append("%s%d" % ["+" if event.pressed else "-", event.button_index])
+		if event.pressed and event.button_index == JOY_BUTTON_X:
+			$Beep.play()
+		if event.pressed and event.button_index == JOY_BUTTON_Y:
+			$Music.play()
+	elif event is InputEventMouseButton and event.double_click:
+		seen.append("double")
+
+
+func agent_state() -> Dictionary:
+	return {"events": " ".join(seen), "stick": Input.get_joy_axis(0, JOY_AXIS_LEFT_X), "trigger": Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT), "a": Input.is_joy_button_pressed(0, JOY_BUTTON_A), "name": $Name.text, "story": $Story.text, "scroll": $List.scroll_vertical}
+""",
+    }
+
+    def test_gamepad_wheel_and_typing(self) -> None:
+        path = self.write(self.CONTROLS)
+        steps = [
+            {"gamepad": {"buttons": ["a", "x"], "left": [0.75, 0], "right_trigger": 1}, "expect": {"sounds": {"has": "AudioStreamWAV"}}}, {"frames": 3, "gamepad": {"buttons": ["a"]}, "expect": {"sounds": []}}, {"frames": 2},
+            {"gamepad": {"buttons": ["y"]}}, {"frames": 200}, {"mouse": {"x": 50, "y": 30, "click": "left"}, "type": "Ann \u00c9 1"}, {"mouse": {"x": 50, "y": 100, "click": "left"}, "type": "Two\nlines\t\u00df"},
+            {"frames": 5, "mouse": {"x": 350, "y": 50, "wheel": 3}}, {"frames": 5, "mouse": {"wheel": -1}}, {"mouse": {"double": "left"}},
+        ]
+        answer = run("play", path, "--steps", json.dumps([*steps, {"cmd": "save", "name": "controls"}]))
+        self.assertEqual(answer["problems"], [])
+        self.assertEqual(answer["data"]["observations"][-1]["event"], "saved")
+        seen = answer["data"]["observations"][1:-1]
+        self.assertEqual([(o["state"]["events"], o["state"]["a"], o["state"]["stick"], o["state"]["trigger"]) for o in seen[:3]], [("+0 +2", True, 0.75, 1), ("+0 +2 -2", True, 0, 0), ("+0 +2 -2 -0", False, 0, 0)])
+        self.assertEqual([o.get("sounds") for o in seen], [[{"node": "Main/Beep", "file": "AudioStreamWAV", "volume_db": -6, "bus": "Master"}], None, None, [{"node": "Main/Music", "file": "AudioStreamWAV", "volume_db": 0, "bus": "Master"}], *[None] * 6])
+        self.assertEqual((seen[-1]["state"]["name"], seen[-1]["state"]["story"], seen[-1]["state"]["events"]), ("Ann \u00c9 1", "Two\nlines\t\u00df", "+0 +2 -2 -0 +3 -3 double"))
+        self.assertGreater(seen[7]["state"]["scroll"], seen[8]["state"]["scroll"])
+        self.assertGreater(seen[8]["state"]["scroll"], 0)
+        self.assertEqual(run("test", path)["problems"], [])
+        self.assertEqual(codes(run("play", path, "--steps", '[{"type": "x"}, {"gamepad": {"buttons": ["q"]}}]')), ["no_focus", "unknown_button"])
+
+    def test_only_what_changed(self) -> None:
+        path = Path(self.new("2d"))
+        steps = [{"frames": 8, "actions": [a]} for a in ("move_right", "move_up", "move_left", "move_down") for _ in range(12)]
+
+        def play(steps: list[dict]) -> list[dict]:
+            answer = run("play", str(path), "--steps", json.dumps(steps))
+            self.assertEqual(answer["problems"], [])
+            return answer["data"]["observations"]
+
+        full = play([*steps, {"cmd": "reset", "seed": 1}])
+        short = play([*[{**s, "changes": True} for s in steps], {"cmd": "reset", "seed": 1, "changes": True}])
+        self.assertTrue(any("gone" in o for o in short))
+        self.assertLess(len(json.dumps(short)), 0.6 * len(json.dumps(full)))
+        self.assertEqual((full[0], full[-1]), (short[0], short[-1]))
+        known = {"state": dict(short[0]["state"]), **{part: {i["path"]: i for i in short[0][part]} for part in ("nodes", "texts")}}
+        for whole, change in zip(full[1:-1], short[1:-1]):
+            known["state"].update(change.get("state", {}))
+            for part in ("nodes", "texts"):
+                for item in change.get(part, []):
+                    known[part][item["path"]] = item if "type" in item else {**known[part].get(item["path"], {}), **item}
+            for part, names in change.get("gone", {}).items():
+                for name in names:
+                    del known[part][name]
+            self.assertEqual(known, {"state": whole["state"], **{part: {i["path"]: i for i in whole[part]} for part in ("nodes", "texts")}})
+
+    def test_waiting_and_input_in_tests(self) -> None:
+        path = self.write({**self.CONTROLS, "tests/test_good.gd": """extends RefCounted
+
+var main: Node
+
+
+func before_each(t) -> void:
+	main = await t.scene("res://main.tscn")
+
+
+func test_steps(t) -> void:
+	await t.step({"mouse": {"x": 350, "y": 220, "click": "left"}})
+	t.eq(main.started, 1)
+	await t.step({"mouse": {"x": 50, "y": 30, "click": "left"}, "type": "Ann"})
+	t.eq(main.get_node("Name").text, "Ann")
+	await t.step({"frames": 5, "gamepad": {"buttons": ["x"], "left": [0.5, 0]}, "expect": {"stick": 0.5, "sounds": {"has": "WAV"}}})
+	await t.step({"frames": 2, "expect": {"stick": 0, "sounds": []}})
+	t.ok(await t.until(func() -> bool: return Input.is_action_pressed("ui_left"), 10, ["ui_left"]))
+	t.ok(not Input.is_action_pressed("ui_left"))
+
+
+func test_near(t) -> void:
+	t.near(Vector2(1.0000001, 1), Vector2(1, 1))
+	t.near([1, 2.0], PackedFloat32Array([1.0, 2.0]))
+	t.near(Vector2i(1, 2), Vector2(1, 2))
+	t.near(Color(1, 0.5, 0), Color(1, 0.5004, 0))
+	t.near(100.0, 110.0, 12.0)
+	var picture := Sprite2D.new()
+	t.eq(picture.texture, null)
+	picture.free()
+""", "tests/test_bad.gd": """extends RefCounted
+
+
+func before_each(t) -> void:
+	t.near(3, 3)
+
+
+func after_each(t) -> void:
+	t.fail("after")
+
+
+func test_all(t) -> void:
+	await t.until(func() -> bool: return false, 12)
+	await t.step({"mouse": {"clik": "left"}})
+	await t.frames(1, ["jmp"])
+	t.near(Vector2(1, 1), Vector2(1, 1.5), 0.1)
+	t.near(Vector2(1, 1), "a")
+	t.eq(0.1 + 0.2, 0.3)
+""", "tests/test_skipped.gd": """extends RefCounted
+
+
+func before_each(_t) -> void:
+	var nothing: Variant = null
+	nothing.call_it()
+
+
+func test_not_run(t) -> void:
+	t.ok(true)
+"""})
+        answer = run("test", path)
+        found = [(p["code"], Path(p["file"]).name, p.get("line", 0)) for p in answer["problems"]]
+        self.assertEqual(found, [*[("test_failed", "test_bad.gd", line) for line in (13, 14, 15, 16, 17, 18, 9)], ("script_error", "test_skipped.gd", 6), ("test_skipped", "test_skipped.gd", 0)], answer)
+        for text, problem in zip(("in 12 frames", "mouse.clik", "'jmp'", "0.5 apart", "can't be compared", "t.near()"), answer["problems"]):
+            self.assertIn(text, problem["message"])
+        self.assertEqual([t["ok"] for t in answer["data"]["tests"]], [False, True, True, False])
 
     def test_a_name_in_two_states_is_told_once(self) -> None:
         state = 'extends Node2D\n\n\nfunc _ready() -> void:\n\tadd_to_group("agent")%s\n\n\nfunc agent_state() -> Dictionary:\n\treturn {"score": %d, "%s": 3}\n'
@@ -555,6 +833,69 @@ theme_override_colors/font_colour = Color(1, 0, 0, 1)
         self.assertIn('"speed"', hints[15])
         self.assertIn('type="Node2D"', hints[19])
         self.assertIn("font_color", hints[30])
+
+    def test_names_in_scripts_that_lead_nowhere(self) -> None:
+        path = self.write({
+            "main.gd": """extends Node2D
+
+@onready var good := $Box/Label
+@onready var wrong := $Box/Labl
+@onready var up := $Box/Foe/Mark
+@onready var unique := %Score
+@onready var not_unique := %Label
+@onready var perhaps := get_node_or_null("Nothing")
+@onready var late := get_node("Late")
+@onready var rest := 7 %late.get_index()
+
+
+func _ready() -> void:
+	var node := Node.new()
+	node.name = "Late"
+	add_child(node)
+	InputMap.add_action("made")
+	print("%s" %"text", $"Box/Gone".name, good.get_node("Elsewhere"))
+
+
+func _process(_delta: float) -> void:
+	var action := "any"
+	if Input.is_action_pressed("jmp") or Input.is_action_pressed(action) or Input.is_action_pressed("made") or Input.is_action_pressed("a" + action):
+		pass
+	Input.get_axis("ui_left", "ui_rigth") # Input.get_axis("no", "no")
+
+
+class Inside extends Node:
+	func find() -> Node:
+		return $OfSomethingElse
+""",
+            "base.gd": "extends Node2D\n\n@onready var mark := $Mark\n@onready var other := $Other\n", "foe.gd": 'extends "res://base.gd"\n', "unused.gd": "extends Node\n\n@onready var x := $Whatever\n",
+            "foe.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://foe.gd" id="1"]\n\n[node name="Foe" type="Node2D"]\nscript = ExtResource("1")\n\n[node name="Mark" type="Marker2D" parent="."]\n',
+            "main.tscn": """[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="PackedScene" path="res://foe.tscn" id="2"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Box" type="Node2D" parent="."]
+
+[node name="Label" type="Label" parent="Box"]
+
+[node name="Score" type="Label" parent="Box"]
+unique_name_in_owner = true
+
+[node name="Foe" parent="Box" instance=ExtResource("2")]
+""",
+        })
+        run("input", path, "jump", "--keys", "Space")
+        answer = run("check", path)
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual([(p["file"], p["line"], p["code"]) for p in answer["problems"]], [
+            ("res://base.gd", 4, "script_node_missing"), ("res://main.gd", 4, "script_node_missing"), ("res://main.gd", 7, "script_node_missing"), ("res://main.gd", 18, "script_node_missing"),
+            ("res://main.gd", 23, "script_action_missing"), ("res://main.gd", 25, "script_action_missing")])
+        hints = {p["line"]: p["hint"] for p in answer["problems"] if p["file"] == "res://main.gd"}
+        for line, hint in ((4, '"Box/Label"'), (7, "unique_name_in_owner"), (23, '"jump"'), (25, '"ui_right"')):
+            self.assertIn(hint, hints[line])
 
     def test_endless_test_is_named(self) -> None:
         path = self.write({"main.gd": "extends Node2D\n", "test_a.gd": "extends RefCounted\n\n\nfunc test_good(t) -> void:\n\tt.ok(true)\n\n\nfunc test_stuck(_t) -> void:\n\twhile true:\n\t\tpass\n"})

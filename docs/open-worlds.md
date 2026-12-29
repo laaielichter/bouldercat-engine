@@ -217,7 +217,7 @@ func _ready() -> void:
 - `environment`, `sun` and `moon` can be reached after it was added, for example to turn off `environment.ssao_enabled` on a slow
   computer. `BcSky` keeps setting the fog, the exposure and the lights itself.
 - `sun_rays` gives rays of light between trees, only in Forward+, and costs time on the graphics card.
-- It plays no sounds. For a saved game keep `save()`, and give it to `restore()`.
+- It plays no sounds. For a saved game keep `save_state()`, and give it to `load_state()`.
 - To see a whole day in one picture: set `day_minutes = 0.1`, then `./bouldercat shot my_world --at 1,2,3,4,5,6 --strip`.
 - Clouds are a flat layer: a camera can't fly through them, and they throw no shadow on the ground.
 

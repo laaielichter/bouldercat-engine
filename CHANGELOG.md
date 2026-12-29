@@ -54,8 +54,18 @@ Added for large games:
   and it stays dry under a roof: `docs/open-worlds.md`. The `world` template uses it.
 - What to use for each function of Unreal Engine 5, and what is missing: `docs/unreal.md`.
 
+Making games:
+
+- `tree` shows the nodes of a scene in a few lines, and `scene` changes a scene: add, set, move, remove and connect, all or
+  nothing. `input` lists and writes input actions. See `docs/writing-games.md`.
+- `check` warns about paths of nodes and names of input actions in scripts that lead nowhere.
+
 Playing and testing:
 
+- `play` controls a game with a gamepad, types texts, turns the mouse wheel and double-clicks.
+- `play` tells which sounds began, and with `"changes": true` only what is new, different or gone.
+- Tests: `t.until()` waits for something, `t.step()` takes the same input as `play`, `t.near()` compares vectors, colors and
+  lists, and `before_each` and `after_each` run around every test.
 - A step of `play` can last `until` something holds, and `expect` checks the game.
 - `save` keeps a game that was played as a test, after playing it again to see that it goes the same way.
 - Two harder tasks for agents: `conveyor_belts` and `save_anywhere`. See `docs/tasks.md`.

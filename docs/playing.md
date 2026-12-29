@@ -26,13 +26,16 @@ each line. This works from any language. With MCP: `play_start`, `play_step`, `p
 | `expect` | must hold after this step; if not, that is a problem |
 | `actions` | input actions held during this step: `["jump"]`, or with a strength: `{"steer_left": 0.4}` |
 | `keys` | keys held during this step: `["A", "Space"]` |
-| `mouse` | `{"x": 100, "y": 40, "click": "left"}`; click is `left`, `right` or `middle`, and optional. `"hold": "left"` keeps the button down during this step, to drag or to keep firing. |
+| `mouse` | `{"x": 100, "y": 40, "click": "left"}`; click is `left`, `right` or `middle`, and optional. `"double": "left"` is a double click. `"hold": "left"` keeps the button down during this step, to drag or to keep firing. `"wheel": 3` turns the wheel three notches down, `-3` up. |
+| `gamepad` | `{"buttons": ["a"], "left": [0.5, -1], "right_trigger": 1}`, held during this step; see below |
+| `type` | a text for whatever has the focus: `{"mouse": {"x": 90, "y": 40, "click": "left"}, "type": "Ann\n"}` fills in a field and presses Enter |
 | `image` | `true`: also make a picture. The answer has its path. |
 | `strip` | instead of `image`: this many pictures of the step in one, 2 to 16, to see movement |
 | `describe` | `true`: also tell in words what can be seen, see below |
 | `layout` | `true`: also report texts and buttons that can't be read or clicked, see below. Needs no window. |
 | `nodes` | `false`: leave out nodes and texts, for speed |
 | `limit` | the most nodes and texts to list (default 40) |
+| `changes` | `true`: only what changed since the last observation, see below |
 
 Whatever isn't named in a step is let go. A field that doesn't exist is an error, and then nothing happens. Other commands:
 `{"cmd": "reset", "seed": 3}`, `{"cmd": "state"}`, `{"cmd": "save", "name": "..."}` and `{"cmd": "quit"}`. With MCP:
@@ -43,6 +46,11 @@ The last answer has the event `ended`, with the `reason`: you asked for it, or t
 To press a button, pass on what `texts` says: `"click": {"x": 320, "y": 214}` becomes
 `"mouse": {"x": 320, "y": 214, "click": "left"}`. These are the coordinates of the game, as in `size`, whatever the size of
 the window.
+
+The buttons of a gamepad are `a`, `b`, `x`, `y`, `back`, `guide`, `start`, `left_stick`, `right_stick`, `left_shoulder`,
+`right_shoulder`, `dpad_up`, `dpad_down`, `dpad_left` and `dpad_right`. `left` and `right` are the sticks, each with x to the
+right and y down from -1 to 1. `left_trigger` and `right_trigger` go from 0 to 1. The game gets them as events and through
+`Input`, as those of the first gamepad. `Input.get_connected_joypads()` stays empty.
 
 ## Until something happens
 
@@ -59,8 +67,9 @@ Counting frames is guessing. `until` lets time pass until the game is where you 
 | `Main/Player:position:y` | a property of a node, with the path as in `nodes` |
 | `Main/Player:on_floor` | whether a body stands on the floor |
 | `Main/Enemy` | whether that node is there: `true` or `false` |
+| `sounds` | the files of the sounds that began in this step: `{"sounds": {"has": "jump.wav"}}`, or `[]` for silence |
 
-A plain value must be equal. Otherwise use `=`, `!=`, `>`, `>=`, `<`, `<=`, or `has` for a piece of text. Everything named must
+A plain value must be equal. Otherwise use `=`, `!=`, `>`, `>=`, `<`, `<=`, or `has` for a piece of text, also in a list. Everything named must
 hold at the same time. If `until` isn't reached, the problem `not_reached` tells what the values were.
 
 A game you played can become a test: see "Keeping a game as a test" in `docs/testing.md`.
@@ -73,9 +82,19 @@ A game you played can become a test: see "Keeping a game as a test" in `docs/tes
 | `reward`, `done` | since the last observation; whether the attempt is over |
 | `nodes` | bodies, areas and cameras with position and velocity |
 | `texts` | visible labels and buttons; a button has the place to click |
+| `sounds` | what began to play in this step, only when there is something: node, file, volume and bus, and `silent` when nobody could hear it |
 | `image` | path and size of the picture; for a `strip` also the `frames` in it |
 | `problems` | errors during this step |
 | `actions`, `size` | only the first time: the input actions of the game, and how large its screen is |
+
+With `"changes": true` in a step, `state`, `nodes` and `texts` hold only what is new or different since the last observation. Of
+a node that was known you get its `path` and the values that changed, of a new one everything. `gone` lists what is no longer
+there, such as `{"nodes": ["Main/Coins/Coin2"]}`. What didn't change at all is left out. The first observation and the one after
+a reset are always complete.
+
+An agent can't hear, so look at `sounds`: a jump without a sound, or music that begins twice, shows there. Only
+`AudioStreamPlayer`, `AudioStreamPlayer2D` and `AudioStreamPlayer3D` are followed. A sound plays in real time, also while the
+game stands still, so don't count on the moment it ends.
 
 ## Letting a game talk to agents
 

@@ -17,6 +17,8 @@ func test_scene_opens(t) -> void:
 	var main: Node = await t.scene("res://main.tscn")
 	await t.frames(30, ["ui_right"])
 	t.ok(main.is_inside_tree(), "the scene is still there")
+	await t.until(func() -> bool: return Engine.get_physics_frames() > 40, 120, ["ui_right"])
+	await t.step({"mouse": {"x": 100, "y": 40, "click": "left"}, "expect": {"Main:visible": true}})
 ```
 
 `t` has:
@@ -25,14 +27,23 @@ func test_scene_opens(t) -> void:
 |---|---|
 | `t.ok(condition, message)` | is true |
 | `t.eq(actual, expected, message)` | is equal |
-| `t.near(actual, expected, margin, message)` | is about equal; for numbers with decimals |
+| `t.near(actual, expected, margin, message)` | is about equal: numbers with decimals, vectors, colors, transforms and lists of numbers. The margin (default 0.001) holds for each number |
 | `t.fail(message)` | always wrong |
 | `await t.scene(path)` | opens a scene, removed again after the test |
 | `await t.frames(count, actions)` | lets the game run for that many frames of 1/60 s; these input actions are held in all of them |
+| `await t.until(condition, frames, actions)` | goes on as soon as a function gives true, or something like `{"score": 1}` holds, and fails after that many frames (default 600). At least one frame passes |
+| `await t.step({...})` | a step of `play` with the same fields: `frames`, `until`, `expect`, `actions`, `keys`, `mouse`, `gamepad` and `type`, see `docs/playing.md` |
 | `await t.layout()` | every text and button on the screen can be read and clicked, see `docs/playing.md` |
 
 A test with a script error has failed, even if all its checks pass, because the rest of it was skipped. A test without checks
-gives a warning. `t.frames` sends the actions as events, so `_input()` and `_unhandled_input()` get them too.
+gives a warning. Input is sent as events, so `_input()` and `_unhandled_input()` get it too. After `t.frames` and `t.until`
+everything is let go. What `t.step` holds stays held if the next step names it too, for dragging.
+
+Waiting with `t.until` is better than guessing a number of frames: the test keeps working when a jump takes a little longer.
+
+If the file has a function `before_each` or `after_each`, that runs before or after every test in it, with `t` when it takes an
+argument. Both may use `await`. When `before_each` goes wrong, the test is skipped and counts as failed. `after_each` always
+runs. Every test gets a new object of the script, so variables of the file begin empty.
 
 After each test its scenes are removed, a pause ends and `Engine.time_scale` is as before. Autoloads keep what they know.
 

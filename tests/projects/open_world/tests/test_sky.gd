@@ -87,7 +87,7 @@ func test_a_storm_goes_on_after_loading(t) -> void:
 		made.weather = "storm"
 		made.day_minutes = 10.0)
 	await t.frames(100)
-	var saved: Dictionary = JSON.parse_string(JSON.stringify(air.save()))
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(air.save_state()))
 	air.lightning.connect(func(meters: float) -> void: strokes.append([Engine.get_process_frames(), meters]))
 	var start := Engine.get_process_frames()
 	await t.frames(1500)
@@ -96,7 +96,7 @@ func test_a_storm_goes_on_after_loading(t) -> void:
 	t.ok(first.all(func(stroke: Array) -> bool: return stroke[1] > 300.0 and stroke[1] < 4000.0), str(first))
 	var after := [snappedf(air.hour, 0.001), snappedf(air.wet, 0.001)]
 	strokes.clear()
-	air.restore(saved)
+	air.load_state(saved)
 	start = Engine.get_process_frames()
 	await t.frames(1500)
 	t.eq(strokes.map(func(stroke: Array) -> Array: return [stroke[0] - start, snappedf(stroke[1], 0.1)]), first, "the same strokes")

@@ -37,6 +37,9 @@ var told_twice := {} # Names in agent_state() that were reported already.
 var eyes: RefCounted # runtime/eyes.gd, once it is needed.
 var strip: Array[Image] = []
 var strip_frames := []
+var tester: Tester # While a test runs. What goes wrong with its input is its failure.
+var players := {} # Every node that can play sound, with the last sound it began.
+var sounds := [] # That began since the step did.
 
 ## On a virtual screen the pointer moves along, for games that ask where it is. The events that gives would be double.
 class OnlyOurMouse:
@@ -65,6 +68,15 @@ func _start() -> void:
 	if mode == "check":
 		_check()
 		return
+	if mode == "facts": # For changing a scene.
+		var path := str(job.get("load", ""))
+		if path and ResourceLoader.load(path, "PackedScene") == null:
+			_send({"event": "problem", "code": "not_loaded", "message": "The engine can't load the scene with these changes (%s)." % path})
+		_finish({} if path else {"facts": _facts()})
+		return
+	if mode in ["play", "test"]:
+		node_added.connect(_meet)
+		_meet_all(root)
 	await process_frame
 	if DisplayServer.get_name() == "headless":
 		# Without a window the size would be 64 x 64, and everything that is placed by the size of the screen ends up wrong.
@@ -97,6 +109,8 @@ func _start() -> void:
 
 
 func _process(_delta: float) -> bool:
+	if not players.is_empty():
+		_listen()
 	if ready_to_go or mode == "test":
 		_check_rules()
 	if not ready_to_go:
@@ -244,6 +258,20 @@ func _facts() -> Dictionary:
 	var classes := {}
 	var names := []
 	var types: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(str(job.types)))
+	var scripts := {}
+	var files := PackedStringArray()
+	_files("res://", ["gd"], files)
+	for path in files:
+		var script := load(path) as GDScript
+		if script == null or not script.can_instantiate() and not script.is_abstract():
+			continue
+		var methods := _names(script.get_script_method_list())
+		scripts[path] = {
+			"name": script.get_global_name(), "base": script.get_instance_base_type(), "properties": _property_types(script.get_script_property_list()), "parent": script.get_base_script().resource_path if script.get_base_script() else "",
+			"signals": _names(script.get_script_signal_list()), "methods": methods, "own_set": methods.has("_set") or methods.has("_get_property_list"),
+		}
+		if mode == "facts" and script.get_instance_base_type() not in types:
+			types[str(script.get_instance_base_type())] = [] # A script can be named instead of a class.
 	for type: String in types:
 		if not ClassDB.class_exists(type) or not ClassDB.can_instantiate(type):
 			names = Array(ClassDB.get_class_list()) # To say what was meant.
@@ -262,19 +290,7 @@ func _facts() -> Dictionary:
 		classes[type] = {"parents": parents, "properties": properties, "signals": _names(object.get_signal_list()), "methods": _names(object.get_method_list())}
 		if not object is RefCounted:
 			object.free()
-	var scripts := {}
-	var files := PackedStringArray()
-	_files("res://", ["gd"], files)
-	for path in files:
-		var script := load(path) as GDScript
-		if script == null or not script.can_instantiate() and not script.is_abstract():
-			continue
-		var methods := _names(script.get_script_method_list())
-		scripts[path] = {
-			"name": script.get_global_name(), "base": script.get_instance_base_type(), "properties": _property_types(script.get_script_property_list()),
-			"signals": _names(script.get_script_signal_list()), "methods": methods, "own_set": methods.has("_set") or methods.has("_get_property_list"),
-		}
-	return {"classes": classes, "scripts": scripts, "names": names}
+	return {"classes": classes, "scripts": scripts, "names": names, "files": files, "actions": InputMap.get_actions()}
 
 
 func _names(list: Array[Dictionary]) -> Dictionary:
@@ -319,26 +335,85 @@ class Tester:
 		if actual is StringName and expected is String or actual is String and expected is StringName:
 			actual = str(actual) # The names of nodes and actions, compared with a text.
 			expected = str(expected)
+		if actual == null and expected == null: # A property without an object has another type than null.
+			return true
 		if typeof(actual) == typeof(expected) or (actual is float or actual is int) and (expected is float or expected is int):
 			if actual == expected:
 				return true
-		fail("%sexpected %s, got %s" % [message + ": " if message else "", var_to_str(expected), var_to_str(actual)])
+		var close := _apart(actual, expected)
+		fail("%sexpected %s, got %s%s" % [message + ": " if message else "", var_to_str(expected), var_to_str(actual), ". That is nearly the same: use t.near()" if close < 0.001 else ""])
 		return false
 
-	func near(actual: float, expected: float, margin := 0.001, message := "") -> bool:
+	## For numbers, vectors, colors and lists of numbers. The margin holds for each number in them.
+	func near(actual: Variant, expected: Variant, margin := 0.001, message := "") -> bool:
 		checks += 1
-		if absf(actual - expected) <= margin:
+		var apart := _apart(actual, expected)
+		if apart <= margin:
 			return true
-		fail("%sexpected %f (margin %f), got %f" % [message + ": " if message else "", expected, margin, actual])
+		var before := message + ": " if message else ""
+		if apart == INF:
+			fail("%sexpected about %s, got %s, and those can't be compared" % [before, var_to_str(expected), var_to_str(actual)])
+		else:
+			fail("%sexpected %s (margin %s), got %s: %s apart" % [before, var_to_str(expected), String.num(margin), var_to_str(actual), String.num(apart, 6)])
 		return false
+
+	# The largest difference between two numbers in the same place. INF when these are different kinds of things.
+	func _apart(a: Variant, b: Variant) -> float:
+		var kinds: Array[String] = []
+		for value: Variant in [a, b]:
+			var kind := type_string(typeof(value)).trim_suffix("i")
+			kinds.append("float" if kind == "int" else "Array" if kind.ends_with("Array") else kind)
+		var left := _numbers(a)
+		var right := _numbers(b)
+		if kinds[0] != kinds[1] or left.is_empty() or left.size() != right.size():
+			return INF
+		var result := 0.0
+		for i in left.size():
+			var difference := absf(left[i] - right[i])
+			if is_nan(difference):
+				return INF
+			result = maxf(result, difference)
+		return result
+
+	func _numbers(value: Variant) -> PackedFloat64Array:
+		match typeof(value):
+			TYPE_INT, TYPE_FLOAT:
+				return [value]
+			TYPE_VECTOR2, TYPE_VECTOR2I:
+				return [value.x, value.y]
+			TYPE_VECTOR3, TYPE_VECTOR3I:
+				return [value.x, value.y, value.z]
+			TYPE_VECTOR4, TYPE_VECTOR4I, TYPE_QUATERNION:
+				return [value.x, value.y, value.z, value.w]
+			TYPE_COLOR:
+				return [value.r, value.g, value.b, value.a]
+			TYPE_RECT2, TYPE_RECT2I, TYPE_AABB:
+				return _numbers(value.position) + _numbers(value.size)
+			TYPE_BASIS, TYPE_TRANSFORM2D:
+				return _numbers(value.x) + _numbers(value.y) + (_numbers(value.z) if value is Basis else _numbers(value.origin))
+			TYPE_TRANSFORM3D:
+				return _numbers(value.basis) + _numbers(value.origin)
+		var result := PackedFloat64Array()
+		if value is Array or type_string(typeof(value)).ends_with("Array"):
+			for item: Variant in value:
+				var numbers := _numbers(item)
+				if numbers.is_empty():
+					return []
+				result.append_array(numbers)
+		return result
 
 	func fail(message: String) -> void:
-		var where := {}
+		var where := _where()
+		failures.append({"message": message, "file": where.get("source", ""), "line": where.get("line", 0)})
+
+	# The line of the test. After an await it can't be known any more, so whoever waits asks before.
+	func _where() -> Dictionary:
 		for level: Dictionary in get_stack():
 			if not str(level.source).ends_with("harness.gd"):
-				where = level
-				break
-		failures.append({"message": message, "file": where.get("source", ""), "line": where.get("line", 0)})
+				return level
+		return waiting_at
+
+	var waiting_at := {}
 
 	## Opens a scene for this test. It is removed again when the test is done.
 	func scene(path: String) -> Node:
@@ -355,6 +430,7 @@ class Tester:
 
 	## Fails for each text or button that is outside the screen, cut off, covered, or over another one.
 	func layout() -> void:
+		waiting_at = _where()
 		await tree.process_frame
 		await tree.process_frame
 		checks += 1
@@ -362,27 +438,73 @@ class Tester:
 			fail(problem.message)
 
 	## Lets the game run for a number of physics frames, optionally while input actions are held.
-	func frames(count: int, actions := []) -> void:
-		for action: String in actions:
-			_press(action, true)
+	func frames(count: int, actions: Variant = []) -> void:
+		waiting_at = _where()
+		tree.begin_step({"actions": actions})
 		for i in count:
 			await tree.physics_frame
 		await tree.process_frame # The signal comes before the last frame, and that has to see the actions too.
-		for action: String in actions:
-			_press(action, false)
+		tree.begin_step({})
 
-	# As an event, so that _input() and _unhandled_input() of the game get it too.
-	func _press(action: String, pressed: bool) -> void:
-		if not InputMap.has_action(action):
-			if pressed:
-				fail("there is no input action '%s'" % action)
+	## Lets the game run until something is true: what a function returns, or conditions as in a step of play. At least one frame.
+	func until(condition: Variant, most := 600, actions: Variant = []) -> bool:
+		waiting_at = _where()
+		checks += 1
+		tree.begin_step({"actions": actions})
+		var why := await _wait(condition, most)
+		tree.begin_step({})
+		if why:
+			fail("not reached in %d frames: %s" % [most, why])
+		return why.is_empty()
+
+	## A step of play: the same fields, and what is held stays held when the next step names it too.
+	func step(command: Dictionary) -> void:
+		waiting_at = _where()
+		for problem: String in tree.unknown_in_step(command):
+			fail(problem)
 			return
-		var event := InputEventAction.new()
-		event.action = action
-		event.pressed = pressed
-		event.strength = 1.0 if pressed else 0.0
-		Input.parse_input_event(event)
-		Input.flush_buffered_events()
+		tree.begin_step(command)
+		var count := int(command.get("frames", 600 if command.has("until") else 1))
+		if command.has("until"):
+			checks += 1
+			var why := await _wait(command.until, count)
+			if why:
+				fail("not reached in %d frames: %s" % [count, why])
+		else:
+			for i in count:
+				await tree.physics_frame
+			await tree.process_frame
+		if command.has("expect"):
+			checks += command.expect.size()
+			for problem: String in tree.unmet(command.expect):
+				fail(problem)
+
+	# Why it didn't happen. Nothing when it did.
+	func _wait(condition: Variant, most: int) -> String:
+		var why := ""
+		for i in most:
+			await tree.physics_frame
+			await tree.process_frame
+			if condition is Callable:
+				var answer: Variant = condition.call()
+				if not answer is bool:
+					return "the function gives %s, not true or false" % var_to_str(answer)
+				why = "" if answer else "the function still gives false"
+			else:
+				why = "; ".join(tree.unmet(condition))
+			if why.is_empty():
+				break
+		return why
+
+
+## Tells whether a script gave an error, which ends a function halfway.
+class ScriptErrors:
+	extends Logger
+	var count := 0
+
+	func _log_error(_function: String, _file: String, _line: int, _code: String, _rationale: String, _editor_notify: bool, error_type: int, _backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == Logger.ERROR_TYPE_SCRIPT:
+			count += 1
 
 
 func _test() -> void:
@@ -392,6 +514,8 @@ func _test() -> void:
 	var passed := 0
 	var tests := []
 	var normal_speed := Engine.time_scale
+	var errors := ScriptErrors.new()
+	OS.add_logger(errors)
 	for path in files:
 		if not path.get_file().begins_with("test_"):
 			continue
@@ -399,18 +523,27 @@ func _test() -> void:
 		if script == null or not script.can_instantiate():
 			_send({"event": "problem", "code": "test_not_loaded", "message": "%s could not be loaded." % path, "file": path})
 			continue
+		var takes := {} # How many arguments each function has.
 		for method in script.get_script_method_list():
-			var name := str(method.name)
+			takes[str(method.name)] = (method.args as Array).size()
+		for name: String in takes:
 			if not name.begins_with("test_") or (filter and not (path + ":" + name).contains(filter)):
 				continue
-			var tester := Tester.new()
+			tester = Tester.new()
 			tester.tree = self
 			var object: Object = script.new()
 			if object is Node:
 				root.add_child(object)
 			_send({"event": "test", "file": path, "name": name})
-			var arguments: Array = [tester] if (method.args as Array).size() > 0 else []
-			await object.callv(name, arguments)
+			var skipped := false
+			var before := errors.count
+			for step: String in ["before_each", name, "after_each"]:
+				if step in takes and not (skipped and step == name):
+					await object.callv(step, [tester] if takes[step] > 0 else [])
+				if step == "before_each":
+					skipped = errors.count > before or not tester.failures.is_empty()
+			begin_step({})
+			mouse_position = Vector2.ZERO
 			for node in tester.opened:
 				if is_instance_valid(node):
 					node.queue_free()
@@ -426,11 +559,16 @@ func _test() -> void:
 			await process_frame
 			for failure: Dictionary in tester.failures:
 				_send({"event": "problem", "code": "test_failed", "message": "%s: %s" % [name, failure.message], "file": failure.file if failure.file else path, "line": failure.line})
-			if tester.checks == 0 and tester.failures.is_empty():
+			if skipped:
+				_send({"event": "problem", "code": "test_skipped", "message": "%s wasn't run, because before_each went wrong." % name, "file": path})
+			elif tester.checks == 0 and tester.failures.is_empty():
 				_send({"event": "problem", "severity": "warning", "code": "test_checks_nothing", "message": "%s checks nothing." % name, "file": path, "hint": "Give the function an argument and use it: func %s(t): t.eq(1 + 1, 2)" % name})
-			passed += int(tester.failures.is_empty())
-			tests.append({"file": path, "name": name, "ok": tester.failures.is_empty(), "checks": tester.checks})
+			var good := tester.failures.is_empty() and not skipped
+			passed += int(good)
+			tests.append({"file": path, "name": name, "ok": good, "checks": tester.checks})
 			_send({"event": "tested", "test": tests.back()})
+			tester = null
+	OS.remove_logger(errors)
 	_finish({"tests": tests, "passed": passed, "failed": tests.size() - passed})
 
 #endregion
@@ -738,10 +876,18 @@ func _event(event: InputEvent) -> void:
 	Input.parse_input_event(event)
 
 
+# Something in the input that can't be done.
+func _wrong_input(code: String, message: String, hint: String) -> bool:
+	if tester:
+		tester.fail("%s %s" % [message, hint])
+	else:
+		_send({"event": "problem", "code": code, "message": message, "hint": hint})
+	return false
+
+
 func _apply_action(name: String, strength: float) -> bool:
 	if not InputMap.has_action(name):
-		_send({"event": "problem", "code": "unknown_action", "message": "There is no input action '%s'." % name, "hint": "Actions of this project: %s" % ", ".join(_project_actions())})
-		return false
+		return _wrong_input("unknown_action", "There is no input action '%s'." % name, "Actions of this project: %s" % ", ".join(_project_actions()))
 	var event := InputEventAction.new()
 	event.action = name
 	event.pressed = strength > 0.0
@@ -758,7 +904,31 @@ func _project_actions() -> PackedStringArray:
 	return result
 
 
+const PAD_BUTTONS := ["a", "b", "x", "y", "back", "guide", "start", "left_stick", "right_stick", "left_shoulder", "right_shoulder", "dpad_up", "dpad_down", "dpad_left", "dpad_right"] # In the order of JoyButton.
+const PAD_AXES := ["left:0", "left:1", "right:0", "right:1", "left_trigger", "right_trigger"] # In the order of JoyAxis.
+const IN_STEP := {
+	"": ["frames", "until", "expect", "actions", "keys", "mouse", "gamepad", "type"], "mouse": ["x", "y", "click", "double", "hold", "wheel"],
+	"gamepad": ["buttons", "left", "right", "left_trigger", "right_trigger"],
+}
+
+
+# For a step in a test. Those of play are looked at by the command line.
+func unknown_in_step(command: Dictionary) -> PackedStringArray:
+	var result := PackedStringArray()
+	for part: String in IN_STEP:
+		var fields: Dictionary = command if part.is_empty() else command.get(part, {})
+		for name: Variant in fields:
+			if not name in IN_STEP[part]:
+				result.append("a step has no '%s'. Known: %s" % [part + "." + str(name) if part else str(name), ", ".join(IN_STEP[part])])
+	return result
+
+
 # Everything named here is held during this step, everything else is let go.
+func begin_step(command: Dictionary) -> void:
+	sounds = []
+	_apply_input(command)
+
+
 func _apply_input(command: Dictionary) -> void:
 	var wanted := {}
 	var actions: Variant = command.get("actions", {})
@@ -771,6 +941,14 @@ func _apply_input(command: Dictionary) -> void:
 				wanted["action:" + str(name)] = float(actions[name])
 	for name: Variant in command.get("keys", []):
 		wanted["key:" + str(name)] = 1.0
+	var pad: Dictionary = command.get("gamepad", {})
+	for name: Variant in pad.get("buttons", []):
+		wanted["button:" + str(name)] = 1.0
+	for axis: String in PAD_AXES:
+		var place: Variant = pad.get(axis.get_slice(":", 0), 0.0)
+		var value := float(place[int(axis.get_slice(":", 1))] if place is Array else place)
+		if value != 0.0:
+			wanted["axis/" + axis] = clampf(value, -1.0, 1.0)
 	for entry: String in held:
 		if entry not in wanted:
 			_hold(entry, 0.0)
@@ -798,44 +976,141 @@ func _apply_input(command: Dictionary) -> void:
 		_event(motion)
 		mouse_position = place
 		if mouse.has("click"):
-			for pressed: bool in [true, false]:
-				_mouse_button(str(mouse.click), pressed)
+			_mouse_click(str(mouse.click))
+		if mouse.has("double"):
+			_mouse_click(str(mouse.double))
+			_mouse_click(str(mouse.double), true)
+		var wheel := int(mouse.get("wheel", 0))
+		for i in absi(wheel):
+			_mouse_click("down" if wheel > 0 else "up")
 		if hold and mouse_held != hold:
 			mouse_held = hold
 			_mouse_button(hold, true)
+	_flush()
+	var text := str(command.get("type", ""))
+	if text:
+		_type(text)
+
+
+func _flush() -> void:
 	sending = true
 	Input.flush_buffered_events()
 	sending = false
+
+
+# One key after another, to whatever has the focus. In the same step a click comes first, so that can give it.
+func _type(text: String) -> void:
+	if not ([root] + root.get_embedded_subwindows()).any(func(window: Window) -> bool: return window.gui_get_focus_owner() != null):
+		_send({"event": "problem", "severity": "warning", "code": "no_focus", "message": "Nothing has the focus, so only a game that reads the keys itself gets this text.", "hint": "Click on the field first, in the same step or the one before."})
+	for i in text.length():
+		var code := text.unicode_at(i)
+		var letter := text[i]
+		var event := InputEventKey.new()
+		event.unicode = code if code >= 32 else 0
+		event.keycode = {10: KEY_ENTER, 9: KEY_TAB}.get(code, letter.to_upper().unicode_at(0) if code < 128 else 0)
+		event.physical_keycode = event.keycode
+		event.shift_pressed = letter != letter.to_lower()
+		for pressed: bool in [true, false]:
+			event = event.duplicate()
+			event.pressed = pressed
+			_event(event)
+		_flush() # Now, because the game may move the focus.
 
 
 func _mouse_mask() -> int:
 	return {"left": MOUSE_BUTTON_MASK_LEFT, "right": MOUSE_BUTTON_MASK_RIGHT, "middle": MOUSE_BUTTON_MASK_MIDDLE}.get(mouse_held, 0)
 
 
-func _mouse_button(name: String, pressed: bool) -> void:
+func _mouse_click(name: String, second := false) -> void:
+	for pressed: bool in [true, false]:
+		_mouse_button(name, pressed, second and pressed)
+
+
+func _mouse_button(name: String, pressed: bool, double := false) -> void:
 	var button := InputEventMouseButton.new()
-	button.button_index = {"left": MOUSE_BUTTON_LEFT, "right": MOUSE_BUTTON_RIGHT, "middle": MOUSE_BUTTON_MIDDLE}[name]
+	button.button_index = {"left": MOUSE_BUTTON_LEFT, "right": MOUSE_BUTTON_RIGHT, "middle": MOUSE_BUTTON_MIDDLE, "up": MOUSE_BUTTON_WHEEL_UP, "down": MOUSE_BUTTON_WHEEL_DOWN}[name]
 	button.pressed = pressed
+	button.double_click = double
+	button.factor = 1.0
 	button.button_mask = _mouse_mask() if pressed else 0
 	button.position = root.get_final_transform() * mouse_position
 	button.global_position = button.position
 	_event(button)
 
 
-# False when there is no such action or key.
+# False when there is no such action, key or button.
 func _hold(entry: String, strength: float) -> bool:
+	if entry.begins_with("axis/"):
+		var motion := InputEventJoypadMotion.new()
+		motion.axis = PAD_AXES.find(entry.trim_prefix("axis/")) as JoyAxis
+		motion.axis_value = strength
+		_event(motion)
+		return true
 	var name := entry.get_slice(":", 1)
 	if entry.begins_with("action:"):
 		return _apply_action(name, strength)
+	if entry.begins_with("button:"):
+		if name not in PAD_BUTTONS:
+			return _wrong_input("unknown_button", "A gamepad has no button '%s'." % name, "There are: %s. Sticks and triggers are fields of their own." % ", ".join(PAD_BUTTONS))
+		var button := InputEventJoypadButton.new()
+		button.button_index = PAD_BUTTONS.find(name) as JoyButton
+		button.pressed = strength > 0.0
+		button.pressure = strength
+		_event(button)
+		return true
 	var event := InputEventKey.new()
 	event.keycode = OS.find_keycode_from_string(name)
 	event.physical_keycode = event.keycode
 	event.pressed = strength > 0.0
 	if event.keycode == KEY_NONE:
-		_send({"event": "problem", "code": "unknown_key", "message": "There is no key '%s'." % name, "hint": "Names as in OS.find_keycode_from_string(): A, Space, Escape, Left, F1."})
-		return false
+		return _wrong_input("unknown_key", "There is no key '%s'." % name, "Names as in OS.find_keycode_from_string(): A, Space, Escape, Left, F1.")
 	_event(event)
 	return true
+
+
+# Sounds. Nobody hears them, so what begins to play is written down.
+
+func _meet(node: Node) -> void:
+	if node is AudioStreamPlayer or node is AudioStreamPlayer2D or node is AudioStreamPlayer3D:
+		if node not in players:
+			players[node] = 0
+			if not node.finished.is_connected(_finished.bind(node)): # It was in the tree before.
+				node.finished.connect(_finished.bind(node))
+			node.tree_exited.connect(func() -> void: players.erase(node), CONNECT_ONE_SHOT)
+
+
+func _meet_all(node: Node) -> void:
+	_meet(node)
+	for child in node.get_children(true):
+		_meet_all(child)
+
+
+func _listen() -> void:
+	for player: Node in players:
+		if player.has_stream_playback():
+			var playback: int = player.get_stream_playback().get_instance_id()
+			if playback != players[player]:
+				players[player] = playback
+				_heard(player)
+		else:
+			players[player] = 0
+
+
+# Shorter than a frame took.
+func _finished(player: Node) -> void:
+	if players.get(player, 1) == 0:
+		_heard(player)
+
+
+func _heard(player: Node) -> void:
+	var stream: AudioStream = player.stream
+	var bus := AudioServer.get_bus_index(player.bus)
+	var sound := {"node": str(root.get_path_to(player)), "file": stream.resource_path if stream and stream.resource_path else stream.get_class() if stream else "", "volume_db": snappedf(player.volume_db, 0.1), "bus": str(player.bus)}
+	while bus > 0 and not AudioServer.is_bus_mute(bus):
+		bus = AudioServer.get_bus_index(AudioServer.get_bus_send(bus))
+	if player.volume_db <= -60.0 or bus >= 0 and AudioServer.is_bus_mute(bus):
+		sound["silent"] = true
+	sounds.append(sound)
 
 
 func _describe(node: Node, result: Array, texts: Array, limit: int) -> void:
@@ -895,6 +1170,8 @@ func _observe(command: Dictionary) -> Dictionary:
 			reward += float(node.agent_reward())
 		result["reward"] = reward
 	result["done"] = _is_done()
+	if not sounds.is_empty():
+		result["sounds"] = sounds
 	if command.get("nodes", true):
 		var nodes := []
 		var texts := []
@@ -915,6 +1192,8 @@ func _look_up(name: String, state: Dictionary) -> Array:
 		value = state[parts[0]]
 	elif name == "done":
 		return [true, _is_done()]
+	elif name == "sounds":
+		return [true, sounds.map(func(sound: Dictionary) -> String: return sound.file)]
 	else:
 		var node := root.get_node_or_null(parts[0])
 		if parts.size() == 1:
@@ -965,7 +1244,7 @@ func _holds(actual: Variant, sign: String, expected: Variant) -> bool:
 		"!=":
 			return not _same(actual, expected)
 		"has":
-			return actual is String and actual.contains(str(expected))
+			return actual is String and actual.contains(str(expected)) or actual is Array and actual.any(func(item: Variant) -> bool: return str(item).contains(str(expected)))
 	if not _is_number(actual):
 		return false
 	match sign:
@@ -981,7 +1260,7 @@ func _holds(actual: Variant, sign: String, expected: Variant) -> bool:
 
 
 # What doesn't hold, in words. Empty when everything does.
-func _unmet(conditions: Dictionary) -> PackedStringArray:
+func unmet(conditions: Dictionary) -> PackedStringArray:
 	var state := _state()
 	var result := PackedStringArray()
 	for name: String in conditions:
@@ -998,11 +1277,11 @@ func _unmet(conditions: Dictionary) -> PackedStringArray:
 
 
 func _step_done(step: Dictionary) -> void:
-	var unmet := _unmet(step.until) if step.has("until") else PackedStringArray()
-	if unmet:
-		_send({"event": "problem", "code": "not_reached", "message": "Not reached in %d frames: %s." % [int(step.frames), "; ".join(unmet)], "hint": "Hold other input, or allow more frames."})
+	var missing := unmet(step.until) if step.has("until") else PackedStringArray()
+	if missing:
+		_send({"event": "problem", "code": "not_reached", "message": "Not reached in %d frames: %s." % [int(step.frames), "; ".join(missing)], "hint": "Hold other input, or allow more frames."})
 	if step.has("expect"):
-		for text in _unmet(step.expect):
+		for text in unmet(step.expect):
 			_send({"event": "problem", "code": "not_as_expected", "message": text[0].to_upper() + text.substr(1) + "." if text.begins_with("there") else text + "."})
 	_answer(step)
 
@@ -1011,7 +1290,7 @@ func _play_frame() -> void:
 	if frames_left > 0:
 		frames_left -= 1
 		var step: Dictionary = job.get("current", {})
-		if frames_left > 0 and step.has("until") and _unmet(step.until).is_empty():
+		if frames_left > 0 and step.has("until") and unmet(step.until).is_empty():
 			frames_left = 0
 		_look(step)
 		if frames_left > 0:
@@ -1050,7 +1329,7 @@ func _command(command: Dictionary) -> void:
 		"step":
 			command["frames"] = clampi(int(command.get("frames", 600 if command.has("until") else 1)), 1, 36000)
 			job["current"] = command
-			_apply_input(command)
+			begin_step(command)
 			frames_left = command.frames
 			strip.clear()
 			strip_frames.clear()
@@ -1061,7 +1340,7 @@ func _command(command: Dictionary) -> void:
 			job["current"] = command
 			rules_broken.clear()
 			seed(int(job.seed))
-			_apply_input({})
+			begin_step({})
 			if command.get("reload", _agents("agent_reset").is_empty()):
 				_open_scene()
 				frame = 0
