@@ -82,10 +82,27 @@
   "advice": {"type": "array", "items": {"type": "string"}},
   "actions": {"type": "array", "items": {"type": "string"}, "description": "Only in the first observation."},
   "size": {"type": "array", "items": {"type": "integer"}, "description": "Only in the first observation: width and height of the screen of the game. click and mouse count in these."},
+  "players": {"type": "object", "description": "Only with several players: an observation of each, by its name. state, nodes and the like are in there.", "additionalProperties": {"$ref": "#/$defs/player"}},
+  "same": {"type": "object", "description": "Only with several players, in the first observation: what agent_same() names, with how far apart it may be.", "additionalProperties": {"type": "number"}},
+  "net": {"$ref": "#/$defs/net"},
+  "reason": {"type": "string", "description": "Only for ended: why."},
   "problems": {"type": "array", "items": {"$ref": "result.schema.json#/$defs/problem"}},
   "file": {"type": "string", "description": "Only for saved: the test that was made."},
   "steps": {"type": "integer", "description": "Only for saved: how many steps are in it."},
   "message": {"type": "string", "description": "Only for error."}
  },
- "$defs": {"vector": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3}}
+ "$defs": {
+  "vector": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3},
+  "net": {
+   "type": "object",
+   "description": "Only with several players: the connection of this game.",
+   "properties": {
+    "id": {"type": "integer", "description": "0 without a connection."},
+    "connected": {"type": "array", "items": {"type": "integer"}, "description": "The ids at the other end."},
+    "sent": {"type": "integer", "description": "Bytes per second in this step, without what the network adds."},
+    "received": {"type": "integer"}
+   }
+  },
+  "player": {"type": "object", "properties": {"event": {"const": "ended"}, "state": {"type": "object"}, "net": {"$ref": "#/$defs/net"}}}
+ }
 }

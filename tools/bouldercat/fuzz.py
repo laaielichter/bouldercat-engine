@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .network import Players, begin
 from .project import FPS, Session, output_folder
 from .recording import ENDING, write
 from .result import Result
@@ -16,25 +17,33 @@ from .result import Result
 KEYS = ["Left", "Right", "Up", "Down", "Space", "Enter", "Escape", "A", "D", "W", "S", "E"]
 MOST_FOUND = 10
 MOST_REPLAYS = 300  # For one mistake. A number and not a time, so that the same seed gives the same answer.
+MOST_REPLAYS_TOGETHER = 100  # Several games take longer to start, and to play.
+MOST_FRAMES_TOGETHER = 3 * 60 * FPS  # And so much of the game in all of those together.
 NOT_OF_THE_GAME = {"unknown_action", "unknown_key"}
+INPUT = ("mouse", "keys", "actions", "net", "leave", "join")
+QUIET = 2 * FPS  # After this long without input and with a good connection, everybody must know the same.
 
 
 def _kind(p: dict[str, Any]) -> tuple[Any, ...]:
     """When two problems count as the same: the place, or without one the text, with other numbers in it."""
     if p["code"] == "not_as_expected":
         return (p["code"], p["message"].split(" is ")[0])
+    if p["code"] == "not_the_same":
+        return (p["code"], p["message"].split("'")[1])
     return (p["code"], p["file"], p["line"]) if p.get("line") else (p["code"], p.get("file", ""), re.sub(r"-?\d+(\.\d+)?", "#", p["message"]))
 
 
 class Fuzzer:
-    def __init__(self, engine: str, project: Path, *, scene: str, size: str, seed: int, timeout: float):
+    def __init__(self, engine: str, project: Path, *, scene: str, size: str, seed: int, timeout: float, together: dict[str, Any]):
         self.engine, self.project, self.timeout = engine, project, timeout
-        self.start = {"scene": scene, "size": size}
+        self.start = {"scene": scene, "size": size, **{k: v for k, v in together.items() if v is not None and v is not False and (k, v) != ("players", 0)}}
+        self.together = bool(together.get("players"))
+        self.same = False  # Whether the game tells what must be the same for all players.
         self.random = random.Random(seed)
-        self.session: Session | None = None
+        self.session: Session | Players | None = None
         self.actions: list[str] = []
         self.size = [1152.0, 648.0]
-        self.replays = 0
+        self.replays = self.replayed = 0  # How often, and how many frames in all.
 
     def close(self) -> None:
         if self.session:
@@ -44,9 +53,9 @@ class Fuzzer:
     def open(self) -> dict[str, Any]:
         """The first answer of a new game."""
         self.close()
-        self.session = Session(self.engine, self.project, timeout=self.timeout, **self.start)
+        self.session = begin(self.engine, self.project, timeout=self.timeout, **self.start)
         first = self.session.first
-        self.actions, self.size = first.get("actions", self.actions), first.get("size", self.size)
+        self.actions, self.size, self.same = first.get("actions", self.actions), first.get("size", self.size), bool(first.get("same"))
         return first
 
     def ask(self, step: dict[str, Any], look: bool = False) -> dict[str, Any]:
@@ -95,6 +104,31 @@ class Fuzzer:
             step["mouse"] = {**place, "click": "left"} if self.random.random() < 0.8 else {**place, "hold": "left"}
         return step
 
+    def step_together(self, styles: dict[str, dict[str, Any]], players: dict[str, Any]) -> dict[str, Any]:
+        """Everybody does something of its own. Now and then a connection gets bad, or somebody leaves or comes."""
+        assert isinstance(self.session, Players)
+        chance, there = self.random.random(), list(self.session.games)
+        clients = [name for name in there if name != "server" and (name != "1" or "server" in there)]
+        if chance < 0.03 and self.session.start["players"] > len(clients) + ("1" in there):
+            missing = [str(n + 1) for n in range(self.session.start["players"]) if str(n + 1) not in there]
+            return {"frames": FPS, "join": missing[:1]}
+        if chance < 0.04 and len(clients) > 1:
+            return {"frames": FPS, "leave": [self.random.choice(clients)]}
+        step: dict[str, Any] = {"players": {}}
+        for name in there:
+            style = styles.setdefault(name, self.style())
+            part = self.step(style, players.get(name, {}).get("texts", []))
+            step["frames"] = min(step.get("frames", 180), part.pop("frames"))
+            if name in clients and self.random.random() < 0.04:
+                part["net"] = {"ping": self.random.choice([0, 80, 200, 500]), "jitter": self.random.choice([0, 10, 100]), "loss": self.random.choice([0, 1, 10, 30])}
+            if part and name != "server":
+                step["players"][name] = part
+        return step
+
+    def quiet(self) -> dict[str, Any]:
+        """Nobody does anything, and the connection is good. What is still different then will never be the same again."""
+        return {"frames": QUIET, "net": {"ping": 40, "jitter": 0, "loss": 0}, "same": True}
+
     # ----------------------------------------------------------------------------------------------------------------------
     # Making it short
 
@@ -105,20 +139,24 @@ class Fuzzer:
             self.close()
         for number, step in enumerate(steps, 1):
             answer = self.ask(step)
+            self.replayed += step.get("frames", 1)
             if any(_kind(p) == wanted for p in answer.get("problems", [])):
                 return number
             if answer["event"] == "ended":
                 break
         return 0
 
+    def enough(self, most: int) -> bool:
+        return self.replays >= most or bool(self.together) and self.replayed > MOST_FRAMES_TOGETHER
+
     def shorten(self, steps: list[dict[str, Any]], wanted: tuple[Any, ...], most: int) -> list[dict[str, Any]]:
         """Leaves out whatever isn't needed: first steps, then input, then time."""
-        self.replays = 0
+        self.replays = self.replayed = 0
         best = steps
 
         def try_it(shorter: list[dict[str, Any]], more: int = 0) -> bool:
             nonlocal best
-            if self.replays >= most + more:
+            if self.enough(most + more):
                 return False
             count = self.replay(shorter, wanted)
             if count:
@@ -127,10 +165,11 @@ class Fuzzer:
 
         if len(best) > 1:
             # Perhaps it happens without doing anything.
-            try_it([best[0], {"frames": sum(s.get("frames", 1) for s in best[1:]), **{k: v for k, v in best[-1].items() if k == "expect"}}])
+            quiet = best[-1:] if "same" in best[-1] else []  # That one stays as it is: without that time everything differs.
+            try_it([best[0], {"frames": sum(s.get("frames", 1) for s in best[1:len(best) - len(quiet)]) or 1, **{k: v for k, v in best[-1].items() if k == "expect"}}, *quiet])
 
         def leave_out(size: int) -> None:
-            while size >= 1 and self.replays < most:
+            while size >= 1 and not self.enough(most):
                 at = 1
                 while at < len(best):
                     if not try_it(best[:at] + best[at + size:]):
@@ -142,18 +181,33 @@ class Fuzzer:
             joined = best[:1]
             for step in best[1:]:
                 last = joined[-1]
-                if len(joined) > 1 and "mouse" not in step and "expect" not in last and {**last, "frames": 0} == {**without_expect(step), "frames": 0}:
+                if len(joined) > 1 and not any(name in json.dumps(step) for name in ('"mouse"', '"leave"', '"join"')) and "expect" not in last and {**last, "frames": 0} == {**without_expect(step), "frames": 0}:
                     joined[-1] = {**step, "frames": last.get("frames", 1) + step.get("frames", 1)}
                 else:
                     joined.append(step)
             if len(joined) < len(best):
                 try_it(joined, 10)
 
+        def part_of(at: int, player: str) -> dict[str, Any]:
+            """The step, or what one player does in it."""
+            step = best[at] if at < len(best) else {}
+            return step.get("players", {}).get(player, {}) if player else step
+
+        def try_other(at: int, player: str, part: dict[str, Any] | None) -> bool:
+            """With something else in the place of part_of(). None leaves that player out."""
+            if at >= len(best):
+                return False
+            if player:
+                others = {k: v for k, v in best[at].get("players", {}).items() if k != player}
+                together = {**others, **({player: part} if part else {})}
+                part = {**{k: v for k, v in best[at].items() if k != "players"}, **({"players": together} if together else {})}
+            return try_it([*best[:at], part or {}, *best[at + 1:]])
+
         def without_expect(step: dict[str, Any]) -> dict[str, Any]:
             return {k: v for k, v in step.items() if k != "expect"}
 
         def without_input(step: dict[str, Any]) -> dict[str, Any]:
-            return {k: v for k, v in step.items() if k in ("frames", "expect")}
+            return {k: v for k, v in step.items() if k in ("frames", "expect", "same")}
 
         def leave_out_two() -> bool:
             """Pausing and going on can only be left out together. First the input alone, because the time may matter."""
@@ -165,20 +219,40 @@ class Fuzzer:
                         return True
             return False
 
+        def leave_out_everywhere() -> None:
+            """What nobody needs in the whole game goes first: a player, the mouse, a key. That saves trying it in each step."""
+            parts = [part for step in best for part in (step, *step.get("players", {}).values())]
+            used = [(name, item) for name in ("actions", "keys") for item in sorted({item for part in parts for item in part.get(name, [])})]
+            for player in sorted({name for step in best for name in step.get("players", {})}):
+                try_it([_tidy({**step, "players": {k: v for k, v in step["players"].items() if k != player}}) if "players" in step else step for step in best])
+            for name in ("net", "mouse", "keys", "actions"):
+                if any(name in part for part in parts) and not try_it([step if "same" in step else _without(step, name) for step in best]):
+                    for item in [item for of, item in used if of == name]:
+                        try_it([_without(step, name, item) for step in best])
+
+        if self.together:
+            best = [_tidy(step) for step in best]
+            leave_out_everywhere()
         join()
         leave_out((len(best) - 1) // 2)
         join()
         for at in range(len(best) - 1, 0, -1):
-            for name in ("mouse", "keys", "actions"):
-                if at < len(best) and name in best[at]:
-                    if try_it([*best[:at], {k: v for k, v in best[at].items() if k != name}, *best[at + 1:]]) or name == "mouse":
+            if at >= len(best) or "same" in best[at]:
+                continue
+            for player in ["", *best[at].get("players", {})]:
+                if player and try_other(at, player, None):
+                    continue
+                for name in INPUT:
+                    part = part_of(at, player)
+                    if name not in part or try_other(at, player, {k: v for k, v in part.items() if k != name}) or name not in ("keys", "actions"):
                         continue
-                    for item in best[at][name]:
-                        rest = [i for i in best[at][name] if i != item]
+                    for item in part[name]:
+                        part = part_of(at, player)
+                        rest = [i for i in part.get(name, []) if i != item]
                         if rest:
-                            try_it([*best[:at], {**best[at], name: rest}, *best[at + 1:]])
+                            try_other(at, player, {**part, name: rest})
             low = 0  # This many frames is too few.
-            while at < len(best) and best[at].get("frames", 1) - low > 1 and self.replays < most:
+            while at < len(best) and best[at].get("frames", 1) - low > 1 and not self.enough(most):
                 middle = (low + best[at].get("frames", 1)) // 2
                 if not try_it([*best[:at], {**best[at], "frames": middle}, *best[at + 1:]]):
                     low = middle
@@ -187,6 +261,22 @@ class Fuzzer:
         join()
         leave_out(3)
         return best
+
+
+def _tidy(step: dict[str, Any]) -> dict[str, Any]:
+    """Without players that do nothing."""
+    players = {name: part for name, part in step.get("players", {}).items() if part}
+    return {**{k: v for k, v in step.items() if k != "players"}, **({"players": players} if players else {})}
+
+
+def _without(step: dict[str, Any], name: str, item: str = "") -> dict[str, Any]:
+    """Without this kind of input, or without one of its items, for everybody."""
+
+    def less(part: dict[str, Any]) -> dict[str, Any]:
+        rest = [i for i in part.get(name, []) if i != item] if item else []
+        return {**{k: v for k, v in part.items() if k != name}, **({name: rest} if rest else {})}
+
+    return _tidy({**less(step), **({"players": {player: less(part) for player, part in step["players"].items()}} if "players" in step else {})})
 
 
 def _wrong_places(nodes: list[dict[str, Any]], falling: dict[str, tuple[float, int]], frame: int) -> dict[str, Any] | None:
@@ -230,8 +320,8 @@ def _name(p: dict[str, Any], project: Path) -> str:
     return name if number == 1 else f"{name}_{number}"
 
 
-def fuzz(result: Result, engine: str, project: Path, *, minutes: float, seed: int, scene: str, size: str, keep: bool, timeout: float) -> None:
-    fuzzer = Fuzzer(engine, project, scene=scene, size=size, seed=seed, timeout=timeout)
+def fuzz(result: Result, engine: str, project: Path, *, minutes: float, seed: int, scene: str, size: str, keep: bool, timeout: float, **together: Any) -> None:
+    fuzzer = Fuzzer(engine, project, scene=scene, size=size, seed=seed, timeout=timeout, together=together)
     budget = max(FPS, round(minutes * 60 * FPS))
     played = attempts = ended = quits = 0
     known: set[tuple[Any, ...]] = set()
@@ -253,13 +343,17 @@ def fuzz(result: Result, engine: str, project: Path, *, minutes: float, seed: in
             steps: list[dict[str, Any]] = [{"cmd": "reset", "seed": seed + attempts - 1}]
             answer = fuzzer.ask(steps[0], look=True)
             style, falling, left_after_end = fuzzer.style(), {}, 5
+            styles: dict[str, dict[str, Any]] = {}
+            quiet = played + (fuzzer.random.choice([4, 10, 25]) if fuzzer.together else 0) * FPS
             until = min(budget, played + min(fuzzer.random.choice([5, 15, 40, 90]) * FPS, budget // 4 + 1))
             style["until"] += played
             while True:
                 problems = [p for p in answer.get("problems", []) if p["code"] not in NOT_OF_THE_GAME]
-                wrong = _wrong_places(answer.get("nodes", []), falling, sum(s.get("frames", 0) for s in steps))
-                if wrong:
-                    problems.append(wrong)
+                games = answer["players"] if "players" in answer else {"": answer}
+                for name, game in games.items():
+                    wrong = _wrong_places(game.get("nodes", []), falling.setdefault(name, {}), sum(s.get("frames", 0) for s in steps))
+                    if wrong:
+                        problems.append({**wrong, "player": name} if name else wrong)
                 for p in problems:
                     if _kind(p) in known:
                         continue
@@ -272,20 +366,30 @@ def fuzz(result: Result, engine: str, project: Path, *, minutes: float, seed: in
                 if answer["event"] == "ended":
                     quits += not problems
                     break
-                _seen(answer.get("state", {}), ranges)
-                buttons.update(t["path"] for t in answer.get("texts", []) if "click" in t)
-                if answer.get("done"):
+                for game in games.values():
+                    _seen(game.get("state", {}), ranges)
+                    buttons.update(t["path"] for t in game.get("texts", []) if "click" in t)
+                if any(game.get("done") for game in games.values()):
                     ended += left_after_end == 5
                     left_after_end -= 1  # Going on for a moment: much goes wrong just after the end.
-                if played >= until or not left_after_end:
+                over = played >= until or not left_after_end
+                if over and not (fuzzer.same and "same" not in steps[-1]):  # What is different at the end must not go by.
                     break
                 if played >= style["until"]:
                     style = fuzzer.style()
                     style["until"] += played
-                step = fuzzer.step(style, answer.get("texts", []))
-                pressed.update(step.get("actions", []))
-                if "mouse" in step:
-                    pressed.update(t["path"] for t in answer.get("texts", []) if t.get("click") == {k: step["mouse"][k] for k in "xy"})
+                    styles = {}
+                if not fuzzer.together:
+                    step = fuzzer.step(style, answer.get("texts", []))
+                elif fuzzer.same and (over or played >= quiet):
+                    step = fuzzer.quiet()
+                    quiet = played + QUIET + fuzzer.random.choice([4, 10, 25]) * FPS
+                else:
+                    step = fuzzer.step_together(styles, games)
+                for name, part in step.get("players", {"": step}).items():
+                    pressed.update(part.get("actions", []))
+                    if "mouse" in part:
+                        pressed.update(t["path"] for t in games.get(name, {}).get("texts", []) if t.get("click") == {k: part["mouse"][k] for k in "xy"})
                 steps.append(step)
                 played += step["frames"]
                 answer = fuzzer.ask(step, look=True)
@@ -298,6 +402,8 @@ def fuzz(result: Result, engine: str, project: Path, *, minutes: float, seed: in
     never = sorted((buttons | {a for a in fuzzer.actions if not a.startswith("ui_")}) - pressed)
     if never:
         result.data["never_used"] = never
+    if fuzzer.together and not fuzzer.same:
+        result.next.append("Give the game agent_same(), with the names in agent_state() that must be the same for all players. See docs/multiplayer.md.")
     if not ranges:
         result.next.append("Give the game agent_state(), agent_done() and agent_rules(), so that more than errors is found. See docs/playing.md.")
     elif not found:
@@ -306,13 +412,13 @@ def fuzz(result: Result, engine: str, project: Path, *, minutes: float, seed: in
 
 def _keep(fuzzer: Fuzzer, result: Result, found: list[dict[str, Any]], p: dict[str, Any], steps: list[dict[str, Any]], project: Path, keep: bool) -> None:
     """Looks for the shortest way to a problem and writes it down as a game that can be played again."""
-    expect = p.pop("expect", None)
+    expect, player = p.pop("expect", None), p.pop("player", "")
     if expect:  # The engine sees nothing wrong here, so the game has to be asked.
-        steps = [*steps, {"expect": expect}]
-        wanted = ("not_as_expected", next(iter(expect)))
+        steps = [*steps, {"players": {player: {"expect": expect}}} if player else {"expect": expect}]
+        wanted = ("not_as_expected", ("The " if player == "server" else "Player " if player else "") + (f"{player}: " if player else "") + next(iter(expect)))
     else:
         wanted = _kind(p)
-    most = 4 if p["code"] == "timeout" else MOST_REPLAYS  # A game that hangs takes the whole time limit, each time.
+    most = 4 if p["code"] == "timeout" else MOST_REPLAYS_TOGETHER if fuzzer.together else MOST_REPLAYS  # A game that hangs takes the whole time limit, each time.
     short = steps[: fuzzer.replay(steps, wanted, fresh=True)]
     if len(short) > 1:
         shorter = fuzzer.shorten(short, wanted, most)

@@ -60,11 +60,13 @@ func load_state(_state: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	if not _moves_in_physics():
+		physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF # It is moved in every frame already.
 		move(delta)
 
 
 func _physics_process(delta: float) -> void:
 	if _moves_in_physics():
+		physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_INHERIT
 		move(delta)
 
 

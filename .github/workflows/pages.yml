@@ -4,7 +4,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: [site/**, examples/**, templates/platformer/**, templates/racing/**, templates/shooter/**, addons/**, .github/workflows/pages.yml]
+    paths: [site/**, examples/**, templates/platformer/**, templates/racing/**, templates/shooter/**, templates/multiplayer/**, addons/**, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -40,10 +40,13 @@ jobs:
           ./bouldercat export "$RUNNER_TEMP/racing" --platform web --output site/racing
           ./bouldercat new "$RUNNER_TEMP/shooter" --template shooter
           ./bouldercat export "$RUNNER_TEMP/shooter" --platform web --output site/shooter
+          ./bouldercat new "$RUNNER_TEMP/multiplayer" --template multiplayer
+          ./bouldercat export "$RUNNER_TEMP/multiplayer" --platform web --output site/multiplayer
           cp licenses/godot.txt site/downhill/
           cp licenses/godot.txt site/platformer/
           cp licenses/godot.txt site/racing/
           cp licenses/godot.txt site/shooter/
+          cp licenses/godot.txt site/multiplayer/
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site

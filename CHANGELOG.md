@@ -10,6 +10,16 @@ Engine:
 - `BouldercatDLSS.get_framegen_reason()` tells why no extra frames are made.
 - `tests/measure/measure.py` measures the engine on a real graphics card: `docs/measuring.md`.
 
+Added for games with several players:
+
+- Template `multiplayer`: up to eight cats, players or bots, on an island that sinks piece by piece: `docs/multiplayer.md`.
+- `play --players 3 --ping 80 --loss 1`: several games of one project play together over a network that is made by the command,
+  the same way each time. A step tells what each player does, who comes or leaves, and what must be the same for all. `fuzz
+  --players 3` looks for what differs by itself. Such games can be kept as a test: `docs/multiplayer.md`.
+- `BcNet` hosts and joins, also with browsers, and gives all players the same time. `BcSync` keeps things the same: your own game
+  moves you at once, the server corrects without a jolt, others move evenly on a bad line, a shot that hit on the screen hits,
+  and a changed game can't run faster: `docs/multiplayer.md`.
+
 Repaired in the engine:
 
 - Release template: a script that uses an object that is null, freed or of the wrong class no longer crashes the game or changes

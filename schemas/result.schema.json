@@ -25,6 +25,7 @@
     "line": {"type": "integer", "minimum": 0},
     "hint": {"type": "string", "description": "What probably repairs it."},
     "count": {"type": "integer", "minimum": 2, "description": "How many times it happened."},
+    "players": {"type": "array", "items": {"type": "string"}, "description": "Only with several players: in whose game."},
     "test": {"type": "string", "description": "Only for test: the one that ran, as file:function."},
     "step": {"type": "integer", "minimum": 0, "description": "Only for play, and for test with a game that was played: the observation it belongs to."}
    }
