@@ -30,6 +30,7 @@ var pending_image := ""
 var mouse_position := Vector2.ZERO
 var mouse_held := "" # left, right, middle or nothing
 var sending := false
+var told_twice := {} # Names in agent_state() that were reported already.
 var strip: Array[Image] = []
 var strip_frames := []
 
@@ -813,10 +814,18 @@ func _describe(node: Node, result: Array, texts: Array, limit: int) -> void:
 
 func _state() -> Dictionary:
 	var state := {}
+	var from := {}
 	for node in _agents("agent_state"):
 		var part: Variant = node.agent_state()
-		if part is Dictionary:
-			state.merge(part)
+		if not part is Dictionary:
+			continue
+		for name: Variant in part:
+			if name in from and not name in told_twice:
+				told_twice[name] = true
+				_send({"event": "problem", "severity": "warning", "code": "state_twice", "message": "Both %s and %s give '%s' in agent_state(). Only that of the first is used." % [root.get_path_to(from[name]), root.get_path_to(node), name], "hint": "Give one of them another name, such as enemy_%s." % name})
+			elif not name in from:
+				from[name] = node
+		state.merge(part)
 	return state
 
 

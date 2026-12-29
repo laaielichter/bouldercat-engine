@@ -112,7 +112,8 @@ crowds, and a world that is loaded in cells ([more](docs/open-worlds.md)); thing
 | Bouldercat Engine on Windows | builds, draws the test scenes under Wine, and gives the same results for scripts as Godot; DLSS, Frame Generation and Reflex only against a stand-in for NVIDIA's files, FSR and XeSS with the real files; none of these on a real card |
 | Frame rate on real graphics cards | not published yet |
 | A new agent with only this repository | Claude wrote a small game by hand that passed `check`, `run` and its tests at the first attempt, and trained a network to play it; what it stumbled over is repaired |
-| Other models than Claude, small local models | not tested yet; tell us how it goes |
+| Other models than Claude | gpt-6-astra solved all eight [tasks](docs/tasks.md), with one try for each: [results](results/README.md) |
+| Small local models | not tested yet; tell us how it goes |
 
 ## Join in
 
@@ -120,8 +121,8 @@ Everything here is open source, and work done with any model, or by hand, is wel
 
 - Pick a [good first issue](https://github.com/laaielichter/bouldercat-engine/labels/good%20first%20issue).
 - Let your agent make a game with only this repository, and
-  [tell us where it got stuck](https://github.com/laaielichter/bouldercat-engine/issues/12). Models other than Claude haven't been
-  tried yet, so every report is new.
+  [tell us where it got stuck](https://github.com/laaielichter/bouldercat-engine/issues/12). So far this was only done
+  with Claude, so a report about another model is new.
 - Measure on your own graphics card with `bench`. There are no published measurements yet.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) is one short page. Say which model did the work and what you tested.

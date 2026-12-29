@@ -48,6 +48,12 @@ class Repository(unittest.TestCase):
                 if "://" not in target:
                     self.assertTrue((path.parent / target).exists(), f"{path.name} links to {target}")
 
+    def test_pages_named_in_scripts(self) -> None:
+        for path in files():
+            if path.suffix in (".gd", ".gdshader", ".gdshaderinc", ".py") and path.parts[len(REPO.parts)] in ("addons", "runtime", "templates", "tools"):
+                for target in re.findall(r"\bdocs/[\w/-]+\.md", path.read_text(encoding="utf-8")):
+                    self.assertTrue((REPO / target).exists(), f"{path.name} names {target}")
+
     def test_files_named_in_agents(self) -> None:
         for target in re.findall(r"`((?:docs|schemas|site)/[^`\s]*)`", (REPO / "AGENTS.md").read_text(encoding="utf-8")):
             self.assertTrue((REPO / target).exists(), target)

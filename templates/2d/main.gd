@@ -1,5 +1,5 @@
 extends Node2D
-## Collect the coins. Shows how a game lets an agent look at it: see the agent_ functions and docs/agents.md.
+## Collect the coins. Shows how a game lets an agent look at it: see the agent_ functions and docs/playing.md.
 
 const AREA := Rect2(20, 20, 600, 320)
 const COINS := 5

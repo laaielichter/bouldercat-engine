@@ -116,6 +116,8 @@ skip the start screen and begin a round. Without it a reset loads the whole scen
 `agent_bench(progress)` is called each frame by `bench`, from 0.0 to 1.0: begin a round there and move the camera along a
 fixed route. Without it `bench` measures whatever the game shows by itself, such as its start screen.
 
+When two nodes give the same name in `agent_state()`, only that of the first is used, and you get the warning `state_twice`.
+
 Positions relative to the player are easier for a small model than positions in the world.
 
 ## Without a graphics card

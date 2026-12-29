@@ -10,13 +10,16 @@ A problem in Godot itself belongs with [Godot](https://godotengine.org/security/
 
 ## What the tools do on your computer
 
-- **They run games.** `check`, `run`, `test`, `shot`, `bench`, `play` and `train` run the scripts of a project with your
-  rights. Treat a project of somebody you don't trust like any other program: use a container or a virtual machine.
+- **They run games.** `check`, `run`, `test`, `shot`, `bench`, `play`, `train`, `task` and `export` run the scripts of a
+  project with your rights. Treat a project of somebody you don't trust like any other program: use a container or a
+  virtual machine.
 - **No shell.** The tools start only the engine, Git, SCons and xvfb, each with a list of arguments. Text from a project, a
   game or an agent never becomes part of a shell command.
-- **The network** is used by `setup` (Godot from GitHub) and `build` (Godot, mimalloc, headers of Streamline). Nothing else
-  connects to anything, and nothing listens on a port. No data about you or your project is sent.
-- **Downloads are pinned.** The official Godot is checked against a SHA-512 checksum, source code against a full commit.
+- **The network** is used by `setup` (Godot from GitHub), `build` (Godot, mimalloc, headers of Streamline) and the first
+  `export` for each platform (the engine that goes into the game, from the release of Godot on GitHub). Nothing else in the
+  tools connects to anything, and nothing listens on a port. No data about you or your project is sent.
+- **Downloads are pinned.** The official Godot and the engines for `export` are checked against a SHA-512 checksum,
+  source code against a full commit.
 - **Files** are written in the project folder, in `.bouldercat/` of this repository (with the npm package: in
   [a folder of your own](docs/npm.md)), and where you say with `--output`.
 

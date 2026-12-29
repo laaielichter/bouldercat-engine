@@ -34,7 +34,7 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 | Mesh Terrain | `BcCaves`: caves, overhangs and digging in a part of the ground. No painting by hand, not coarser far away | Partly |
 | PCG, Foliage | `BcScatter`: rules in a script instead of a graph | Partly |
 | Large World Coordinates | only when Godot is built with `precision=double` | Partly |
-| Water | `BcWater` and `BcFloater`: `docs/open-worlds.md`. No rivers with a current, no view from below | Partly |
+| Water | `BcWater` and `BcFloater`, and `BcFlow` for brooks and rivers with a current: `docs/open-worlds.md`. No view from below, and waves don't get lower near the shore | Partly |
 | Sky Atmosphere, volumetric clouds | `PhysicalSkyMaterial`; clouds with a sky shader of your own | Partly |
 | Modeling tools | `CSGShape3D`, `GridMap`, `SurfaceTool`; models from Blender through glTF | Partly |
 

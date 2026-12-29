@@ -102,6 +102,23 @@ class WithoutEngine(unittest.TestCase):
         self.assertEqual(server.answer({"id": 3, "method": "nonsense"})["error"]["code"], -32601)
         self.assertIsNone(server.answer({"method": "notifications/initialized"}))
 
+    def test_mcp_says_what_a_value_should_be(self) -> None:
+        server = Server(REPO, None)
+        wrong = [
+            ("shot", {"at": 3}, "at is a list, not 3."), ("shot", {"at": [1, "2"]}, 'at[1] is a number, not "2".'), ("shot", {"at": [1] * 9}, "at has at most 8 items, not 9."),
+            ("shot", {"at": [-1]}, "at[0] is at least 0, not -1."), ("shot", {"strip": "yes"}, 'strip is true or false, not "yes".'), ("run", {"seconds": 0}, "seconds is more than 0, not 0."),
+            ("run", {"seconds": 601}, "seconds is at most 600, not 601."), ("run", {"seed": True}, "seed is a whole number, not true."), ("api", {"words": ["Node"]}, 'words is a text, not ["Node"].'),
+            ("new", {"folder": "x", "template": "4d"}, "template is one of: 2d, 3d, world, balance."), ("play_step", {"session": "game1", "actions": "jump"}, 'actions is a list or an object, not "jump".'),
+            ("play_step", {"session": "game1", "actions": {"jump": "hard"}}, 'actions.jump is a number, not "hard".'), ("play_step", {"session": "game1", "mouse": {"click": "up"}}, "mouse.click is one of: left, right, middle."),
+        ]
+        for tool, arguments, message in wrong:
+            answer = server.answer({"id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}})
+            problem = answer["result"]["structuredContent"]["problems"][0]
+            self.assertEqual((problem["code"], problem["message"]), ("usage", message))
+        right = {"session": "game1", "frames": 2, "actions": {"left": 0.4}, "mouse": {"x": 1.5, "hold": "left"}, "until": {"score": {">": 1}}}
+        answer = server.answer({"id": 1, "method": "tools/call", "params": {"name": "play_step", "arguments": right}})
+        self.assertEqual(answer["result"]["structuredContent"]["problems"][0]["code"], "no_session")
+
     def test_mcp_stays_inside_its_folder(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder) / "root"
@@ -198,6 +215,27 @@ class WithEngine(unittest.TestCase):
         (path / "tests" / "test_wrong.gd").write_text('extends RefCounted\n\n\nfunc test_wrong(t) -> void:\n\tt.eq(1, 2, "one")\n', encoding="utf-8")
         answer = run("test", str(path), "--filter", "test_wrong")
         self.assertIn({"severity": "error", "code": "test_failed", "message": "test_wrong: one: expected 2, got 1", "file": "res://tests/test_wrong.gd", "line": 5}, answer["problems"])
+
+    def test_a_name_in_two_states_is_told_once(self) -> None:
+        state = 'extends Node2D\n\n\nfunc _ready() -> void:\n\tadd_to_group("agent")%s\n\n\nfunc agent_state() -> Dictionary:\n\treturn {"score": %d, "%s": 3}\n'
+        path = self.write({"main.gd": state % ('\n\tvar other: Node = load("res://other.gd").new()\n\tother.name = "Other"\n\tadd_child(other)', 1, "mine"), "other.gd": state % ("", 2, "yours")})
+        answer = run("play", path, "--steps", '[{"frames": 3, "until": {"score": 1}}, {"frames": 3}]')
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(answer["data"]["observations"][-1]["state"], {"score": 1, "mine": 3, "yours": 3})
+        self.assertEqual([p["message"] for p in answer["problems"] if p["code"] == "state_twice"], ["Both Main and Main/Other give 'score' in agent_state(). Only that of the first is used."])
+
+    def test_mcp_sends_the_strength_of_an_action(self) -> None:
+        script = 'extends Node2D\n\n\nfunc _ready() -> void:\n\tadd_to_group("agent")\n\n\nfunc agent_state() -> Dictionary:\n\treturn {"strength": Input.get_action_strength("ui_left")}\n'
+        path = self.write({"main.gd": script})
+        server = Server(Path(path), None)
+        self.addCleanup(server.close)
+
+        def tool(name: str, **arguments: object) -> dict:
+            return server.answer({"id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}})["result"]["structuredContent"]
+
+        game = tool("play_start")["data"]["session"]
+        answer = tool("play_step", session=game, frames=2, actions={"ui_left": 0.4})
+        self.assertEqual((answer["problems"], answer["data"]["state"]), ([], {"strength": 0.4}))
 
     def test_endless_loop_is_stopped(self) -> None:
         path = Path(self.new("2d"))

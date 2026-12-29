@@ -106,6 +106,8 @@ Repaired in the tools:
 - On Windows `build` works in a clone that Git made with other line ends, and with llvm-mingw. Templates accept `--path`.
 - A game that keeps printing in an endless loop is stopped after `--timeout`. Before, the command never ended.
 - When a command is stopped, with Ctrl+C or by another program, the game stops too. Before, it went on in the background.
+- MCP: a value of the wrong kind gives an answer that says what it should be, and `play_step` takes strengths of actions.
+- When two nodes give the same name in `agent_state()`, `play` warns about it. One of them got lost in silence.
 - `play --stdio` ends after `quit`. With MCP a game that has ended no longer counts as one that runs.
 - A wrong value in a step, such as `"limit": null`, is an error. Before, `play` waited until the timeout.
 - New classes, pictures and sounds are imported by every command, not only by `check`.

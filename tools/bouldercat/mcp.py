@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -36,7 +37,7 @@ STEP = {
         "frames": {"type": "integer", "minimum": 1, "maximum": 36000, "description": "How many frames of 1/60 s pass. Default 1."},
         "until": {"type": "object", "description": "Stop as soon as this holds, such as {\"score\": 1, \"Main/Player:position:y\": {\"<\": 50}}. frames is then the most (default 600)."},
         "expect": {"type": "object", "description": "Must hold after this step, written like until. If not, that is a problem."},
-        "actions": {"type": "array", "items": {"type": "string"}, "description": "Input actions held during this step. Everything else is let go."},
+        "actions": {"type": ["array", "object"], "items": {"type": "string"}, "additionalProperties": {"type": "number"}, "description": "Input actions held during this step, or with strengths: {\"left\": 0.4}. Everything else is let go."},
         "keys": {"type": "array", "items": {"type": "string"}, "description": "Keys held during this step, such as A, Space, Left."},
         "mouse": {"type": "object", "description": "In the coordinates of the game: those of click in texts.", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "click": {"enum": ["left", "right", "middle"]}, "hold": {"enum": ["left", "right", "middle"], "description": "Held during this step, to drag or keep firing."}}},
         "image": {"type": "boolean", "description": "Also return a picture. Only when play_start had window: true."},
@@ -67,6 +68,36 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "play_stop", "description": "End a game that was started with play_start.", "inputSchema": _schema(["session"], session={"type": "string"})},
 ]
 MOST_SESSIONS = 4
+_KINDS = {"string": (str, "a text"), "boolean": (bool, "true or false"), "integer": (int, "a whole number"), "number": ((int, float), "a number"), "array": (list, "a list"), "object": (dict, "an object")}
+
+
+def _is(value: Any, kind: str) -> bool:
+    if isinstance(value, bool) or kind == "boolean":
+        return isinstance(value, bool) and kind == "boolean"
+    return isinstance(value, _KINDS[kind][0]) and not (isinstance(value, float) and not math.isfinite(value))
+
+
+def wrong_value(name: str, value: Any, schema: dict[str, Any]) -> str:
+    """What is wrong with a value, by the part of JSON Schema that TOOLS uses. Nothing when it is right."""
+    if "enum" in schema:
+        return "" if value in schema["enum"] else f"{name} is one of: {', '.join(schema['enum'])}."
+    kinds = schema.get("type", [])
+    kinds = [kinds] if isinstance(kinds, str) else kinds
+    if kinds and not any(_is(value, kind) for kind in kinds):
+        return f"{name} is {' or '.join(_KINDS[kind][1] for kind in kinds)}, not {json.dumps(value)[:60]}."
+    for limit, holds, words in (("minimum", lambda a, b: a >= b, "at least"), ("maximum", lambda a, b: a <= b, "at most"), ("exclusiveMinimum", lambda a, b: a > b, "more than")):
+        if limit in schema and not holds(value, schema[limit]):
+            return f"{name} is {words} {schema[limit]}, not {value}."
+    if isinstance(value, list):
+        if len(value) > schema.get("maxItems", len(value)):
+            return f"{name} has at most {schema['maxItems']} items, not {len(value)}."
+        parts = [(f"{name}[{n}]", item, schema.get("items", {})) for n, item in enumerate(value)]
+    elif isinstance(value, dict):
+        known = schema.get("properties", {})
+        parts = [(f"{name}.{key}", item, known.get(key, schema.get("additionalProperties", {}))) for key, item in value.items()]
+    else:
+        parts = []
+    return next((wrong for part in parts if (wrong := wrong_value(*part))), "")
 
 
 class Server:
@@ -115,6 +146,9 @@ class Server:
         wrong = [k for k in a if k not in schema["properties"]] + [k for k in schema["required"] if k not in a]
         if wrong:
             raise Stop("usage", f"Unknown or missing: {', '.join(wrong)}. Known: {', '.join(schema['properties'])}.", "play_start gives the session." if "session" in wrong else "", exit_code=2)
+        for key, value in a.items():
+            if problem := wrong_value(key, value, schema["properties"][key]):
+                raise Stop("usage", problem, schema["properties"][key].get("description", ""), exit_code=2)
         if name.startswith("play_"):
             return self.play(name, dict(a))
         return call(self.command(name, a))[0].as_dict()
