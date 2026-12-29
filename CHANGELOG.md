@@ -47,6 +47,8 @@ Added for large games:
 - `BcMotion`: characters that move with recorded clips, without a state machine: `docs/gameplay.md`.
 - `BcBvh` reads recorded movements from `.bvh` files. `BcMotion`, tried with 11 minutes of them: feet that stand stay in their
   place, no more jolts between clips, clips play up to 1.2 times as fast to reach a speed, and looking for a moment is faster.
+- `BcSky`: a sky with sun, moon, stars, clouds, fog, rain, snow and lightning, and a time of day. The ground gets wet and white,
+  and it stays dry under a roof: `docs/open-worlds.md`. The `world` template uses it.
 - What to use for each function of Unreal Engine 5, and what is missing: `docs/unreal.md`.
 
 Playing and testing:

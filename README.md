@@ -127,11 +127,11 @@ shadows to the refresh rate of the screen. It works in the official Godot too. [
 ## Large worlds, and what Unreal has
 
 Every game made with `new` has building blocks that official Godot lacks: endless ground, caves you can dig in, forests by rules, a sea and flowing water,
-crowds, and a world that is loaded in cells ([more](docs/open-worlds.md)); things that break, abilities, behavior and natural movement ([more](docs/gameplay.md)).
+crowds, a sky with weather and a time of day, and a world that is loaded in cells ([more](docs/open-worlds.md)); things that break, abilities, behavior and natural movement ([more](docs/gameplay.md)).
 
 [Coming from Unreal Engine 5](docs/unreal.md) lists its functions, with what to use here and what is still missing.
 
-![A valley with pines, a lake and hills, made by the world template](site/img/world.webp)
+![The same valley with pines and a lake at sunset, in a storm, in snow and at night, made by the world template](site/img/world.webp)
 
 ## What was tested
 
