@@ -2041,6 +2041,23 @@ func test_loading_one_file_many_times_at_once(t) -> void:
         answer = run("test", path, "--timeout", "30")
         self.assertEqual((answer["problems"], answer["data"].get("passed")), ([], 7))
 
+    @unittest.skipUnless(os.environ.get("BOULDERCAT_TEMPLATE"), "needs a release template of this engine, see docs/engine/changing.md")
+    def test_a_release_build_survives_wrong_objects(self) -> None:
+        path = self.folder / "guards"
+        shutil.copytree(REPO / "tests" / "projects" / "release_guards", path)
+        self.assertTrue(run("check", str(path))["ok"])
+
+        def case(name: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run([os.environ["BOULDERCAT_TEMPLATE"], "--headless", "--path", str(path)], env={**os.environ, "CASE": name}, capture_output=True, text=True, timeout=60)
+
+        names = re.search(r"^CASES (.*)$", case("").stdout, re.M)[1].split()
+        self.assertGreater(len(names), 20)
+        for name in names:
+            done = case(name)
+            self.assertEqual(done.returncode, 0, name)
+            self.assertIn(f"RESULT {name} GOOD", done.stdout)
+            self.assertEqual("ERROR" in done.stderr, name not in ("all_exists", "right_class", "freed_returned", "freed_cast"), name)
+
     @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
     def test_quitting_while_scripts_run_on_other_threads(self) -> None:
         path = self.write({"main.gd": """extends Node2D
