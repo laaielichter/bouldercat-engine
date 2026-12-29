@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+Repaired in the engine:
+
+- Release template: a script that uses an object that is null, freed or of the wrong class no longer crashes the game or changes
+  another object. The same goes for a value that can't be converted, and a place outside a typed array. The step is skipped,
+  the script gets an empty value of the right type, and each place gives one error with the function. The variable
+  `BOULDERCAT_SCRIPT_CHECK` is gone, because freed objects are now always recognized.
+- Loading: a file that a task loaded could be read a second time after `load()` had returned. If the game wrote to that file then,
+  this gave an error, and now and then a crash while quitting.
+- Release template: `while x: await get_tree().process_frame` in a node that has left the tree stops the script. It froze the game.
+
 ## 0.2.0 (2026-12-29)
 
 First version, experimental.
@@ -178,13 +188,10 @@ Repaired in the engine, later:
 - Quitting at once on Windows no longer crashes now and then, while NVIDIA's files were still being loaded.
 - Drawing no longer waits while a loading thread copies a large picture or model. The switch is `large_uploads`.
 - A crash now and then after `--import`, when the editor closed while it was still reading the class reference.
-- Release template: a script that uses an object that is null, freed or of the wrong class no longer crashes the game or changes
-  another object. The same goes for a value that can't be converted, and a place outside a typed array. The step is skipped,
-  the script gets an empty value of the right type, and each place gives one error with the function. The variable
-  `BOULDERCAT_SCRIPT_CHECK` is gone, because freed objects are now always recognized.
-- Loading: a file that a task loaded could be read a second time after `load()` had returned. If the game wrote to that file then,
-  this gave an error, and now and then a crash while quitting.
-- Release template: `while x: await get_tree().process_frame` in a node that has left the tree stops the script. It froze the game.
+- Release template: whatever a script asks of a null object with a static type gives an empty value of the right type, typed
+  arrays and dictionaries included, and an error with the line. It could give an old value, or crash a line later. An object
+  that was freed is only recognized with
+  `BOULDERCAT_SCRIPT_CHECK=1`.
 - A game hung when the camera was so far away that `GPUParticlesCollisionHeightField3D` could not follow it in small steps.
 - A surface of a mesh that needs more than 2 GiB gives an error, and the game goes on. It crashed.
 - A game no longer hangs when a script on the main thread waits for a thread or task that itself needs the main thread, such as one
