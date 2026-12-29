@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Engine:
+
+- Repaired: with SSAO or SSIL the last row or column of the picture stayed dark at some sizes, such as 1920 wide or 960 high.
+  Godot has this too. It showed most with DLSS or FSR in the Quality mode.
+- `view_test` and `free_lamps`: less work for the processor in worlds with many objects and moving lamps, with the same picture.
+- `BouldercatDLSS.get_framegen_reason()` tells why no extra frames are made.
+- `tests/measure/measure.py` measures the engine on a real graphics card: `docs/measuring.md`.
+
 ## 0.2.0 (2026-12-29)
 
 First version, experimental.
@@ -21,14 +29,6 @@ First version, experimental.
   night. Its track is a list of places: `docs/racing-games.md`.
 - Template `shooter`: five waves of robots on the roofs of a city, seen through your own eyes, with three weapons. Its map is
   letters in a script, and a test wins it with the numbers of `agent_state()` alone: `docs/shooters.md`.
-
-Engine, 2026-12-29:
-
-- Repaired: with SSAO or SSIL the last row or column of the picture stayed dark at some sizes, such as 1920 wide or 960 high.
-  Godot has this too. It showed most with DLSS or FSR in the Quality mode.
-- `view_test` and `free_lamps`: less work for the processor in worlds with many objects and moving lamps, with the same picture.
-- `BouldercatDLSS.get_framegen_reason()` tells why no extra frames are made.
-- `tests/measure/measure.py` measures the engine on a real graphics card: `docs/measuring.md`.
 
 Added for finding mistakes:
 
