@@ -15,7 +15,7 @@
    "type": "array",
    "items": {
     "type": "object",
-    "required": ["path", "type"],
+    "required": ["path"],
     "properties": {
      "path": {"type": "string"},
      "type": {"type": "string"},
@@ -29,7 +29,7 @@
    "type": "array",
    "items": {
     "type": "object",
-    "required": ["text", "path"],
+    "required": ["path"],
     "properties": {
      "text": {"type": "string"},
      "path": {"type": "string"},
@@ -38,6 +38,23 @@
     }
    }
   },
+  "sounds": {
+   "type": "array",
+   "description": "What began to play since the step did. Only when there is something.",
+   "items": {
+    "type": "object",
+    "required": ["node", "file", "volume_db", "bus"],
+    "properties": {
+     "node": {"type": "string"},
+     "file": {"type": "string", "description": "Or the class of the stream, when it was made by a script."},
+     "volume_db": {"type": "number"},
+     "bus": {"type": "string"},
+     "silent": {"type": "boolean", "description": "true: too quiet to hear, or its bus is muted."}
+    }
+   }
+  },
+  "changes": {"type": "boolean", "description": "true: state, nodes and texts hold only what is new or different, see gone."},
+  "gone": {"type": "object", "description": "Only with changes: names in state and paths in nodes and texts that are no longer there.", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
   "image": {"type": "object", "properties": {"path": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "darkest": {"type": "number"}, "lightest": {"type": "number"}, "frames": {"type": "array", "items": {"type": "integer"}, "description": "Only for a strip: the frame of each picture in it."}}},
   "actions": {"type": "array", "items": {"type": "string"}, "description": "Only in the first observation."},
   "size": {"type": "array", "items": {"type": "integer"}, "description": "Only in the first observation: width and height of the screen of the game. click and mouse count in these."},

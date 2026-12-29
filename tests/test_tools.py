@@ -66,9 +66,9 @@ class WithoutEngine(unittest.TestCase):
         self.assertAlmostEqual(compute(network, [0.1, -0.2])[0], 2 * 0.197375 - 1, places=5)
 
     def test_misspelled_steps_are_refused(self) -> None:
-        for good in ({}, {"frames": 3, "actions": ["jump"], "keys": ["A"], "mouse": {"x": 1, "click": "left"}, "image": True}, {"cmd": "reset", "seed": 3}, {"cmd": "state", "nodes": False}, {"actions": {"jump": True}, "mouse": {"hold": "right"}}, {"until": {"score": 1, "player:x": {">": 1, "<": 5}}}, {"cmd": "save", "name": "a"}):
+        for good in ({}, {"frames": 3, "actions": ["jump"], "keys": ["A"], "mouse": {"x": 1, "click": "left"}, "image": True}, {"cmd": "reset", "seed": 3}, {"cmd": "state", "nodes": False}, {"actions": {"jump": True}, "mouse": {"hold": "right"}}, {"until": {"score": 1, "player:x": {">": 1, "<": 5}}}, {"cmd": "save", "name": "a"}, {"gamepad": {"buttons": ["a"], "left": [0.5, -1], "right_trigger": 1}, "type": "Ann", "changes": True}, {"mouse": {"double": "left", "wheel": -3}}):
             self.assertEqual(wrong_step(good), "", good)
-        for wrong in ({"action": ["jump"]}, {"actions": "jump"}, {"frames": 0}, {"mouse": {"click": "lefft"}}, {"cmd": "restart"}, {"cmd": "reset", "frames": 3}, {"cmd": []}, {"frames": True}, {"frames": 40000}, {"limit": None}, {"image": "yes"}, {"actions": {"jump": None}}, {"actions": {"jump": float("nan")}}, {"actions": [None]}, {"keys": [3]}, {"mouse": {"x": "3"}}, {"mouse": {"click": None}}, {"mouse": {"hold": []}}, {"until": {}}, {"expect": ["score"]}, {"expect": {"score": {"~": 1}}}, {"until": {"score": {">": "1"}}}):
+        for wrong in ({"action": ["jump"]}, {"actions": "jump"}, {"frames": 0}, {"mouse": {"click": "lefft"}}, {"cmd": "restart"}, {"cmd": "reset", "frames": 3}, {"cmd": []}, {"frames": True}, {"frames": 40000}, {"limit": None}, {"image": "yes"}, {"actions": {"jump": None}}, {"actions": {"jump": float("nan")}}, {"actions": [None]}, {"keys": [3]}, {"mouse": {"x": "3"}}, {"mouse": {"click": None}}, {"mouse": {"hold": []}}, {"until": {}}, {"expect": ["score"]}, {"expect": {"score": {"~": 1}}}, {"until": {"score": {">": "1"}}}, {"gamepad": ["a"]}, {"gamepad": {"button": ["a"]}}, {"gamepad": {"left": [1]}}, {"gamepad": {"left": 1}}, {"mouse": {"wheel": 0.5}}, {"mouse": {"double": True}}, {"type": 3}, {"changes": 1}):
             self.assertNotEqual(wrong_step(wrong), "", wrong)
 
     def test_a_scene_in_a_few_lines(self) -> None:
@@ -311,6 +311,191 @@ func test_names(t) -> void:
 """, "keys.json": json.dumps(actions.KEYS)})
         run("input", path, "go", "--keys", "F5", "--mouse", "wheel_up", "--gamepad", "dpad_right,right_trigger")
         self.assertEqual(run("test", path)["problems"], [])
+
+    CONTROLS = {
+        "main.tscn": """[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Name" type="LineEdit" parent="."]
+offset_left = 10.0
+offset_top = 10.0
+offset_right = 200.0
+offset_bottom = 50.0
+
+[node name="Story" type="TextEdit" parent="."]
+offset_left = 10.0
+offset_top = 60.0
+offset_right = 200.0
+offset_bottom = 160.0
+
+[node name="List" type="ScrollContainer" parent="."]
+offset_left = 300.0
+offset_top = 10.0
+offset_right = 500.0
+offset_bottom = 110.0
+
+[node name="Long" type="ColorRect" parent="List"]
+custom_minimum_size = Vector2(180, 2000)
+
+[node name="Start" type="Button" parent="."]
+offset_left = 300.0
+offset_top = 200.0
+offset_right = 400.0
+offset_bottom = 240.0
+text = "Start"
+
+[node name="Beep" type="AudioStreamPlayer" parent="."]
+volume_db = -6.0
+
+[node name="Music" type="AudioStreamPlayer" parent="."]
+""",
+        "main.gd": """extends Node2D
+
+var seen: Array[String] = []
+var started := 0
+
+
+func _ready() -> void:
+	add_to_group("agent")
+	$Start.pressed.connect(func() -> void: started += 1)
+	for data: Array in [[$Beep, 0.05], [$Music, 1.0]]:
+		var stream := AudioStreamWAV.new()
+		var bytes := PackedByteArray()
+		stream.mix_rate = 8000
+		bytes.resize(int(data[1] * 8000))
+		stream.data = bytes
+		if data[1] == 1.0:
+			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			stream.loop_end = bytes.size()
+		data[0].stream = stream
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton:
+		seen.append("%s%d" % ["+" if event.pressed else "-", event.button_index])
+		if event.pressed and event.button_index == JOY_BUTTON_X:
+			$Beep.play()
+		if event.pressed and event.button_index == JOY_BUTTON_Y:
+			$Music.play()
+	elif event is InputEventMouseButton and event.double_click:
+		seen.append("double")
+
+
+func agent_state() -> Dictionary:
+	return {"events": " ".join(seen), "stick": Input.get_joy_axis(0, JOY_AXIS_LEFT_X), "trigger": Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT), "a": Input.is_joy_button_pressed(0, JOY_BUTTON_A), "name": $Name.text, "story": $Story.text, "scroll": $List.scroll_vertical}
+""",
+    }
+
+    def test_gamepad_wheel_and_typing(self) -> None:
+        path = self.write(self.CONTROLS)
+        steps = [
+            {"gamepad": {"buttons": ["a", "x"], "left": [0.75, 0], "right_trigger": 1}, "expect": {"sounds": {"has": "AudioStreamWAV"}}}, {"frames": 3, "gamepad": {"buttons": ["a"]}, "expect": {"sounds": []}}, {"frames": 2},
+            {"gamepad": {"buttons": ["y"]}}, {"frames": 200}, {"mouse": {"x": 50, "y": 30, "click": "left"}, "type": "Ann \u00c9 1"}, {"mouse": {"x": 50, "y": 100, "click": "left"}, "type": "Two\nlines\t\u00df"},
+            {"frames": 5, "mouse": {"x": 350, "y": 50, "wheel": 3}}, {"frames": 5, "mouse": {"wheel": -1}}, {"mouse": {"double": "left"}},
+        ]
+        answer = run("play", path, "--steps", json.dumps([*steps, {"cmd": "save", "name": "controls"}]))
+        self.assertEqual(answer["problems"], [])
+        self.assertEqual(answer["data"]["observations"][-1]["event"], "saved")
+        seen = answer["data"]["observations"][1:-1]
+        self.assertEqual([(o["state"]["events"], o["state"]["a"], o["state"]["stick"], o["state"]["trigger"]) for o in seen[:3]], [("+0 +2", True, 0.75, 1), ("+0 +2 -2", True, 0, 0), ("+0 +2 -2 -0", False, 0, 0)])
+        self.assertEqual([o.get("sounds") for o in seen], [[{"node": "Main/Beep", "file": "AudioStreamWAV", "volume_db": -6, "bus": "Master"}], None, None, [{"node": "Main/Music", "file": "AudioStreamWAV", "volume_db": 0, "bus": "Master"}], *[None] * 6])
+        self.assertEqual((seen[-1]["state"]["name"], seen[-1]["state"]["story"], seen[-1]["state"]["events"]), ("Ann \u00c9 1", "Two\nlines\t\u00df", "+0 +2 -2 -0 +3 -3 double"))
+        self.assertGreater(seen[7]["state"]["scroll"], seen[8]["state"]["scroll"])
+        self.assertGreater(seen[8]["state"]["scroll"], 0)
+        self.assertEqual(run("test", path)["problems"], [])
+        self.assertEqual(codes(run("play", path, "--steps", '[{"type": "x"}, {"gamepad": {"buttons": ["q"]}}]')), ["no_focus", "unknown_button"])
+
+    def test_only_what_changed(self) -> None:
+        path = Path(self.new("2d"))
+        steps = [{"frames": 8, "actions": [a]} for a in ("move_right", "move_up", "move_left", "move_down") for _ in range(12)]
+
+        def play(steps: list[dict]) -> list[dict]:
+            answer = run("play", str(path), "--steps", json.dumps(steps))
+            self.assertEqual(answer["problems"], [])
+            return answer["data"]["observations"]
+
+        full = play([*steps, {"cmd": "reset", "seed": 1}])
+        short = play([*[{**s, "changes": True} for s in steps], {"cmd": "reset", "seed": 1, "changes": True}])
+        self.assertTrue(any("gone" in o for o in short))
+        self.assertLess(len(json.dumps(short)), 0.6 * len(json.dumps(full)))
+        self.assertEqual((full[0], full[-1]), (short[0], short[-1]))
+        known = {"state": dict(short[0]["state"]), **{part: {i["path"]: i for i in short[0][part]} for part in ("nodes", "texts")}}
+        for whole, change in zip(full[1:-1], short[1:-1]):
+            known["state"].update(change.get("state", {}))
+            for part in ("nodes", "texts"):
+                for item in change.get(part, []):
+                    known[part][item["path"]] = item if "type" in item else {**known[part].get(item["path"], {}), **item}
+            for part, names in change.get("gone", {}).items():
+                for name in names:
+                    del known[part][name]
+            self.assertEqual(known, {"state": whole["state"], **{part: {i["path"]: i for i in whole[part]} for part in ("nodes", "texts")}})
+
+    def test_waiting_and_input_in_tests(self) -> None:
+        path = self.write({**self.CONTROLS, "tests/test_good.gd": """extends RefCounted
+
+var main: Node
+
+
+func before_each(t) -> void:
+	main = await t.scene("res://main.tscn")
+
+
+func test_steps(t) -> void:
+	await t.step({"mouse": {"x": 350, "y": 220, "click": "left"}})
+	t.eq(main.started, 1)
+	await t.step({"mouse": {"x": 50, "y": 30, "click": "left"}, "type": "Ann"})
+	t.eq(main.get_node("Name").text, "Ann")
+	await t.step({"frames": 5, "gamepad": {"buttons": ["x"], "left": [0.5, 0]}, "expect": {"stick": 0.5, "sounds": {"has": "WAV"}}})
+	await t.step({"frames": 2, "expect": {"stick": 0, "sounds": []}})
+	t.ok(await t.until(func() -> bool: return Input.is_action_pressed("ui_left"), 10, ["ui_left"]))
+	t.ok(not Input.is_action_pressed("ui_left"))
+
+
+func test_near(t) -> void:
+	t.near(Vector2(1.0000001, 1), Vector2(1, 1))
+	t.near([1, 2.0], PackedFloat32Array([1.0, 2.0]))
+	t.near(Vector2i(1, 2), Vector2(1, 2))
+	t.near(Color(1, 0.5, 0), Color(1, 0.5004, 0))
+	t.near(100.0, 110.0, 12.0)
+""", "tests/test_bad.gd": """extends RefCounted
+
+
+func before_each(t) -> void:
+	t.near(3, 3)
+
+
+func after_each(t) -> void:
+	t.fail("after")
+
+
+func test_all(t) -> void:
+	await t.until(func() -> bool: return false, 12)
+	await t.step({"mouse": {"clik": "left"}})
+	await t.frames(1, ["jmp"])
+	t.near(Vector2(1, 1), Vector2(1, 1.5), 0.1)
+	t.near(Vector2(1, 1), "a")
+	t.eq(0.1 + 0.2, 0.3)
+""", "tests/test_skipped.gd": """extends RefCounted
+
+
+func before_each(_t) -> void:
+	var nothing: Variant = null
+	nothing.call_it()
+
+
+func test_not_run(t) -> void:
+	t.ok(true)
+"""})
+        answer = run("test", path)
+        found = [(p["code"], Path(p["file"]).name, p.get("line", 0)) for p in answer["problems"]]
+        self.assertEqual(found, [*[("test_failed", "test_bad.gd", line) for line in (13, 14, 15, 16, 17, 18, 9)], ("script_error", "test_skipped.gd", 6), ("test_skipped", "test_skipped.gd", 0)], answer)
+        for text, problem in zip(("in 12 frames", "mouse.clik", "'jmp'", "0.5 apart", "can't be compared", "t.near()"), answer["problems"]):
+            self.assertIn(text, problem["message"])
+        self.assertEqual([t["ok"] for t in answer["data"]["tests"]], [False, True, True, False])
 
     def test_a_name_in_two_states_is_told_once(self) -> None:
         state = 'extends Node2D\n\n\nfunc _ready() -> void:\n\tadd_to_group("agent")%s\n\n\nfunc agent_state() -> Dictionary:\n\treturn {"score": %d, "%s": 3}\n'
