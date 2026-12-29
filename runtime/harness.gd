@@ -23,6 +23,9 @@ var cpu_times := PackedFloat32Array()
 var gpu_times := PackedFloat32Array()
 var peaks := {}
 
+# agent_rules()
+var rules_broken := {}
+
 # play
 var frames_left := 0
 var held := {}
@@ -107,6 +110,8 @@ func _start() -> void:
 func _process(_delta: float) -> bool:
 	if not players.is_empty():
 		_listen()
+	if ready_to_go or mode == "test":
+		_check_rules()
 	if not ready_to_go:
 		return false
 	frame += 1
@@ -119,6 +124,28 @@ func _process(_delta: float) -> bool:
 		"play":
 			_play_frame()
 	return false
+
+
+# What the game says must hold in every frame. Each rule is reported once, with what the game knew at that moment.
+func _check_rules() -> void:
+	if mode == "bench":
+		return
+	for node in get_nodes_in_group("agent"):
+		if not node.has_method("agent_rules") or not node.is_node_ready():
+			continue
+		var rules: Variant = node.agent_rules()
+		if not rules is Dictionary:
+			continue
+		for rule: Variant in rules:
+			var key := "%d %s" % [node.get_instance_id(), rule]
+			if rules[rule] or key in rules_broken:
+				continue
+			rules_broken[key] = true
+			var state: Variant = node.agent_state() if node.has_method("agent_state") else {}
+			_send({
+				"event": "problem", "code": "rule_broken", "message": "Broken rule: %s." % str(rule).trim_suffix("."), "file": (node.get_script() as Script).resource_path,
+				"hint": "At frame %d of %s, with %s." % [frame if frame else Engine.get_process_frames(), node.name, JSON.stringify(_plain(state)).left(600)],
+			})
 
 
 # The engine is about to stop. Without a result it was the game that asked for it.
@@ -1284,6 +1311,7 @@ func _command(command: Dictionary) -> void:
 		"reset":
 			job["seed"] = int(command.get("seed", job.get("seed", 1)))
 			job["current"] = command
+			rules_broken.clear()
 			seed(int(job.seed))
 			begin_step({})
 			if command.get("reload", _agents("agent_reset").is_empty()):

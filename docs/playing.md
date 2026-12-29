@@ -132,6 +132,8 @@ func agent_reset(_seed: int) -> void: # Start again. The random numbers are seed
 `agent_reset` is called by the command `reset` and before each attempt while learning, not when the game starts. Let it
 skip the start screen and begin a round. Without it a reset loads the whole scene again, which is slower.
 
+`agent_rules()` says what must hold in every frame, see `docs/testing.md`.
+
 `agent_bench(progress)` is called each frame by `bench`, from 0.0 to 1.0: begin a round there and move the camera along a
 fixed route. Without it `bench` measures whatever the game shows by itself, such as its start screen.
 

@@ -13,6 +13,11 @@ First version, experimental.
 - An example, `examples/downhill`: a finished game made by an agent, with a script that plays it. It can be played on the website.
 - An npm package, version 0.1.0: `npx bouldercat <command>`. See `docs/npm.md`.
 
+Added for finding mistakes:
+
+- `agent_rules()`: what must hold in every frame of a game, checked by `run`, `test`, `shot`, `play` and `fuzz`: `docs/testing.md`.
+- `fuzz` plays a game at random, makes the way to each mistake as short as possible, and keeps it as a test.
+
 Added for every computer:
 
 - `addons/bouldercat/adapt.gd` fits a 3D game to the processor and graphics card of the player: `docs/every-computer.md`.
