@@ -749,8 +749,9 @@ func agent_state() -> Dictionary:
         self.assertLessEqual(len(found["Out"]["steps"]), 7)  # Jumping, pausing in the air, going on, and jumping again.
         self.assertIn("jump", json.dumps(found["Out"]["steps"]))
         self.assertLess(answer["data"]["state"]["coins"][0], 0)
-        again = run("fuzz", path, "--minutes", "0.5", "--no-keep")["data"]["found"]
-        self.assertEqual([f["steps"] for f in again], [f["steps"] for f in answer["data"]["found"]][:len(again)])
+        same = [run("fuzz", path, "--minutes", "0.4", "--no-keep")["data"]["found"] for _ in range(2)]
+        self.assertTrue(same[0])
+        self.assertEqual([f["steps"] for f in same[0]], [f["steps"] for f in same[1]])
 
         # They are tests now: wrong before the repair, right after it.
         answer = run("test", path)
