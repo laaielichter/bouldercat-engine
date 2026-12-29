@@ -11,12 +11,14 @@ game depends on what it draws, so measure it (`docs/measuring.md`).
 - **Shadows of the sun**: objects that can't cast a shadow on anything visible are left out, soft shadows read less.
 - **MultiMesh**: only instances on screen are drawn, when the shader allows it. See `docs/engine/instance-culling.md`.
 - **Hidden objects**: the GPU skips what is completely behind something else. See `docs/engine/hidden-objects.md`.
+- **Large worlds on the processor**: objects outside the camera and the sun shadow are skipped 8 planes at a time, and lamps
+  without a shadow no longer look for the objects around them.
 - **Order of drawing**: near before far, solid before leaves.
 - **Shaders**: built on their own threads, and remembered. See `docs/engine/shaders.md`.
 - **Scripts**: calls from one script to another take a shorter way, with the same results.
 - **Repairs**: a hang when all worker threads wait for each other, a hang when quitting with tasks still in line, crashes
   when quitting (also while scripts still run on other threads), pipelines that aren't saved when drawing has its own
-  thread, soft shadows that disappear close to the camera, shadows that disappear in one frame, objects that smear with
+  thread, a dark last row or column with SSAO at some sizes (1920 wide, 960 high), soft shadows that disappear close to the camera, shadows that disappear in one frame, objects that smear with
   temporal antialiasing.
 - **Loading**: drawing doesn't wait for a large picture or model that a loading thread is copying.
 - **Errors**: calling a method on null in a script says which one. In a release build the script then goes on with an empty

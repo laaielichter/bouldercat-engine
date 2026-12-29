@@ -501,6 +501,10 @@ const char *BcStreamline::get_message() {
 	return message.get_data() ? message.get_data() : "";
 }
 
+const char *BcStreamline::get_framegen_reason() {
+	return ok_framegen ? (const char *)framegen_reason : "not available";
+}
+
 bool BcStreamline::wants_no_vsync() {
 	return ok_framegen && framegen_choice != 0;
 }
@@ -1121,6 +1125,9 @@ double BcStreamline::get_presented_fps() {
 }
 uint64_t BcStreamline::get_choice_counter() {
 	return 1;
+}
+const char *BcStreamline::get_framegen_reason() {
+	return "not available";
 }
 const char *BcStreamline::get_message() {
 	return "";

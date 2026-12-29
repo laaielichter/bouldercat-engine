@@ -45,6 +45,7 @@ public:
 	double get_real_fps() const;
 	double get_presented_fps() const;
 	String get_message() const;
+	String get_framegen_reason() const;
 
 	BouldercatDLSS();
 	~BouldercatDLSS();

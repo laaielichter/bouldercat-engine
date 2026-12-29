@@ -100,6 +100,7 @@ public:
 	static double get_presented_fps();
 	static uint64_t get_choice_counter(); // Changes when the internal resolution has to be determined again.
 	static const char *get_message();
+	static const char *get_framegen_reason();
 
 	static bool wants_no_vsync(); // Frame Generation can't be combined with V-Sync under Vulkan.
 	static bool swapchain_outdated(); // True once after that has changed.

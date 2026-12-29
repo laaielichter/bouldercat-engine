@@ -110,14 +110,16 @@ def table(measured):
         runs = [r for r in measured if r["name"] == name and r["round"] > 0]
         if runs:
             fps = [r["fps"] for r in runs]
-            print(f"  {name:16} {statistics.median(fps):8.1f} fps ({min(fps):.1f} to {max(fps):.1f})  gpu {statistics.median(r['gpu_ms'] for r in runs):.3f} ms  p99 {max(r['frame_ms_p99'] for r in runs):.2f} ms  shown {runs[-1].get('fps_shown')}  dlss {runs[-1].get('dlss')} at {runs[-1].get('dlss_scale')}  extra {runs[-1].get('framegen')}  {runs[-1]['triangles'] / 1e6:.1f} M triangles  focused {runs[-1]['focused']}", flush=True)
+            print(f"  {name:16} {statistics.median(fps):8.1f} fps ({min(fps):.1f} to {max(fps):.1f})  gpu {statistics.median(r['gpu_ms'] for r in runs):.3f} ms  p99 {max(r['frame_ms_p99'] for r in runs):.2f} ms  shown {runs[-1].get('fps_shown')}  dlss {runs[-1].get('dlss')} at {runs[-1].get('dlss_scale')}  extra {runs[-1].get('framegen')}  {runs[-1]['triangles'] / 1e6:.1f} M triangles  extra frames: {runs[-1].get('framegen_reason')}", flush=True)
 
 
-# 1. The same heavy picture at native resolution and with DLSS. Effects of the kind of Lumen are on.
-heavy = {"ssao": True, "ssil": True, "sdfgi": True, "fog": True}
+# 1. The same heavy picture at native resolution and with DLSS. Effects of the kind of Lumen are on, and the pixels cost much.
+heavy = {"ssao": True, "ssil": True, "sdfgi": True, "fog": True, "weight": 4000}
 tour("dlss", [{"name": "native", **heavy}, {"name": "dlaa", **heavy, "dlss": 1}, {"name": "quality", **heavy, "dlss": 2}, {"name": "balanced", **heavy, "dlss": 3}, {"name": "performance", **heavy, "dlss": 4}, {"name": "fsr2_quality", **heavy, "scaling": 2, "scale": 0.667}])
-# 2. Extra frames, in a run of its own: changing the number makes a new swap chain.
-tour("extra_frames", [{"name": "none", **heavy, "dlss": 2}, {"name": "one", **heavy, "dlss": 2, "framegen": 1}, {"name": "three", **heavy, "dlss": 2, "framegen": 3}], settle=2.0)
+# 2. Extra frames, in a run of its own: changing the number makes a new swap chain. The window has to be in front.
+tour("extra_frames", [{"name": "none", **heavy, "dlss": 2, "framegen": 0}, {"name": "one", **heavy, "dlss": 2, "framegen": 1}, {"name": "three", **heavy, "dlss": 2, "framegen": 3}], settle=2.0)
+# 2b. Pictures only: which model or effect draws thin lines in the Quality mode. Models: 11 is K, 12 is L, 13 is M.
+tour("lines", [{"name": "plain", "dlss": 2}, {"name": "ssao", "dlss": 2, "ssao": True}, {"name": "ssil", "dlss": 2, "ssil": True}, {"name": "sdfgi", "dlss": 2, "sdfgi": True}, {"name": "fog", "dlss": 2, "fog": True}] + [{"name": f"quality_{n}", **heavy, "weight": 0, "dlss": 2, "model": m} for n, m in (("k", 11), ("l", 12), ("m", 13))] + [{"name": f"performance_{n}", **heavy, "weight": 0, "dlss": 4, "model": m} for n, m in (("k", 11), ("m", 13))], settle=1.5, rounds=0, env=NONE)
 # 3. All switches of the engine off and on, and the official Godot when it is given.
 sides = [{"name": "forest_off", "env": {**NONE, **OFF}}, {"name": "forest_on", "env": NONE}]
 if "godot" in words:

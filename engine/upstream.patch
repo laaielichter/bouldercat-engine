@@ -3407,10 +3407,18 @@ index ead74e21f0b161677ce29290a8b587fd6749e709..748b06a110beb333845c952f14af62a6
  	Engine::get_singleton()->add_singleton(Engine::Singleton("NavigationServer2D", NavigationServer2D::get_singleton(), "NavigationServer2D"));
  #endif // NAVIGATION_2D_DISABLED
 diff --git a/servers/rendering/SCsub b/servers/rendering/SCsub
-index b7d8d266b12a3abf4bf8849c93e70be40c374abf..a89b40cb16fdd996e10c6bf6297b28d214c40587 100644
+index b7d8d266b12a3abf4bf8849c93e70be40c374abf..45cd84c474765eb3b44bfdd602d71557d755a653 100644
 --- a/servers/rendering/SCsub
 +++ b/servers/rendering/SCsub
-@@ -33,6 +33,14 @@ if env["rendering_device"]:
+@@ -3,6 +3,7 @@ from misc.utility.scons_hints import *
+ 
+ Import("env")
+ 
++env.add_source_files(env.servers_sources, "bc_view_test.cpp")
+ env.add_source_files(env.servers_sources, "instance_uniforms.cpp")
+ env.add_source_files(env.servers_sources, "renderer_canvas_cull.cpp")
+ env.add_source_files(env.servers_sources, "renderer_canvas_render.cpp")
+@@ -33,6 +34,14 @@ if env["rendering_device"]:
      env.add_source_files(env.servers_sources, "rendering_device_driver.cpp")
      env.add_source_files(env.servers_sources, "rendering_device_graph.cpp")
      env.add_source_files(env.servers_sources, "rendering_shader_container.cpp")
@@ -5306,6 +5314,32 @@ index 506190968abf8eee025d3dede107b9aecc8cbc97..268cfc315b70e69da51302aca1800671
  	_ALWAYS_INLINE_ virtual double get_frame_delta_time() const override { return delta; }
  	_ALWAYS_INLINE_ virtual double get_total_time() const override { return time; }
  	_ALWAYS_INLINE_ virtual bool can_create_resources_async() const override { return true; }
+diff --git a/servers/rendering/renderer_rd/shaders/effects/ssao_interleave.glsl b/servers/rendering/renderer_rd/shaders/effects/ssao_interleave.glsl
+index 9b5b7d700215862080e9b6c734cb96cbc67ec147..f43e68ad05179d6dd2cbc9016bce9787a95ad3d9 100644
+--- a/servers/rendering/renderer_rd/shaders/effects/ssao_interleave.glsl
++++ b/servers/rendering/renderer_rd/shaders/effects/ssao_interleave.glsl
+@@ -47,7 +47,7 @@ vec4 unpack_edges(float p_packed_val) {
+ 
+ void main() {
+ 	ivec2 ssC = ivec2(gl_GlobalInvocationID.xy);
+-	if (any(greaterThanEqual(ssC, ivec2(1.0 / params.pixel_size)))) { //too large, do nothing
++	if (any(greaterThanEqual(ssC, imageSize(dest_image)))) { // Too large, do nothing. 1.0 / pixel_size rounds down to one too few for sizes like 960 and 1920.
+ 		return;
+ 	}
+ 
+diff --git a/servers/rendering/renderer_rd/shaders/effects/ssil_interleave.glsl b/servers/rendering/renderer_rd/shaders/effects/ssil_interleave.glsl
+index e22f520f10c4572a862b16c8cdb21d78981b62e1..a5ec5aff26b3f3d07e2846f75480f1aeba8efd09 100644
+--- a/servers/rendering/renderer_rd/shaders/effects/ssil_interleave.glsl
++++ b/servers/rendering/renderer_rd/shaders/effects/ssil_interleave.glsl
+@@ -50,7 +50,7 @@ vec4 unpack_edges(float p_packed_val) {
+ 
+ void main() {
+ 	ivec2 ssC = ivec2(gl_GlobalInvocationID.xy);
+-	if (any(greaterThanEqual(ssC, ivec2(1.0 / params.pixel_size)))) { //too large, do nothing
++	if (any(greaterThanEqual(ssC, imageSize(dest_image)))) { // Too large, do nothing. 1.0 / pixel_size rounds down to one too few for sizes like 960 and 1920.
+ 		return;
+ 	}
+ 
 diff --git a/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl b/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl
 index de1cb92e51ee49af0d37cad43e141666439599c6..449bce91574c671777de39bdbe6a68721ca7de6f 100644
 --- a/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl
@@ -6044,10 +6078,10 @@ index e02777b511f84a408a0e9113233a5375d8c4e60f..40379e81a1928a2a2c83e88b72c5ca4d
  		float ambient_color_sky_mix;
  		float fog_density;
 diff --git a/servers/rendering/renderer_scene_cull.cpp b/servers/rendering/renderer_scene_cull.cpp
-index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbeecb96a1b8 100644
+index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..30882be8a7cf34a4de2ef9489e551e9e9be661ec 100644
 --- a/servers/rendering/renderer_scene_cull.cpp
 +++ b/servers/rendering/renderer_scene_cull.cpp
-@@ -32,21 +32,26 @@
+@@ -32,21 +32,28 @@
  
  #include "core/config/engine.h"
  #include "core/config/project_settings.h"
@@ -6074,10 +6108,12 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
 -#endif
 +static BcSwitch shadow_turns_switch("shadow_turns", true);
 +static BcSwitch dark_lamps_switch("skip_dark_lamps", true);
++static BcSwitch view_test_switch("view_test", true);
++static BcSwitch free_lamps_switch("free_lamps", true);
  
  /* HALTON SEQUENCE */
  
-@@ -765,6 +770,7 @@ void RendererSceneCull::instance_set_base(RID p_instance, RID p_base) {
+@@ -765,6 +772,7 @@ void RendererSceneCull::instance_set_base(RID p_instance, RID p_base) {
  				geom->geometry_instance->set_transform(instance->transform, instance->aabb, instance->transformed_aabb);
  				geom->geometry_instance->set_layer_mask(instance->layer_mask);
  				geom->geometry_instance->set_pivot_data(instance->sorting_offset, instance->use_aabb_center);
@@ -6085,7 +6121,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  				geom->geometry_instance->set_lod_bias(instance->lod_bias);
  				geom->geometry_instance->set_transparency(instance->transparency);
  				geom->geometry_instance->set_use_baked_light(instance->baked_light);
-@@ -1146,6 +1152,10 @@ void RendererSceneCull::instance_set_custom_aabb(RID p_instance, AABB p_aabb) {
+@@ -1146,6 +1154,10 @@ void RendererSceneCull::instance_set_custom_aabb(RID p_instance, AABB p_aabb) {
  		}
  	}
  
@@ -6096,7 +6132,130 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  	if (instance->scenario) {
  		_instance_queue_update(instance, true, false);
  	}
-@@ -2178,6 +2188,16 @@ void RendererSceneCull::_update_instance_lightmap_captures(Instance *p_instance)
+@@ -1194,6 +1206,7 @@ void RendererSceneCull::instance_set_ignore_culling(RID p_instance, bool p_enabl
+ 		InstanceData &idata = instance->scenario->instance_data[instance->array_index];
+ 		if (instance->ignore_all_culling) {
+ 			idata.flags |= InstanceData::FLAG_IGNORE_ALL_CULLING;
++			instance->scenario->bc_draws_unseen = true;
+ 		} else {
+ 			idata.flags &= ~InstanceData::FLAG_IGNORE_ALL_CULLING;
+ 		}
+@@ -1221,6 +1234,7 @@ Vector<ObjectID> RendererSceneCull::instances_cull_aabb(const AABB &p_aabb, RID
+ 	CullAABB cull_aabb;
+ 	scenario->indexers[Scenario::INDEXER_GEOMETRY].aabb_query(p_aabb, cull_aabb);
+ 	scenario->indexers[Scenario::INDEXER_VOLUMES].aabb_query(p_aabb, cull_aabb);
++	scenario->indexers[Scenario::INDEXER_FREE_LAMPS].aabb_query(p_aabb, cull_aabb);
+ 	return cull_aabb.instances;
+ }
+ 
+@@ -1244,6 +1258,7 @@ Vector<ObjectID> RendererSceneCull::instances_cull_ray(const Vector3 &p_from, co
+ 	CullRay cull_ray;
+ 	scenario->indexers[Scenario::INDEXER_GEOMETRY].ray_query(p_from, p_to, cull_ray);
+ 	scenario->indexers[Scenario::INDEXER_VOLUMES].ray_query(p_from, p_to, cull_ray);
++	scenario->indexers[Scenario::INDEXER_FREE_LAMPS].ray_query(p_from, p_to, cull_ray);
+ 	return cull_ray.instances;
+ }
+ 
+@@ -1269,6 +1284,7 @@ Vector<ObjectID> RendererSceneCull::instances_cull_convex(const Vector<Plane> &p
+ 	CullConvex cull_convex;
+ 	scenario->indexers[Scenario::INDEXER_GEOMETRY].convex_query(p_convex.ptr(), p_convex.size(), points.ptr(), points.size(), cull_convex);
+ 	scenario->indexers[Scenario::INDEXER_VOLUMES].convex_query(p_convex.ptr(), p_convex.size(), points.ptr(), points.size(), cull_convex);
++	scenario->indexers[Scenario::INDEXER_FREE_LAMPS].convex_query(p_convex.ptr(), p_convex.size(), points.ptr(), points.size(), cull_convex);
+ 	return cull_convex.instances;
+ }
+ 
+@@ -1634,6 +1650,17 @@ void RendererSceneCull::instance_geometry_get_shader_parameter_list(RID p_instan
+ 	instance->instance_uniforms.get_property_list(*p_parameters);
+ }
+ 
++bool RendererSceneCull::_bc_is_free_lamp(const Instance *p_lamp) const {
++	// Lamps and geometry are paired for three things: to redraw the shadow of a lamp when something in it moves, to pick
++	// the shader for a projector or soft light, and to hand the closest lamps to renderers that are not clustered.
++	// Without any of those the pairs are never used, while every move has to search for them again.
++	if (!free_lamps_switch.enabled() || (geometry_instance_pair_mask & (1 << RSE::INSTANCE_LIGHT))) {
++		return false;
++	}
++	return !RSG::light_storage->light_has_shadow(p_lamp->base) && !RSG::light_storage->light_has_projector(p_lamp->base) &&
++			RSG::light_storage->light_get_type(p_lamp->base) != RSE::LIGHT_AREA && RSG::light_storage->light_get_param(p_lamp->base, RSE::LIGHT_PARAM_SIZE) <= CMP_EPSILON;
++}
++
+ void RendererSceneCull::_update_instance(Instance *p_instance) const {
+ 	p_instance->version++;
+ 
+@@ -1789,11 +1816,20 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
+ 		}
+ 	}
+ 
++	const bool free_lamp = p_instance->base_type == RSE::INSTANCE_LIGHT && _bc_is_free_lamp(p_instance);
++	const Scenario::IndexerType volume_indexer = free_lamp ? Scenario::INDEXER_FREE_LAMPS : Scenario::INDEXER_VOLUMES;
++	if (p_instance->indexer_id.is_valid() && free_lamp != p_instance->bc_free_lamp) {
++		// For example when its shadow is switched on or off.
++		p_instance->scenario->indexers[p_instance->bc_free_lamp ? Scenario::INDEXER_FREE_LAMPS : Scenario::INDEXER_VOLUMES].remove(p_instance->indexer_id);
++		p_instance->indexer_id = p_instance->scenario->indexers[volume_indexer].insert(bvh_aabb, p_instance);
++	}
++	p_instance->bc_free_lamp = free_lamp;
++
+ 	if (!p_instance->indexer_id.is_valid()) {
+ 		if ((1 << p_instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) {
+ 			p_instance->indexer_id = p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY].insert(bvh_aabb, p_instance);
+ 		} else {
+-			p_instance->indexer_id = p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES].insert(bvh_aabb, p_instance);
++			p_instance->indexer_id = p_instance->scenario->indexers[volume_indexer].insert(bvh_aabb, p_instance);
+ 		}
+ 
+ 		p_instance->array_index = p_instance->scenario->instance_data.size();
+@@ -1873,6 +1909,7 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
+ 		}
+ 		if (p_instance->ignore_all_culling) {
+ 			idata.flags |= InstanceData::FLAG_IGNORE_ALL_CULLING;
++			p_instance->scenario->bc_draws_unseen = true;
+ 		}
+ 
+ 		p_instance->scenario->instance_data.push_back(idata);
+@@ -1882,7 +1919,7 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
+ 		if ((1 << p_instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) {
+ 			p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY].update(p_instance->indexer_id, bvh_aabb);
+ 		} else {
+-			p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES].update(p_instance->indexer_id, bvh_aabb);
++			p_instance->scenario->indexers[volume_indexer].update(p_instance->indexer_id, bvh_aabb);
+ 		}
+ 		p_instance->scenario->instance_aabbs[p_instance->array_index] = InstanceBounds(p_instance->transformed_aabb);
+ 	}
+@@ -1913,8 +1950,10 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
+ 
+ 		pair.bvh2 = &p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES];
+ 	} else if (p_instance->base_type == RSE::INSTANCE_LIGHT) {
+-		pair.pair_mask |= RSE::INSTANCE_GEOMETRY_MASK;
+-		pair.bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
++		if (!free_lamp) {
++			pair.pair_mask |= RSE::INSTANCE_GEOMETRY_MASK;
++			pair.bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
++		}
+ 
+ 		RSE::LightBakeMode bake_mode = RSG::light_storage->light_get_bake_mode(p_instance->base);
+ 		if (bake_mode == RSE::LIGHT_BAKE_STATIC || bake_mode == RSE::LIGHT_BAKE_DYNAMIC) {
+@@ -1938,6 +1977,7 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
+ 		pair.pair_mask = RSE::INSTANCE_GEOMETRY_MASK | (1 << RSE::INSTANCE_LIGHT);
+ 		pair.bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
+ 		pair.bvh2 = &p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES];
++		pair.bvh3 = &p_instance->scenario->indexers[Scenario::INDEXER_FREE_LAMPS];
+ 	}
+ 
+ 	pair.pair();
+@@ -1960,10 +2000,11 @@ void RendererSceneCull::_unpair_instance(Instance *p_instance) {
+ 	if ((1 << p_instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) {
+ 		p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY].remove(p_instance->indexer_id);
+ 	} else {
+-		p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES].remove(p_instance->indexer_id);
++		p_instance->scenario->indexers[p_instance->bc_free_lamp ? Scenario::INDEXER_FREE_LAMPS : Scenario::INDEXER_VOLUMES].remove(p_instance->indexer_id);
+ 	}
+ 
+ 	p_instance->indexer_id = DynamicBVH::ID();
++	p_instance->bc_free_lamp = false;
+ 
+ 	//replace this by last
+ 	int32_t swap_with_index = p_instance->scenario->instance_data.size() - 1;
+@@ -2178,6 +2219,16 @@ void RendererSceneCull::_update_instance_lightmap_captures(Instance *p_instance)
  void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_index, Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect) {
  	// For later tight culling, the light culler needs to know the details of the directional light.
  	light_culler->prepare_directional_light_begin(p_instance, p_shadow_index);
@@ -6113,7 +6272,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  
  	InstanceLightData *light = static_cast<InstanceLightData *>(p_instance->base_data);
  
-@@ -2227,9 +2247,25 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
+@@ -2227,9 +2278,25 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
  	cull.shadows[p_shadow_index].light_instance = light->instance;
  	cull.shadows[p_shadow_index].caster_mask = RSG::light_storage->light_get_shadow_caster_mask(p_instance->base);
  
@@ -6139,7 +6298,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  		// setup a camera matrix for that range!
  		Projection camera_matrix;
  
-@@ -2241,7 +2277,38 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
+@@ -2241,7 +2308,38 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
  			camera_matrix.set_orthogonal(vp_he.y * 2.0, aspect, distances[(i == 0 || !overlap) ? i : i - 1], distances[i + 1], false);
  		} else {
  			real_t fov = p_cam_projection.get_fov(); //this is actually yfov, because set aspect tries to keep it
@@ -6179,7 +6338,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  		}
  
  		Vector<Plane> receiver_frustum_planes = camera_matrix.get_projection_planes(p_cam_transform);
-@@ -2252,6 +2319,19 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
+@@ -2252,6 +2350,19 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
  		ERR_CONTINUE(!res);
  
  		light_culler->prepare_directional_light_cascade(p_shadow_index, i, receiver_frustum_planes, endpoints);
@@ -6199,7 +6358,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  
  		// obtain the light frustum ranges (given endpoints)
  
-@@ -2392,9 +2472,22 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
+@@ -2392,9 +2503,22 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
  			cull.shadows[p_shadow_index].cascades[i].zfar = z_max - z_min_cam;
  			cull.shadows[p_shadow_index].cascades[i].split = distances[i + 1];
  			cull.shadows[p_shadow_index].cascades[i].shadow_texel_size = radius * 2.0 / texture_size;
@@ -6222,8 +6381,73 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  		}
  	}
  }
-@@ -2957,6 +3050,9 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
- 			if ((LAYER_CHECK && IN_FRUSTUM(cull_data.cull->frustum) && VIS_CHECK && !OCCLUSION_CULLED) || (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_ALL_CULLING)) {
+@@ -2907,6 +3031,35 @@ bool RendererSceneCull::_visibility_parent_check(const CullData &p_cull_data, co
+ 	return ((parent_flags & InstanceData::FLAG_VISIBILITY_DEPENDENCY_NEEDS_CHECK) == InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE) || (parent_flags & InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN);
+ }
+ 
++void RendererSceneCull::_bc_fill_view_test() {
++	view_test_switch.refresh();
++	free_lamps_switch.refresh();
++	cull.view_test_ready = false;
++	if (!view_test_switch.enabled() || !BcViewTest::pays()) {
++		return;
++	}
++	cull.view_test.clear();
++	if (!cull.view_test.add(cull.frustum)) {
++		return;
++	}
++	uint32_t bit = 1;
++	for (uint32_t j = 0; j < cull.shadow_count; j++) {
++		for (uint32_t k = 0; k < cull.shadows[j].cascade_count; k++) {
++			cull.cascade_bit[j][k] = 0;
++			if (cull.shadows[j].cascades[k].reuse) {
++				continue;
++			}
++			if (!cull.view_test.add(cull.shadows[j].cascades[k].frustum)) {
++				return;
++			}
++			bit <<= 1;
++			cull.cascade_bit[j][k] = bit;
++		}
++	}
++	cull.view_test.finish();
++	cull.view_test_ready = true;
++}
++
+ void RendererSceneCull::_scene_cull_threaded(uint32_t p_thread, CullData *cull_data) {
+ 	uint32_t cull_total = cull_data->scenario->instance_data.size();
+ 	uint32_t total_threads = WorkerThreadPool::get_singleton()->get_thread_count();
+@@ -2938,7 +3091,24 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
+ 	float z_near = cull_data.camera_matrix->get_z_near();
+ 	bool is_orthogonal = cull_data.camera_matrix->is_orthogonal();
+ 
++	const bool view_test = cull_data.cull->view_test_ready;
++	const bool skip_unseen = view_test && cull_data.cull->sdfgi.region_count == 0 && !cull_data.scenario->bc_draws_unseen;
++	uint8_t seen[BcViewTest::BATCH];
++
+ 	for (uint64_t i = p_from; i < p_to; i++) {
++		uint32_t in_view = 0;
++		if (view_test) {
++			// The bounds lie one after the other within a page, and a page is a whole number of batches.
++			const uint32_t place = i % BcViewTest::BATCH;
++			if (place == 0 || i == p_from) {
++				cull_data.cull->view_test.look(cull_data.scenario->instance_aabbs[i].bounds, MIN(uint64_t(BcViewTest::BATCH - place), p_to - i), seen + place);
++			}
++			in_view = seen[place];
++			if (in_view == 0 && skip_unseen) {
++				continue; // Outside of everything that is rendered, as most of a large world is.
++			}
++		}
++
+ 		bool mesh_visible = false;
+ 
+ 		InstanceData &idata = cull_data.scenario->instance_data[i];
+@@ -2954,9 +3124,12 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
+ #define OCCLUSION_CULLED (cull_data.occlusion_buffer != nullptr && (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_OCCLUSION_CULLING) == 0 && cull_data.occlusion_buffer->is_occluded(cull_data.scenario->instance_aabbs[i].bounds, cull_data.cam_transform.origin, inv_cam_transform, *cull_data.camera_matrix, z_near, is_orthogonal, cull_data.scenario->instance_data[i].occlusion_timeout))
+ 
+ 		if (!HIDDEN_BY_VISIBILITY_CHECKS) {
+-			if ((LAYER_CHECK && IN_FRUSTUM(cull_data.cull->frustum) && VIS_CHECK && !OCCLUSION_CULLED) || (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_ALL_CULLING)) {
++			if ((LAYER_CHECK && (view_test ? (in_view & 1) != 0 : IN_FRUSTUM(cull_data.cull->frustum)) && VIS_CHECK && !OCCLUSION_CULLED) || (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_ALL_CULLING)) {
  				uint32_t base_type = idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
  				if (base_type == RSE::INSTANCE_LIGHT) {
 +					if (cull_data.cull->skip_dark_lamps && RSG::light_storage->light_get_param(idata.base_rid, RSE::LIGHT_PARAM_ENERGY) == 0.0f && RSG::light_storage->light_get_type(idata.base_rid) != RSE::LIGHT_DIRECTIONAL) {
@@ -6232,7 +6456,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  					cull_result.lights.push_back(idata.instance);
  					cull_result.light_instances.push_back(RID::from_uint64(idata.instance_data_rid));
  					if (cull_data.shadow_atlas.is_valid() && RSG::light_storage->light_has_shadow(idata.base_rid)) {
-@@ -3259,6 +3355,9 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
+@@ -3259,17 +3432,27 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
  					}
  
  					if (keep) {
@@ -6242,17 +6466,27 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  						cull_result.geometry_instances.push_back(idata.instance_geometry);
  					}
  				}
-@@ -3266,6 +3365,9 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
+ 			}
  
- 			for (uint32_t j = 0; j < cull_data.cull->shadow_count; j++) {
+-			for (uint32_t j = 0; j < cull_data.cull->shadow_count; j++) {
++			const uint32_t shadow_count = view_test && in_view <= 1 ? 0 : cull_data.cull->shadow_count; // In none of the sun splits.
++			for (uint32_t j = 0; j < shadow_count; j++) {
  				for (uint32_t k = 0; k < cull_data.cull->shadows[j].cascade_count; k++) {
 +					if (cull_data.cull->shadows[j].cascades[k].reuse) {
++						continue;
++					}
++					if (view_test && !(in_view & cull_data.cull->cascade_bit[j][k])) {
 +						continue;
 +					}
  					if (!light_culler->cull_directional_light(cull_data.scenario->instance_aabbs[i], j, k)) { // pass the cascade index
  						continue;
  					}
-@@ -3318,6 +3420,37 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
+-					if (IN_FRUSTUM(cull_data.cull->shadows[j].cascades[k].frustum) && VIS_CHECK) {
++					if ((view_test || IN_FRUSTUM(cull_data.cull->shadows[j].cascades[k].frustum)) && VIS_CHECK) {
+ 						uint32_t base_type = idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
+ 
+ 						const bool is_inactive_particle = (base_type == RSE::INSTANCE_PARTICLES) && RSG::particles_storage->particles_is_inactive(idata.base_rid);
+@@ -3318,6 +3501,37 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
  	}
  }
  
@@ -6290,7 +6524,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  void RendererSceneCull::_scene_particles_set_view_axis(RID p_particles, const Vector3 &p_axis, const Vector3 &p_up_axis) {
  	RSG::particles_storage->particles_set_view_axis(p_particles, p_axis, p_up_axis);
  }
-@@ -3380,6 +3513,9 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+@@ -3380,6 +3594,9 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
  	Vector<Plane> planes = p_camera_data->main_projection.get_projection_planes(p_camera_data->main_transform);
  	cull.frustum = Frustum(planes);
  
@@ -6300,7 +6534,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  	Vector<RID> directional_lights;
  	// directional lights
  	{
-@@ -3411,6 +3547,24 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+@@ -3411,6 +3628,24 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
  
  		RSG::light_storage->set_directional_shadow_count(lights_with_shadow.size());
  
@@ -6325,7 +6559,15 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  		for (int i = 0; i < lights_with_shadow.size(); i++) {
  			_light_instance_setup_directional_shadow(i, lights_with_shadow[i], p_camera_data->main_transform, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_camera_data->vaspect);
  		}
-@@ -3481,6 +3635,21 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+@@ -3442,6 +3677,7 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+ 	}
+ 
+ 	scene_cull_result.clear();
++	_bc_fill_view_test();
+ 
+ 	{
+ 		uint64_t cull_from = 0;
+@@ -3481,6 +3717,21 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
  			_scene_cull(cull_data, scene_cull_result, cull_from, cull_to);
  		}
  
@@ -6347,7 +6589,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  #ifdef DEBUG_CULL_TIME
  		static float time_avg = 0;
  		static uint32_t time_count = 0;
-@@ -3510,11 +3679,16 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+@@ -3510,11 +3761,16 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
  				const Cull::Shadow::Cascade &c = cull.shadows[i].cascades[j];
  				//			print_line("shadow " + itos(i) + " cascade " + itos(j) + " elements: " + itos(c.cull_result.size()));
  				RSG::light_storage->light_instance_set_shadow_transform(cull.shadows[i].light_instance, c.projection, c.transform, c.zfar, c.split, j, c.shadow_texel_size, c.bias_scale, c.range_begin, c.uv_scale);
@@ -6365,7 +6607,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  				render_shadow_data[max_shadows_used].instances.merge_unordered(scene_cull_result.directional_shadows[i].cascade_geometry_instances[j]);
  				max_shadows_used++;
  			}
-@@ -3663,6 +3837,11 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+@@ -3663,6 +3919,11 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
  				if (_light_instance_update_shadow(ins, p_camera_data->main_transform, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_camera_data->vaspect, p_shadow_atlas, scenario, p_screen_mesh_lod_threshold, p_visible_layers)) {
  					light->make_shadow_dirty();
  				}
@@ -6377,7 +6619,7 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  				RENDER_TIMESTAMP("< Render Light3D " + itos(i));
  			} else {
  				if (redraw) {
-@@ -3739,6 +3918,8 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+@@ -3739,6 +4000,8 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
  
  	for (uint32_t i = 0; i < max_shadows_used; i++) {
  		render_shadow_data[i].instances.clear();
@@ -6386,19 +6628,77 @@ index 1b887997a6b6b551646fddcb1a6a5cb214ab8dbc..e49c5f131613f7c1f7aa2108eea7dbee
  	}
  	max_shadows_used = 0;
  
+@@ -4400,7 +4663,8 @@ void RendererSceneCull::update() {
+ 	for (uint32_t i = 0; i < rid_count; i++) {
+ 		Scenario *s = scenario_owner.get_or_null(rids[i]);
+ 		s->indexers[Scenario::INDEXER_GEOMETRY].optimize_incremental(indexer_update_iterations);
+-		s->indexers[Scenario::INDEXER_VOLUMES].optimize_incremental(indexer_update_iterations);
++		// These two were one tree, so they share its work.
++		s->indexers[Engine::get_singleton()->get_frames_drawn() & 1 ? Scenario::INDEXER_FREE_LAMPS : Scenario::INDEXER_VOLUMES].optimize_incremental(indexer_update_iterations);
+ 	}
+ 	scene_render->update();
+ 	update_dirty_instances();
 diff --git a/servers/rendering/renderer_scene_cull.h b/servers/rendering/renderer_scene_cull.h
-index 7d33f931d0d8088f0708c3b57f90c01875b6139d..76cc68de0158df3fc8a680f5e7cc5c369dcf148a 100644
+index 7d33f931d0d8088f0708c3b57f90c01875b6139d..c9331fbc1fd3494f43e6c01dd6dfd4b0f4e3e488 100644
 --- a/servers/rendering/renderer_scene_cull.h
 +++ b/servers/rendering/renderer_scene_cull.h
-@@ -43,6 +43,7 @@
+@@ -43,6 +43,8 @@
  #include "servers/rendering/renderer_scene_occlusion_cull.h"
  #include "servers/rendering/renderer_scene_render.h"
  #include "servers/rendering/rendering_method.h"
 +#include "servers/rendering/bc_shadow_ground.h"
++#include "servers/rendering/bc_view_test.h"
  #include "servers/rendering/rendering_server_globals.h"
  #include "servers/rendering/rendering_server_types.h"
  #include "servers/rendering/storage/utilities.h"
-@@ -904,7 +905,10 @@ public:
+@@ -335,6 +337,7 @@ public:
+ 		enum IndexerType {
+ 			INDEXER_GEOMETRY, //for geometry
+ 			INDEXER_VOLUMES, //for everything else
++			INDEXER_FREE_LAMPS, // Lamps that no geometry has to know about, see _bc_is_free_lamp().
+ 			INDEXER_MAX
+ 		};
+ 
+@@ -360,9 +363,12 @@ public:
+ 		PagedArray<InstanceData> instance_data;
+ 		VisibilityArray instance_visibility;
+ 
++		bool bc_draws_unseen = false; // Something in here has, or had, ignore_all_culling.
++
+ 		Scenario() {
+ 			indexers[INDEXER_GEOMETRY].set_index(INDEXER_GEOMETRY);
+ 			indexers[INDEXER_VOLUMES].set_index(INDEXER_VOLUMES);
++			indexers[INDEXER_FREE_LAMPS].set_index(INDEXER_FREE_LAMPS);
+ 			used_viewport_visibility_bits = 0;
+ 		}
+ 	};
+@@ -454,6 +460,7 @@ public:
+ 		RID self;
+ 		//scenario stuff
+ 		DynamicBVH::ID indexer_id;
++		bool bc_free_lamp = false; // indexer_id is one of INDEXER_FREE_LAMPS.
+ 		int32_t array_index = -1;
+ 		int32_t visibility_index = -1;
+ 		float visibility_range_begin = 0.0f;
+@@ -826,6 +833,7 @@ public:
+ 		SelfList<InstancePair>::List pairs_found;
+ 		DynamicBVH *bvh = nullptr;
+ 		DynamicBVH *bvh2 = nullptr; //some may need to cull in two
++		DynamicBVH *bvh3 = nullptr; // And one in the free lamps.
+ 		uint32_t pair_mask;
+ 		uint64_t pair_pass;
+ 
+@@ -850,6 +858,9 @@ public:
+ 			if (bvh2) {
+ 				bvh2->aabb_query(instance->transformed_aabb, *this);
+ 			}
++			if (bvh3) {
++				bvh3->aabb_query(instance->transformed_aabb, *this);
++			}
+ 			while (instance->pairs.first()) {
+ 				InstancePair *pair = instance->pairs.first()->self();
+ 				Instance *other_instance = instance == pair->a ? pair->b : pair->a;
+@@ -904,7 +915,10 @@ public:
  		PagedArray<RenderGeometryInstance *> sdfgi_region_geometry_instances[SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE];
  		PagedArray<RID> sdfgi_cascade_lights[SDFGI_MAX_CASCADES];
  
@@ -6409,7 +6709,7 @@ index 7d33f931d0d8088f0708c3b57f90c01875b6139d..76cc68de0158df3fc8a680f5e7cc5c36
  			geometry_instances.clear();
  			lights.clear();
  			light_instances.clear();
-@@ -955,6 +959,7 @@ public:
+@@ -955,6 +969,7 @@ public:
  		}
  
  		void append_from(InstanceCullResult &p_cull_result) {
@@ -6417,7 +6717,7 @@ index 7d33f931d0d8088f0708c3b57f90c01875b6139d..76cc68de0158df3fc8a680f5e7cc5c36
  			geometry_instances.merge_unordered(p_cull_result.geometry_instances);
  			lights.merge_unordered(p_cull_result.lights);
  			light_instances.merge_unordered(p_cull_result.light_instances);
-@@ -1104,6 +1109,7 @@ public:
+@@ -1104,6 +1119,7 @@ public:
  				real_t bias_scale;
  				real_t range_begin;
  				Vector2 uv_scale;
@@ -6425,7 +6725,7 @@ index 7d33f931d0d8088f0708c3b57f90c01875b6139d..76cc68de0158df3fc8a680f5e7cc5c36
  
  			} cascades[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES]; //max 4 cascades
  			uint32_t cascade_count;
-@@ -1126,8 +1132,45 @@ public:
+@@ -1126,8 +1142,53 @@ public:
  		SpinLock lock;
  
  		Frustum frustum;
@@ -6433,8 +6733,16 @@ index 7d33f931d0d8088f0708c3b57f90c01875b6139d..76cc68de0158df3fc8a680f5e7cc5c36
 +		BcShadowGround shadow_ground;
 +
 +		bool skip_dark_lamps = false; // Leave out lamps with energy 0.
++
++		// The planes of the camera (bit 0) and of every sun split that is rendered (cascade_bit) in one go.
++		bool view_test_ready = false;
++		BcViewTest view_test;
++		uint32_t cascade_bit[RendererSceneRender::MAX_DIRECTIONAL_LIGHTS][RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES];
  	} cull;
  
++	void _bc_fill_view_test();
++	bool _bc_is_free_lamp(const Instance *p_lamp) const;
++
 +	void _shadow_ground_filter(uint32_t p_ring, InstanceCullResult *p_result);
 +
 +	// Render the two far splits of the sun shadow in turns, one per frame.

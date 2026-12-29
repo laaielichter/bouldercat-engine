@@ -100,6 +100,10 @@ String BouldercatDLSS::get_message() const {
 	return String::utf8(BcStreamline::get_message());
 }
 
+String BouldercatDLSS::get_framegen_reason() const {
+	return String::utf8(BcStreamline::get_framegen_reason());
+}
+
 void BouldercatDLSS::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("can_dlss"), &BouldercatDLSS::can_dlss);
 	ClassDB::bind_method(D_METHOD("can_framegen"), &BouldercatDLSS::can_framegen);
@@ -123,6 +127,7 @@ void BouldercatDLSS::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_real_fps"), &BouldercatDLSS::get_real_fps);
 	ClassDB::bind_method(D_METHOD("get_presented_fps"), &BouldercatDLSS::get_presented_fps);
 	ClassDB::bind_method(D_METHOD("get_message"), &BouldercatDLSS::get_message);
+	ClassDB::bind_method(D_METHOD("get_framegen_reason"), &BouldercatDLSS::get_framegen_reason);
 }
 
 BouldercatDLSS::BouldercatDLSS() {

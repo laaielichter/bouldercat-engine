@@ -18,6 +18,14 @@ First version, experimental.
 - Template `racing`: three laps around an island against five rivals, with slides that give a boost, from the afternoon into the
   night. Its track is a list of places: `docs/racing-games.md`.
 
+Engine, 2026-12-29:
+
+- Repaired: with SSAO or SSIL the last row or column of the picture stayed dark at some sizes, such as 1920 wide or 960 high.
+  Godot has this too. It showed most with DLSS or FSR in the Quality mode.
+- `view_test` and `free_lamps`: less work for the processor in worlds with many objects and moving lamps, with the same picture.
+- `BouldercatDLSS.get_framegen_reason()` tells why no extra frames are made.
+- `tests/measure/measure.py` measures the engine on a real graphics card: `docs/measuring.md`.
+
 Added for finding mistakes:
 
 - `agent_rules()`: what must hold in every frame of a game, checked by `run`, `test`, `shot`, `play` and `fuzz`: `docs/testing.md`.

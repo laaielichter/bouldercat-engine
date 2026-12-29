@@ -182,6 +182,24 @@
    "what": "Skips lamps that give no light."
   },
   {
+   "name": "free_lamps",
+   "default": true,
+   "group": "drawing",
+   "platform": "all",
+   "startup_only": false,
+   "image": "same",
+   "what": "Lamps without a shadow, projector or soft edge are not paired with the objects around them. Nothing uses those pairs in Forward+, and every move made them again."
+  },
+  {
+   "name": "view_test",
+   "default": true,
+   "group": "drawing",
+   "platform": "all",
+   "startup_only": false,
+   "image": "same",
+   "what": "Tests each object against the camera and all splits of the sun shadow at once, 8 planes at a time. Only on processors with AVX2; others go plane by plane."
+  },
+  {
    "name": "recording",
    "default": true,
    "group": "drawing",

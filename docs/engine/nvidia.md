@@ -42,6 +42,7 @@ func _ready() -> void:
 | `set_reflex(mode)` | 0 off, 1 on, 2 on with boost |
 | `set_target_fps(fps)` | limit including extra frames; by default just below the refresh rate |
 | `get_real_fps()`, `get_presented_fps()` | without and with extra frames |
+| `get_framegen_reason()` | `"on"`, or why no extra frames are made. NVIDIA makes none while the window is not in the foreground |
 | `get_message()` | why something doesn't work |
 
 Say in your game which of the two frame rates you show. Extra frames look smoother, but don't make the game respond faster.

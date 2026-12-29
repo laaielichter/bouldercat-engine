@@ -82,6 +82,7 @@ More than 10 percent extra gives the error `heavier` and stops the pull request;
 
 `tests/measure/measure.py` measures DLSS in each mode, the switches of the engine off and on, what each effect costs, and how many
 triangles the card can take, in turns. It takes about 25 minutes, and its windows have to stay in front.
+If Windows keeps the window for the extra frames behind the others, the log asks for a click on it.
 
 ```sh
 python tests/measure/measure.py . path/to/engine ../results
