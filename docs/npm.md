@@ -21,5 +21,5 @@ Or `npm install -g bouldercat`, and then `bouldercat <command>` in every folder.
 
 ## A new version
 
-For the maintainer: raise the number in `package.json` and `tools/bouldercat/__init__.py`, describe it in `CHANGELOG.md`, and
+For the maintainer: raise the number in `package.json`, `server.json` (twice) and `tools/bouldercat/__init__.py`, describe it in `CHANGELOG.md`, and
 start the workflow `npm` on `main`. npm trusts that workflow, so there is no token.

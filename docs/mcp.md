@@ -17,6 +17,13 @@ With the [npm package](npm.md) no path is needed:
 {"mcpServers": {"bouldercat": {"command": "npx", "args": ["-y", "bouldercat", "mcp", "--root", "/path/to/my/games"]}}}
 ```
 
+Claude Code and Codex have a command for it:
+
+```sh
+claude mcp add bouldercat -- npx -y bouldercat mcp --root /path/to/my/games
+codex mcp add bouldercat -- npx -y bouldercat mcp --root /path/to/my/games
+```
+
 On Windows, without npm: `"command": "py"` and the path of `bouldercat` as the first argument.
 
 ## Tools

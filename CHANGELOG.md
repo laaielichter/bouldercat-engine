@@ -10,6 +10,7 @@ First version, experimental.
 - Templates: 2d, 3d, world and balance.
 - A game made with `new` starts with the logo of Bouldercat, also on the official Godot. See `docs/writing-games.md`.
 
+- An example, `examples/downhill`: a finished game made by an agent, with a script that plays it. It can be played on the website.
 - An npm package, version 0.1.0: `npx bouldercat <command>`. See `docs/npm.md`.
 
 Added for every computer:

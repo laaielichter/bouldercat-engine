@@ -184,6 +184,12 @@ class WithEngine(unittest.TestCase):
                 self.assertEqual(answer["problems"], [], (template, command))
             self.assertGreater(answer["data"]["passed"], 0)
 
+    def test_example(self) -> None:
+        path = self.folder / "downhill"
+        shutil.copytree(REPO / "examples" / "downhill", path, ignore=shutil.ignore_patterns(".godot", ".bouldercat"))
+        for command in ("check", "run", "test"):
+            self.assertEqual(run(command, str(path))["problems"], [], command)
+
     def test_errors_have_a_place(self) -> None:
         path = Path(self.new("2d"))
         (path / "broken.gd").write_text("extends Node\n\n\nfunc _ready() -> void:\n\tprint(nothing_here)\n", encoding="utf-8")

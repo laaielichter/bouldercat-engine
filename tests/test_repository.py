@@ -77,6 +77,13 @@ class Repository(unittest.TestCase):
     def test_npm_package_has_the_same_version(self) -> None:
         self.assertEqual(json.loads((REPO / "package.json").read_text(encoding="utf-8"))["version"], __version__)
 
+    def test_mcp_registry_describes_the_npm_package(self) -> None:
+        package = json.loads((REPO / "package.json").read_text(encoding="utf-8"))
+        server = json.loads((REPO / "server.json").read_text(encoding="utf-8"))
+        self.assertEqual(server["name"], package["mcpName"])
+        self.assertEqual([server["version"], server["packages"][0]["version"]], [package["version"]] * 2)
+        self.assertLessEqual(len(server["description"]), 100)
+
     def test_templates_match_the_mcp_tool(self) -> None:
         tool = next(t for t in mcp.TOOLS if t["name"] == "new")
         self.assertEqual(sorted(tool["inputSchema"]["properties"]["template"]["enum"]), sorted(p.name for p in (REPO / "templates").iterdir()))
