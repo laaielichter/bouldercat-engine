@@ -11,13 +11,7 @@ Most programs take this shape of configuration:
 {"mcpServers": {"bouldercat": {"command": "/path/to/bouldercat-engine/bouldercat", "args": ["mcp", "--root", "/path/to/my/games"]}}}
 ```
 
-With the [npm package](npm.md) no path is needed:
-
-```json
-{"mcpServers": {"bouldercat": {"command": "npx", "args": ["-y", "bouldercat", "mcp", "--root", "/path/to/my/games"]}}}
-```
-
-On Windows, without npm: `"command": "py"` and the path of `bouldercat` as the first argument.
+On Windows: `"command": "py"` and the path of `bouldercat` as the first argument.
 
 ## Tools
 

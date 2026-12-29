@@ -30,9 +30,6 @@ cd bouldercat-engine
 ./bouldercat play my_game --steps '[{"frames": 60, "actions": ["move_forward"], "image": true}]'
 ```
 
-With Node.js you can skip Git, and write `npx bouldercat <command>` instead: [the npm package](docs/npm.md). You still need
-Python.
-
 On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an agent? Say: *read AGENTS.md and make a game*.
 
 ## For which agents
