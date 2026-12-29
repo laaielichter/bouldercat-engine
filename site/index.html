@@ -10,7 +10,7 @@
 <meta property="og:site_name" content="Bouldercat Engine">
 <meta property="og:url" content="https://laaielichter.github.io/bouldercat-engine/">
 <meta property="og:title" content="Bouldercat Engine: a game engine made for AI agents">
-<meta property="og:description" content="Make, test and play games through one command, with answers in JSON. Free, MIT licensed, based on Godot 4.8. Play a game an agent made.">
+<meta property="og:description" content="Make, test and play games through one command, with answers in JSON. Free, MIT licensed, based on Godot 4.8, with support for DLSS, FSR and XeSS built in.">
 <meta property="og:image" content="https://laaielichter.github.io/bouldercat-engine/img/social.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
@@ -83,6 +83,9 @@ td { padding: 0.6rem 0.6rem; vertical-align: top; border-top: 1px solid #2b2e35;
 td:first-child { width: 2.6rem; font-family: var(--mono); font-size: 0.9rem; }
 .here { background: var(--clay); color: var(--night); }
 
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3rem clamp(2rem, 5vw, 5rem); margin-top: 2rem; }
+.cards img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 1rem; margin-bottom: 1rem; }
+
 .kinds { background: #fff; }
 .names { list-style: none; display: flex; flex-wrap: wrap; gap: 0.6rem; max-width: none; padding: 0; margin: 1.5rem 0; }
 .names li { margin: 0; padding: 0.35rem 1rem; border: 2px solid var(--night); border-radius: 0.8rem; font: 700 1.05rem/1.5 Gabarito, system-ui, sans-serif; }
@@ -109,7 +112,7 @@ footer { background: var(--night); color: #c3c2bd; font-size: 0.95rem; }
 footer.band { padding-top: 2.5rem; padding-bottom: 2.5rem; }
 footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 @media (max-width: 52rem) {
-  .open, .screen, .halves, dl { grid-template-columns: minmax(0, 1fr); }
+  .open, .screen, .halves, .cards, dl { grid-template-columns: minmax(0, 1fr); }
   .words { padding-bottom: 0; }
   .ground { x: -2000px; }
   .talk { min-height: 19rem; }
@@ -122,14 +125,14 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 <header class="band hero">
 <nav aria-label="Main">
 <a class="brand" href="#top" id="top">Bouldercat Engine</a>
-<a href="#game">Game</a><a href="#play">Play</a><a href="#errors">Errors</a><a href="#debug">Debug</a><a href="#connect">Connect</a><a href="#engine">Engine</a><a href="#start">Start</a><a href="#join">Join in</a>
+<a href="#play">Play</a><a href="#errors">Errors</a><a href="#debug">Debug</a><a href="#engine">Engine</a><a href="#connect">Connect</a><a href="#examples">Examples</a><a href="#start">Start</a><a href="#join">Join in</a>
 <a class="keep" href="https://github.com/laaielichter/bouldercat-engine">GitHub</a>
 </nav>
 <div class="open">
 <div class="words">
 <h1>A game engine made for AI agents</h1>
-<p>Make, test, play and measure games through one command. Every answer is JSON that says what went wrong, and where. Based on Godot 4.8.</p>
-<div class="row"><a class="button full" href="#start">Make a game</a><a class="button" href="#game">Play one an agent made</a></div>
+<p>Your agent builds, plays, sees, debugs and measures a game through one command, with answers in JSON. Based on Godot 4.8, with support for DLSS, FSR and XeSS built in.</p>
+<div class="row"><a class="button full" href="#start">Give it to your agent</a><a class="button" href="#play">See what it can do</a></div>
 </div>
 <div class="stage">
 <svg viewBox="0 0 640 500" role="img" aria-label="A cat's head slides left and right to keep a pole upright on top of it">
@@ -145,69 +148,6 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 </div>
 </header>
 <main>
-<section class="band" id="game">
-<div class="halves">
-<a id="cover" href="downhill/"><img src="img/downhill.webp" width="960" height="540" style="display:block;width:100%;height:auto;border-radius:1rem" alt="A white cat stands on a boulder that rolls over striped orange hills"></a>
-<div>
-<h2>An agent made this game</h2>
-<p>A cat, a boulder and an avalanche. Claude wrote every line, shape and sound with the commands on this page, and played it to see whether it was right. No editor was opened.</p>
-<div class="row"><a class="button full" href="downhill/">Play it here</a><a class="button" href="https://github.com/laaielichter/bouldercat-engine/tree/main/examples/downhill">See the source</a></div>
-<p class="small" style="margin-top:1rem">One button: space, mouse or finger. It loads about 10 MB. It runs on Godot (<a href="https://github.com/laaielichter/bouldercat-engine/blob/main/licenses/godot.txt">MIT license</a>).</p>
-</div>
-</div>
-</section>
-
-<section class="band" id="platformer">
-<div class="halves">
-<div>
-<h2>Start from a game that already plays well</h2>
-<p><code>new my_game --template platformer</code> gives you this one: jumping that forgives a press that is a little late or early, enemies, lanterns and a finish. The level is text, so an agent can read it and draw a new one.</p>
-<p>In the picture a test plays the level to the end. It sees no pictures, only the text around the cat. After a change of the level it plays again, so a gap that became too wide comes out at once.</p>
-<div class="row"><a class="button full" href="platformer/">Play it here</a><a class="button" href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/platform-games.md">How it works</a></div>
-<p class="small" style="margin-top:1rem">Arrows and space, a gamepad or fingers. It loads about 10 MB.</p>
-</div>
-<a href="platformer/"><picture><source srcset="img/platformer-still.webp" media="(prefers-reduced-motion: reduce)"><img src="img/platformer.webp" width="560" height="315" loading="lazy" style="display:block;width:100%;height:auto;border-radius:1rem" alt="An orange cat runs and jumps over gaps, spikes and purple creatures to a flag, before hills in the evening sun"></picture></a>
-</div>
-</section>
-
-<section class="band" id="racing">
-<div class="halves">
-<a href="racing/"><picture><source srcset="img/racing-still.webp" media="(prefers-reduced-motion: reduce)"><img src="img/racing.webp" width="560" height="315" loading="lazy" style="display:block;width:100%;height:auto;border-radius:1rem" alt="A red car slides through hairpins on an island and passes its rivals, in the afternoon, at sunset and at night"></picture></a>
-<div>
-<h2>Or from a race into the night</h2>
-<p><code>new my_game --template racing</code> gives you an island, a road over its hills and five rivals. The first lap is in the afternoon, the last one under the stars. There is no model, picture or sound file in it: everything you see and hear is made by scripts.</p>
-<p>The track is a list of 26 places on the map. Change one, and the road finds its way over the hills again, the trees make room, and a test drives a lap to see whether it still can be driven.</p>
-<div class="row"><a class="button full" href="racing/">Drive it here</a><a class="button" href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/racing-games.md">How it works</a></div>
-<p class="small" style="margin-top:1rem">Arrows and space to slide, a gamepad or fingers. It loads about 10 MB, and asks more of a phone than the games above.</p>
-</div>
-</div>
-</section>
-
-<section class="band" id="shooter">
-<div class="halves">
-<div>
-<h2>Or from robots on the roofs</h2>
-<p><code>new my_game --template shooter</code> gives you five waves of robots above the clouds, three weapons and a city that lights up when the night falls. Again without a model, picture or sound file.</p>
-<p>The map is letters in a script: a <code>#</code> is a wall, an <code>E</code> lets robots in. Change one, and a test tells you whether everything can still be reached, and whether the last wave can be won.</p>
-<div class="row"><a class="button full" href="shooter/">Play it here</a><a class="button" href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/shooters.md">How it works</a></div>
-<p class="small" style="margin-top:1rem">W, A, S, D and the mouse, a gamepad or fingers. It loads about 10 MB.</p>
-</div>
-<a href="shooter/"><picture><source srcset="img/shooter-still.webp" media="(prefers-reduced-motion: reduce)"><img src="img/shooter.webp" width="560" height="315" loading="lazy" style="display:block;width:100%;height:auto;border-radius:1rem" alt="Seen through the eyes of the player: robots are shot on the roofs of a city, in the evening and at night"></picture></a>
-</div>
-</section>
-
-<section class="band" id="looks">
-<div class="halves">
-<picture><source srcset="img/looks.webp" media="(prefers-reduced-motion: reduce)"><img src="img/looks-film.webp" width="560" height="315" loading="lazy" style="display:block;width:100%;height:auto;border-radius:1rem" alt="The same race goes on while it changes from a comic into pixels, ink, a cartoon, a painting, a black and white film, an old television and a color film"></picture>
-<div>
-<h2>One node, another look</h2>
-<p>Parts from different places rarely fit together. <code>BcLook</code> draws the whole game in one style: as a film, a cartoon, a comic, with ink, paint or pixels, or on an old television. Texts and buttons stay sharp.</p>
-<p>It works in 2D and 3D, in every renderer and in the browser. Press L in <a href="racing/">the race</a> or <a href="shooter/">on the roofs</a> to try them all.</p>
-<p><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/looks.md">How it works</a></p>
-</div>
-</div>
-</section>
-
 <section class="band replay" id="play">
 <h2>The game waits for the agent</h2>
 <p>Between two steps the game stands still. Thinking for a minute costs the game no time, so a slow model can play a fast game. This is a real session in the 3D template: walk to the light.</p>
@@ -268,6 +208,34 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 </div>
 </section>
 
+<section class="band" id="engine">
+<h2>Godot 4.8, with more in it</h2>
+<p>Bouldercat Engine is Godot 4.8 with changes that official Godot doesn't have, each with a switch. Your Godot 4.8 projects open unchanged.</p>
+<dl>
+<div><dt>NVIDIA RTX</dt><dd>DLSS, DLAA, Frame Generation and Reflex, on Windows. <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/engine/nvidia.md">How to turn it on</a></dd></div>
+<div><dt>AMD and Intel</dt><dd>FSR 4.1 and XeSS 3, on Windows. The engine picks the one that belongs to the card of the player. <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/engine/upscalers.md">How it chooses</a></dd></div>
+<div><dt>Every graphics card with Vulkan</dt><dd>What is completely hidden behind something else is skipped, and of large groups only what is on screen is drawn.</dd></div>
+<div><dt>Every computer</dt><dd>Cheaper shadows of the sun, shaders that are built beside the game and remembered, and shorter calls between scripts.</dd></div>
+</dl>
+<p class="small" style="margin-top:1.75rem">The files of NVIDIA, AMD and Intel have their own licenses, so you download them yourself. DLSS, FSR and XeSS have not been tried on a real card in this version yet.</p>
+<div class="halves" style="margin-top:3rem">
+<div>
+<h3>Same picture, 66 million fewer triangles</h3>
+<div class="bars" role="img" aria-label="80 million triangles with the switches off, 14 million with the switches on" style="margin-top:1rem">
+<div class="line"><div class="bar"><span class="big">80 million, switches off</span></div></div>
+<div class="line"><div class="bar less"></div><span class="big">14 million, on</span></div>
+</div>
+<p class="small">Triangles drawn in our test scene with 5,500 trees and rocks. The pictures are the same, bit for bit. Measured on Linux without a graphics card, so this says nothing about frame rate yet.</p>
+</div>
+<div>
+<h3>An agent can control all of it</h3>
+<p><code>features</code> lists every switch, with what it does to the picture. <code>bench --compare hidden</code> measures one switch on and off. A script can choose the mode of DLSS, FSR or XeSS.</p>
+<p>You build this engine from source for now. Every command on this page also works with the official Godot 4.8, which <code>setup</code> downloads.</p>
+<p><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/engine/overview.md">Everything that is different</a></p>
+</div>
+</div>
+</section>
+
 <section class="band kinds" id="agents">
 <h2>For every kind of agent</h2>
 <p>Nothing depends on one company or model. It is a plain command line, plain text files and open standards.</p>
@@ -319,26 +287,45 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 </div>
 </section>
 
-<section class="band" id="engine">
+<section class="band" id="looks">
 <div class="halves">
+<picture><source srcset="img/looks.webp" media="(prefers-reduced-motion: reduce)"><img src="img/looks-film.webp" width="560" height="315" loading="lazy" style="display:block;width:100%;height:auto;border-radius:1rem" alt="The same race goes on while it changes from a comic into pixels, ink, a cartoon, a painting, a black and white film, an old television and a color film"></picture>
 <div>
-<h2>Same picture, 66 million fewer triangles</h2>
-<div class="bars" role="img" aria-label="80 million triangles with the switches off, 14 million with the switches on">
-<div class="line"><div class="bar"><span class="big">80 million, switches off</span></div></div>
-<div class="line"><div class="bar less"></div><span class="big">14 million, on</span></div>
+<h2>One node, another look</h2>
+<p>Parts from different places rarely fit together. <code>BcLook</code> draws the whole game in one style: as a film, a cartoon, a comic, with ink, paint or pixels, or on an old television. Texts and buttons stay sharp.</p>
+<p>It works in 2D and 3D, in every renderer and in the browser. Press L in <a href="racing/">the race</a> or <a href="shooter/">on the roofs</a> to try them all.</p>
+<p><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/looks.md">How it works</a></p>
 </div>
-<p class="small">Triangles drawn in our test scene with 5,500 trees and rocks. The pictures are the same, bit for bit. Measured on Linux without a graphics card, so this says nothing about frame rate yet.</p>
+</div>
+</section>
+
+<section class="band" id="examples">
+<h2>Examples to begin with</h2>
+<p>Three templates and a whole game, made with nothing but scripts. They run in your browser, on Godot (<a href="https://github.com/laaielichter/bouldercat-engine/blob/main/licenses/godot.txt">MIT license</a>), and load about 10 MB each.</p>
+<div class="cards">
+<div>
+<a href="platformer/"><picture><source srcset="img/platformer-still.webp" media="(prefers-reduced-motion: reduce)"><img src="img/platformer.webp" width="560" height="315" loading="lazy" alt="An orange cat runs and jumps over gaps, spikes and purple creatures to a flag, before hills in the evening sun"></picture></a>
+<h3>A platform game</h3>
+<p><code>--template platformer</code>. The level is text, so an agent can read it and draw a new one. A test plays it to the end, without pictures.</p>
+<div class="row"><a class="button" href="platformer/">Play</a><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/platform-games.md">How it works</a></div>
 </div>
 <div>
-<p>The tools work with the official Godot 4.8. Bouldercat Engine itself is Godot 4.8 with changes for speed, each with a switch, and you build it from source. Projects of Godot 4.8 open unchanged.</p>
-<ul>
-<li>Shadows, large groups of objects and shaders cost less work.</li>
-<li>The graphics card skips what is completely hidden behind something else.</li>
-<li>Calls between scripts take a shorter way.</li>
-<li>On Windows with an NVIDIA RTX card: DLSS, DLAA, Frame Generation and Reflex, with files you download from NVIDIA yourself.</li>
-<li>On other cards on Windows: FSR 4.1 of AMD or XeSS 3 of Intel, <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/engine/upscalers.md">chosen by the card</a>, also with files you download yourself. DLSS, FSR and XeSS have not been tried on a real card in this version yet.</li>
-</ul>
-<p><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/engine/overview.md">Everything that is different</a></p>
+<a href="racing/"><picture><source srcset="img/racing-still.webp" media="(prefers-reduced-motion: reduce)"><img src="img/racing.webp" width="560" height="315" loading="lazy" alt="A red car slides through hairpins on an island and passes its rivals, in the afternoon, at sunset and at night"></picture></a>
+<h3>A race</h3>
+<p><code>--template racing</code>. The track is a list of 26 places. Change one, and a test drives a lap to see whether it still can be driven.</p>
+<div class="row"><a class="button" href="racing/">Play</a><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/racing-games.md">How it works</a></div>
+</div>
+<div>
+<a href="shooter/"><picture><source srcset="img/shooter-still.webp" media="(prefers-reduced-motion: reduce)"><img src="img/shooter.webp" width="560" height="315" loading="lazy" alt="Seen through the eyes of the player: robots are shot on the roofs of a city, in the evening and at night"></picture></a>
+<h3>A shooter</h3>
+<p><code>--template shooter</code>. The map is letters in a script. A test tells whether everything can be reached and the last wave can be won.</p>
+<div class="row"><a class="button" href="shooter/">Play</a><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/shooters.md">How it works</a></div>
+</div>
+<div>
+<a href="downhill/"><img src="img/downhill.webp" width="960" height="540" loading="lazy" alt="A white cat stands on a boulder that rolls over striped orange hills"></a>
+<h3>A whole game by Claude</h3>
+<p>Every line, shape and sound was made with the commands on this page. No editor was opened. One button: space, mouse or finger.</p>
+<div class="row"><a class="button" href="downhill/">Play</a><a href="https://github.com/laaielichter/bouldercat-engine/tree/main/examples/downhill">How it works</a></div>
 </div>
 </div>
 </section>
