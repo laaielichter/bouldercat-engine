@@ -159,6 +159,20 @@ func fill(place: Vector3, radius: float) -> void:
 	_change(place, radius, 1.0)
 
 
+## For BcSave.
+func save_state() -> Dictionary:
+	return {"changes": changes}
+
+
+func load_state(state: Dictionary) -> void:
+	changes.assign(state.get("changes", []))
+	if _made: # Everything again.
+		for block: Block in _blocks.values():
+			_finish(block)
+			block.task = WorkerThreadPool.add_task(_make.bind(block, changes.duplicate()), true, "BcCaves")
+		_dirty.clear()
+
+
 func _change(place: Vector3, radius: float, way: float) -> void:
 	var change := PackedFloat32Array([place.x, place.y, place.z, radius, way])
 	changes.append(change)

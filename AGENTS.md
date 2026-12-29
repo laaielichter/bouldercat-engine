@@ -53,7 +53,7 @@ For people there is `--text`.
 | A finished game for Windows, Linux or the web | `docs/export.md` |
 | A game from the side with running and jumping | `docs/platform-games.md` |
 | Large open worlds: ground, caves, forests, water, crowds, sky and weather, loading in cells | `docs/open-worlds.md` |
-| Things that break, abilities, behavior of enemies, finding cover or a seat, natural movement | `docs/gameplay.md` |
+| Things that break, abilities, behavior of enemies, finding cover or a seat, natural movement, conversations, cameras, saving a game | `docs/gameplay.md` |
 | You know Unreal Engine 5: what to use here | `docs/unreal.md` |
 | Neural networks in a game, learning | `docs/neural-networks.md` |
 | Running well on every computer | `docs/every-computer.md` |

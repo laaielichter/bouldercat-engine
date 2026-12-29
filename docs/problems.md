@@ -28,6 +28,18 @@ during a collision or a name of Godot 3, the hint explains it in plain words.
 | `harness_failed` | the part of Bouldercat inside the game couldn't do its work. The message says why |
 | `no_graphics_card` | drawn with a simpler renderer, so 3D can look different: `docs/playing.md` |
 
+## Conversations
+
+About a file of `BcTalk`: `docs/gameplay.md`.
+
+| Code | What it means, and what to do |
+|---|---|
+| `talk_wrong` | a line that can't be read. The message says why |
+| `talk_leads_nowhere` | `-> name` or `visits(name)` of a place that isn't in the file |
+| `talk_unreachable` | a warning: the conversation never gets to this line or place |
+| `talk_loose_end` | a warning: it ends here because nothing says where it goes on. Write `-> end` if that is right |
+| `talk_unknown_value` | a warning: nothing ever sets this name. Mostly a typing error |
+
 ## Playing and pictures
 
 | Code | What it means, and what to do |

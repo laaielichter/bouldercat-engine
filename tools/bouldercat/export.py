@@ -20,7 +20,7 @@ PIN = json.loads((engine.ENGINE / "templates.json").read_text(encoding="utf-8"))
 PLATFORMS = {"windows": ("Windows Desktop", ".exe"), "linux": ("Linux", ".x86_64"), "web": ("Web", ".html")}
 LEAVE = shutil.ignore_patterns(".git", ".bouldercat")
 # Files that are not resources of the engine are only taken along when they are named.
-DATA = "*.json,*.txt,*.csv,*.cfg"
+DATA = "*.talk,*.json,*.txt,*.csv,*.cfg"
 
 
 class Remote(io.RawIOBase):

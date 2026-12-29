@@ -1,0 +1,44 @@
+# The man at the river.
+
+== start
+if visits(start) > 1
+	Joe (tired): You again, {player_name}.
+else
+	Joe: Good morning, {player_name}!
+	set met_joe = true
+if gold >= 5
+	Joe: Shall I take you across? That is 5 gold, and you have {gold}.
+	* Here you are.
+		set gold -= 5
+		event pay 5, "Joe"
+		-> across
+	* That is a lot of money. [once]
+		Joe: The water is cold, too.
+	* I am a friend of Anna. [if met_anna and not told_joe] [once]
+		set told_joe = true
+		Joe (glad): Then it is free!
+		-> across
+	* Goodbye. -> end
+	if you wait any longer, it gets dark.
+	-> start
+elif gold == 0:
+	: He looks at your empty hands.
+	-> end
+else:
+	Joe: Come back when you have 5 gold.
+	-> end
+
+== across
+The boat creaks: this can't be right.
+event open_gate
+: Joe says: "We are there."
+-> end
+
+== in_the_water
+Joe (angry): Look out!
+-> end
+
+== jump
+event fall_in
+: This is never shown.
+-> end

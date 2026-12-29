@@ -138,7 +138,7 @@ The other templates are `2d`, `3d`, `world` and `balance`.
 ## Large worlds, and what Unreal has
 
 Every game made with `new` has building blocks that official Godot lacks: endless ground, caves you can dig in, forests by rules, a sea and flowing water,
-crowds, a sky with weather and a time of day, and a world that is loaded in cells ([more](docs/open-worlds.md)); things that break, abilities, behavior and natural movement ([more](docs/gameplay.md)).
+crowds, a sky with weather and a time of day, and a world that is loaded in cells ([more](docs/open-worlds.md)); things that break, abilities, behavior, natural movement, conversations, cameras, and saving a whole game ([more](docs/gameplay.md)).
 
 [Coming from Unreal Engine 5](docs/unreal.md) lists its functions, with what to use here and what is still missing.
 

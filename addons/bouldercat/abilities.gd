@@ -25,6 +25,7 @@ class Working:
 	var effect: BcEffect
 	var left := 0.0
 	var until_next := 0.0
+	var is_loaded := false # From a file, so the effect is another object with the same in it.
 
 
 ## A value with everything that works on it: (own + added) x multiplied.
@@ -51,6 +52,10 @@ func apply(effect: BcEffect) -> int:
 	if effect.duration == 0.0:
 		_change(_do_for_good.bind(effect))
 		return 0
+	for one in _working:
+		if one.is_loaded and _in_words(one.effect) == _in_words(effect):
+			one.effect = effect
+			one.is_loaded = false
 	var same := _working.filter(func(one: Working) -> bool: return one.effect == effect)
 	if same.size() >= effect.most:
 		var oldest: Working = same[0]
@@ -152,6 +157,45 @@ func describe() -> Dictionary:
 	for ability in abilities:
 		possible[ability.name] = why_not(ability.name)
 	return {"values": now, "tags": _tags.keys(), "abilities": possible}
+
+
+## For BcSave.
+func save_state() -> Dictionary:
+	var working: Array[Dictionary] = []
+	for one in _working:
+		working.append({"id": one.id, "left": one.left, "until_next": one.until_next, "effect": _in_words(one.effect)})
+	return {"values": values, "tags": _tags, "cooldowns": _cooldowns, "working": working, "next_id": _next_id}
+
+
+func load_state(state: Dictionary) -> void:
+	var tags := _tags.keys()
+	_change(func() -> void:
+		values.assign(state.get("values", {}))
+		_cooldowns.assign(state.get("cooldowns", {}))
+		_tags.assign(state.get("tags", {}))
+		_next_id = state.get("next_id", 1)
+		_working.clear()
+		for kept: Dictionary in state.get("working", []):
+			var one := Working.new()
+			one.id = kept.id
+			one.left = kept.left
+			one.until_next = kept.until_next
+			one.effect = BcEffect.new()
+			for what: String in kept.effect:
+				if what in one.effect:
+					one.effect.set(what, kept.effect[what])
+			one.is_loaded = true
+			_working.append(one))
+	for tag: StringName in tags:
+		if not _tags.has(tag):
+			tag_removed.emit(tag)
+	for tag: StringName in _tags:
+		if not tags.has(tag):
+			tag_added.emit(tag)
+
+
+static func _in_words(effect: BcEffect) -> Dictionary:
+	return {"duration": effect.duration, "period": effect.period, "add": effect.add, "multiply": effect.multiply, "tags": effect.tags, "most": effect.most, "blocked_by": effect.blocked_by}
 
 
 func _ability(which: StringName) -> BcAbility:

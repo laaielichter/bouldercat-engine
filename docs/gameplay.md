@@ -1,4 +1,4 @@
-# Breaking, abilities, behavior and movement
+# Breaking, abilities, behavior, movement, conversations, cameras and saving
 
 Building blocks that many games need. They are in `addons/bouldercat`, so a game made with `new` has them, and they work in
 the official Godot too.
@@ -267,3 +267,183 @@ Characters with the same library share the table of moments. For those 19,496 mo
 that while loading. Looking in it, ten times per second for each character, took 0.6 ms in the middle case and 4.5 ms at worst;
 any other frame 0.1 ms. That was on one thread of a 2.3 GHz server processor. Characters don't all look in the same frame.
 It doesn't put feet on stairs or slopes; add a `TwoBoneIK3D` for that.
+
+## Conversations
+
+`BcTalk` reads a conversation from a text file and tells through signals what to show. The file is easy to write:
+
+```talk
+# Lines that begin with a # are for you.
+
+== start
+if visits(start) > 1
+	Joe (tired): You again, {player_name}.
+else
+	Joe: Good morning, {player_name}!
+	set met_joe = true
+Joe: Shall I take you across? That is 5 gold.
+* Here you are. [if gold >= 5]
+	set gold -= 5
+	event open_gate
+	-> across
+* How deep is the water? [once]
+	Joe: Deeper than you are tall.
+	-> start
+* Goodbye. -> end
+
+== across
+The boat creaks.
+: Joe says: "We are there."
+-> end
+```
+
+| | |
+|---|---|
+| `== name` | a place. The first one is where it begins, unless `start()` names another |
+| `Who (mood): text` | someone says something. The mood can be left out |
+| `text` or `: text` | a text of nobody. With `:` when it has a `:` itself, or begins with a word of this table |
+| `* text` | a choice, with what follows it below it. Behind it can be `[if ...]`, `[once]` and `-> name` |
+| `-> name`, `-> end` | goes to a place, or ends |
+| `if`, `elif`, `else` | with what belongs to it below it, as in GDScript |
+| `set name = value` | also `+=` and `-=` |
+| `event name 3, "sword"` | tells the game to do something: the signal `happened` |
+| `{gold}` | a value in a text |
+
+Conditions know numbers, texts, names, `visits(place)`, `+ - * / %`, comparisons, `and`, `or` and `not`. Nothing is run as code.
+
+```gdscript
+extends CanvasLayer
+# With a Label "Text", a VBoxContainer "Choices" and a BcTalk "Talk".
+
+@onready var talk: BcTalk = $Talk
+
+
+func _ready() -> void:
+	hide()
+	talk.game = owner # Its script has the variables gold and player_name. It can be an autoload too.
+	talk.said.connect(func(who: String, text: String, _mood: String) -> void:
+		show()
+		$Text.text = "%s: %s" % [who, text] if who else text
+		clear())
+	talk.asked.connect(func(choices: Array[String]) -> void:
+		for i in choices.size():
+			var button := Button.new()
+			button.text = choices[i]
+			button.pressed.connect(talk.choose.bind(i))
+			$Choices.add_child(button))
+	talk.happened.connect(func(what: String, with: Array) -> void: print(what, with))
+	talk.ended.connect(hide)
+
+
+func clear() -> void:
+	for button in $Choices.get_children():
+		button.queue_free()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_accept"):
+		talk.next() # Does nothing while there are choices.
+```
+
+`talk.start("res://talks/joe.talk")` begins it.
+
+- A name such as `gold` is a variable of the script of `talk.game`, when it has one by that name. All others are in
+  `talk.values`, and count as 0, false or empty until they are set.
+- Choices come together with the text before them. `current()` gives what is on the screen, for `agent_state()`.
+- `check` finds a `->` that leads nowhere, lines that are never reached, an end without `-> end`, and names that nothing sets.
+- To translate, use the texts as keys, with `{gold}` and all. `BcTalk.texts_in(file)` lists them.
+- `BcSave` keeps the values, what was seen, and where the conversation is.
+
+## A camera that follows
+
+`BcCamera2D` and `BcCamera3D` are a `Camera2D` and `Camera3D` with a script. Put one below the character, and it follows it.
+
+```
+[ext_resource type="Script" path="res://addons/bouldercat/camera_3d.gd" id="3"]
+
+[node name="Camera" type="Camera3D" parent="Player"]
+script = ExtResource("3")
+distance = 6.0
+pitch = -15.0
+```
+
+| | |
+|---|---|
+| `smooth` | about so many seconds it stays behind. 0 turns it off |
+| `ahead` | it looks where the character will be in so many seconds. Good for fast games: more than `smooth` |
+| `shake(strength)` | 0.2 for a light hit, 1 for an explosion nearby. `shake_size` or `shake_angle` is how far, `shake_seconds` how long |
+| `walls` | in 3D: the physics layers it doesn't go through. 0 turns it off. The character itself never counts |
+| `yaw`, `pitch`, `distance`, `height` | in 3D: from where it looks. Change `yaw` and `pitch` with the mouse |
+| `turn_behind` | in 3D: it turns to where the character goes, as behind a car |
+| `target` | something else than the parent. It glides there when you change it |
+| `snap()` | goes there at once, after a jump to another place |
+
+- It moves the same at every frame rate.
+- In 2D it stays within `limit_left` and the others, and keeps the place beside the character that you gave it.
+- `BcShake.amount` makes all shaking less, down to 0. Some players get sick from it, so put it in the settings of your game.
+- Thin things such as tree trunks make it jump forward for a moment. Give them a physics layer that isn't in `walls`.
+
+## Saving and loading a game
+
+`BcSave` keeps a whole game in one file and brings it back. It needs no node.
+
+```gdscript
+extends CharacterBody2D
+
+var health := 10
+
+
+# These names are properties of the node, so they are set again by themselves.
+func save_state() -> Dictionary:
+	return {"position": position, "velocity": velocity, "health": health}
+```
+
+Then anywhere, such as in a menu:
+
+```gdscript
+extends Control
+
+
+func _on_save_pressed() -> void:
+	BcSave.save_game("slot1", {"place": "The old mill"})
+
+
+func _on_continue_pressed() -> void:
+	if BcSave.load_game("slot1") != OK:
+		$Message.text = "This game can't be loaded."
+```
+
+`load_game()` opens the scene that was saved, at the end of the frame. Then:
+
+| | |
+|---|---|
+| A node with `save_state()` | gets its state back, also in an autoload. This is right after `_ready()` |
+| A node of the scene file that was taken away, such as a coin | is gone again. It needs no function for that |
+| A node with `save_state()` that was made during the game | is made again from its scene or script |
+| The blocks of `addons/bouldercat` | are as they were: cut trees, dug caves, water, weather, broken walls, effects, crowds, cells |
+| Everything else | is as it is at the start of the scene |
+
+- Whatever a script makes and can disappear needs `save_state()` in its topmost node, even if that gives only `{}`.
+- Make what the game starts with in `_ready()` itself, not a moment later. Give a node that holds others a name.
+- When setting properties isn't enough, write `load_state(state: Dictionary)` too. It gets what `save_state()` gave.
+- Only data can be saved: numbers, texts, vectors, lists. For another node, save `BcSave.path_of(target)`, and in
+  `load_state()` use `BcSave.node_at(state.target)`, which can be null. Both work only in these two functions.
+- To let chance go the same way after loading, keep the `state` of your `RandomNumberGenerator`.
+- `slots()` lists what can be loaded, the newest first, with the time and what you gave as second argument. `remove(slot)`
+  removes one.
+- A new file takes the place of the last one only when it is whole. The one before it is kept, and used when the last one is
+  broken. A file of somebody else can't run anything: it holds no code, and names only scenes and scripts of your game.
+- The files are in `user://saves`, as text with a line for each node, so you can read what was saved. When a new version of
+  your game needs something else in them, raise `BcSave.version` and change old ones in `BcSave.upgrade`.
+
+A test, in which `t.tree.current_scene` is the scene that is open now:
+
+```gdscript
+func test_health_is_kept(t) -> void:
+	var main: Node = await t.scene("res://main.tscn")
+	main.get_node("Player").health = 40
+	BcSave.save_game("test")
+	t.eq(BcSave.load_game("test"), OK)
+	await t.tree.scene_changed
+	t.eq(t.tree.current_scene.get_node("Player").health, 40)
+```

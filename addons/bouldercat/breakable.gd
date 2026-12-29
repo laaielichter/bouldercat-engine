@@ -89,6 +89,30 @@ func hit(place: Vector3, radius: float, push := 2.0) -> int:
 	return made.size()
 
 
+## For BcSave. Pieces that lie around are not kept.
+func save_state() -> Dictionary:
+	var loose := PackedInt32Array()
+	for i in _parts.size() if _in_pieces else 0:
+		if _parts[i].loose:
+			loose.append(i)
+	return {"loose": loose}
+
+
+func load_state(state: Dictionary) -> void:
+	var loose: PackedInt32Array = state.get("loose", PackedInt32Array())
+	if loose.is_empty() or not mesh:
+		return
+	_wait()
+	if not _in_pieces:
+		_go_to_pieces()
+	for i in loose:
+		if i >= 0 and i < _parts.size() and not _parts[i].loose:
+			_parts[i].loose = true
+			_parts[i].drawn.queue_free()
+			_parts[i].collision.queue_free()
+			_parts[i].collision.disabled = true
+
+
 ## How many pieces are still in place.
 func left() -> int:
 	_wait()

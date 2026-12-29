@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+
+config/name="Saving"
+run/main_scene="res://main.tscn"
+
+[autoload]
+
+Game="*res://game.gd"

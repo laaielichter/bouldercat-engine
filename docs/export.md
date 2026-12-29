@@ -15,8 +15,8 @@
 
 ## What goes along
 
-All scenes, scripts, pictures, sounds and other resources, and files that end in `.json`, `.txt`, `.csv` or `.cfg`, such as the
-network of `train`. Anything else that the game reads itself has to be named: `--include '*.bin,levels/*'`. The folder `tests/`
+All scenes, scripts, pictures, sounds and other resources, and files that end in `.talk`, `.json`, `.txt`, `.csv` or `.cfg`, such
+as the network of `train`. Anything else that the game reads itself has to be named: `--include '*.bin,levels/*'`. The folder `tests/`
 stays behind.
 
 ## Playing the web version

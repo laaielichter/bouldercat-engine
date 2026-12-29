@@ -247,12 +247,45 @@ func _check() -> void:
 		if resource == null:
 			_send({"event": "problem", "code": "not_loaded", "message": "%s could not be loaded." % path, "file": path})
 		counts[path.get_extension()] = int(counts.get(path.get_extension(), 0)) + 1
+	_check_talks(counts)
 	var main_scene := str(ProjectSettings.get_setting("application/run/main_scene", ""))
 	if main_scene.is_empty():
 		_send({"event": "problem", "severity": "warning", "code": "no_main_scene", "message": "The project has no main scene.", "file": "res://project.godot", "hint": "Set application/run/main_scene in project.godot."})
 	elif not ResourceLoader.exists(main_scene):
 		_send({"event": "problem", "code": "scene_not_found", "message": "The main scene %s does not exist." % main_scene, "file": "res://project.godot"})
 	_finish({"files": counts, "facts": _facts()})
+
+
+# The conversations of BcTalk. Names that a file uses have to be known somewhere, or they are typing errors.
+func _check_talks(counts: Dictionary) -> void:
+	var files := PackedStringArray()
+	_files("res://", ["talk"], files)
+	var script := load("res://addons/bouldercat/talk.gd") as GDScript if files and ResourceLoader.exists("res://addons/bouldercat/talk.gd") else null
+	if script == null or not script.can_instantiate():
+		return
+	counts["talk"] = files.size()
+	var others := PackedStringArray()
+	_files("res://", ["gd", "tscn", "tres"], others)
+	var words := {}
+	var word := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*")
+	for path in others:
+		if not path.begins_with("res://addons/bouldercat/"):
+			for found in word.search_all(FileAccess.get_file_as_string(path)):
+				words[found.get_string()] = true
+	for path in files:
+		words.merge(script.names_in(path).set)
+	for path in files:
+		for problem: Dictionary in script.problems_in(path):
+			_send(problem.merged({"event": "problem", "file": path}))
+		var names: Dictionary = script.names_in(path)
+		for name: String in names.used:
+			if not words.has(name):
+				_send({"event": "problem", "severity": "warning", "code": "talk_unknown_value", "message": "'%s' is never set, not in a conversation and not in a script." % name, "file": path, "line": names.used[name], "hint": "A typing error? Otherwise set it in BcTalk.values or as a variable of the script of BcTalk.game."})
+		var is_first := true
+		for place: String in names.places:
+			if not is_first and not names.reached.has(place) and not words.has(place):
+				_send({"event": "problem", "severity": "warning", "code": "talk_unreachable", "message": "Nothing goes to the place '%s'." % place, "file": path, "line": names.places[place], "hint": "Go there with '-> %s', or begin there with start(file, \"%s\")." % [place, place]})
+			is_first = false
 
 
 # What tools/bouldercat/scenes.py needs to find mistakes in the text of scenes: the classes they use, and every script.
@@ -427,6 +460,7 @@ class Tester:
 		var node: Node = packed.instantiate()
 		opened.append(node)
 		tree.root.add_child(node)
+		tree.current_scene = node # As in a real game, so that it can load another one.
 		await tree.process_frame
 		return node
 

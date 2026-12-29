@@ -23,6 +23,9 @@ signal cell_unloading(cell: Vector2i, node: Node3D)
 @export_dir var folder := ""
 ## Scenes named "3_-2_far.tscn" take the place of a cell from load_distance up to this distance. 0: none.
 @export var far_distance := 0.0
+## Whether a cell from the folder comes back as it was left: without what was taken away, and with the states of nodes that
+## have save_state(). See BcSave.
+@export var remember := true
 ## What the world is there for, usually the player. Empty: the current camera.
 @export var follow: Array[Node3D] = []
 
@@ -31,6 +34,7 @@ var _started: Dictionary[Vector2i, bool] = {} # What is being loaded.
 var _far: Dictionary[Vector2i, Node3D] = {}
 var _far_started: Dictionary[Vector2i, String] = {}
 var _own: Dictionary[Vector2i, Node3D] = {} # The children that were put in by hand, for each cell.
+var _left := {} # For each cell from the folder: how it was left, as BcSave.states_of() gives it.
 var _places: Array[Vector3] = []
 var _seen: Array[Vector3] = []
 var _always_wait := false
@@ -43,7 +47,7 @@ func _init() -> void:
 func _ready() -> void:
 	# In tests and in play the same game has to go the same way each time, however busy the computer is.
 	_always_wait = must_be_the_same()
-	_take_children.call_deferred() # After _ready() of the scene, so its @onready variables still find them.
+	sort_children.call_deferred() # After _ready() of the scene, so its @onready variables still find them.
 
 
 ## Whether this run must not depend on how fast the computer is: tests, play, train and shot, but not bench or a real game.
@@ -78,6 +82,41 @@ func cell_node(cell: Vector2i) -> Node3D:
 ## To take it out again, free it; that works too while its cell is away.
 func put(node: Node3D) -> void:
 	_move(node, cell_at(node.position))
+
+
+## What was put in by hand or with put(), also what is in cells that are away now. Not what comes from the folder.
+func own_children() -> Array[Node]:
+	var cells: Array = _cells.values() + _far.values()
+	var found: Array[Node] = []
+	for child in get_children():
+		if not cells.has(child):
+			found.append(child)
+	for cell: Node3D in _own.values():
+		for child in cell.get_children():
+			if child.name != &"Scene":
+				found.append(child)
+	return found
+
+
+## Gives what is a child of the world itself to the cell it stands in.
+func sort_children() -> void:
+	for child in own_children():
+		if child.get_parent() == self and child is Node3D:
+			_move(child, cell_at((child as Node3D).global_position))
+	_seen.clear() # So that the next frame chooses again.
+
+
+## For BcSave.
+func save_state() -> Dictionary:
+	for cell in _cells:
+		_remember(cell)
+	return {"cells": _left}
+
+
+func load_state(state: Dictionary) -> void:
+	_left = state.get("cells", {})
+	for cell in _cells:
+		_put_back(cell)
 
 
 ## Loads everything around the places right now, for example after a jump to the other side of the world.
@@ -177,6 +216,7 @@ func _finish_some(wait: bool) -> void:
 		_cells[cell] = node
 		if not node.is_inside_tree():
 			add_child(node)
+		_put_back(cell)
 		if _far.has(cell):
 			_far[cell].hide()
 		cell_loaded.emit(cell, node)
@@ -202,6 +242,7 @@ func _finish_far(wait: bool) -> void:
 func _unload(cell: Vector2i) -> void:
 	var node := _cells[cell]
 	cell_unloading.emit(cell, node)
+	_remember(cell)
 	_cells.erase(cell)
 	if _far.has(cell):
 		_far[cell].show()
@@ -212,11 +253,19 @@ func _path(cell: Vector2i, end := "") -> String:
 	return "" if folder.is_empty() else folder.path_join("%d_%d%s.tscn" % [cell.x, cell.y, end])
 
 
-func _take_children() -> void:
-	for child in get_children():
-		if child is Node3D and not _cells.values().has(child) and not _far.values().has(child):
-			_move(child, cell_at((child as Node3D).global_position))
-	_seen.clear() # So that the next frame chooses again.
+func _remember(cell: Vector2i) -> void:
+	var scene := _cells[cell].get_node_or_null(^"Scene")
+	if scene and remember:
+		var left := BcSave.states_of(scene)
+		_left.erase(cell)
+		if left.values().any(func(part: Variant) -> bool: return not part.is_empty()):
+			_left[cell] = left
+
+
+func _put_back(cell: Vector2i) -> void:
+	var scene := _cells[cell].get_node_or_null(^"Scene")
+	if scene and remember and _left.has(cell):
+		BcSave.put_states(scene, _left[cell])
 
 
 ## Gives a node to the cell it stands in. When that cell is far away, the node leaves the game until the cell comes back.

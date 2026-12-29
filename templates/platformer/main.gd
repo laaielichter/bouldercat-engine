@@ -236,6 +236,23 @@ func view() -> PackedStringArray:
 	return lines
 
 
+## For BcSave, see docs/gameplay.md. Coins and enemies have a state of their own.
+func save_state() -> Dictionary:
+	return {"coins": coins, "falls": falls, "seconds": seconds, "from": _from, "falling": _wait > 0.0, "player": player.position}
+
+
+func load_state(state: Dictionary) -> void:
+	coins = state.coins
+	falls = state.falls
+	seconds = state.seconds
+	_from = state.from
+	_begin()
+	if not state.falling:
+		player.position = state.player
+	_furthest = player.position.x
+	camera.reset_smoothing()
+
+
 func agent_state() -> Dictionary:
 	return {
 		"player": player.position,

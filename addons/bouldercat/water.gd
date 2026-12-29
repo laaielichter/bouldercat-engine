@@ -100,6 +100,11 @@ func normal_at(x: float, z: float) -> Vector3:
 	return Vector3(side, 0.5, front).normalized() if absf(side) + absf(front) < 1e6 else Vector3.UP
 
 
+## For BcSave.
+func save_state() -> Dictionary:
+	return {"time": time}
+
+
 func _aside(rest: Vector2) -> Vector2:
 	var sum := Vector2.ZERO
 	for i in WAVES:

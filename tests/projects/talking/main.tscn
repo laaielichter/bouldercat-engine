@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="Script" path="res://addons/bouldercat/talk.gd" id="2"]
+
+[node name="Main" type="Node"]
+script = ExtResource("1")
+
+[node name="Talk" type="Node" parent="." node_paths=PackedStringArray("game")]
+script = ExtResource("2")
+game = NodePath("..")

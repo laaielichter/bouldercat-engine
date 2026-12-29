@@ -65,6 +65,8 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 |---|---|---|
 | Blueprints | GDScript, plain text; for an agent that is easier than a graph | There |
 | Gameplay Ability System | `BcAbilities`: `docs/gameplay.md`. No prediction over a network | Partly |
+| Spring Arm, Camera Shake | `BcCamera3D` and `BcCamera2D`: `docs/gameplay.md` | There |
+| SaveGame | `BcSave`: `docs/gameplay.md`. It finds by itself what has to be saved | There |
 | StateTree, Behavior Tree | `BcStateTree`: `docs/gameplay.md` | There |
 | Navigation, crowd avoidance | `NavigationRegion3D`, `NavigationAgent3D` | There |
 | EQS, Smart Objects | `BcSearch` and `BcSpot`: `docs/gameplay.md`. In 3D only; no editor to see a search in | Partly |

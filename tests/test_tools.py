@@ -1391,7 +1391,7 @@ func test_a_level_that_was_too_heavy_waits(t) -> void:
         self.assertIn("no_adapt", codes(run("bench", self.new("2d"), *options, "--adapt")))
 
     def test_building_blocks_of_the_add_on(self) -> None:
-        for name, count in (("open_world", 27), ("gameplay", 22)):
+        for name, count in (("open_world", 27), ("gameplay", 27)):
             path = self.folder / name
             shutil.copytree(REPO / "tests" / "projects" / name, path)
             shutil.copytree(REPO / "addons", path / "addons")
@@ -1399,6 +1399,27 @@ func test_a_level_that_was_too_heavy_waits(t) -> void:
                 answer = run(command, str(path))
                 self.assertEqual(answer["problems"], [], (name, command))
             self.assertEqual(answer["data"]["passed"], count)
+
+    def test_a_whole_game_is_saved_and_loaded(self) -> None:
+        path = self.folder / "saving"
+        shutil.copytree(REPO / "tests" / "projects" / "saving", path)
+        shutil.copytree(REPO / "addons", path / "addons")
+        self.assertEqual(run("check", str(path))["problems"], [])
+        answer = run("test", str(path))
+        self.assertEqual((answer["data"]["passed"], answer["data"]["failed"]), (8, 0), answer)
+        self.assertEqual([p["message"].split("'")[1] for p in answer["problems"] if p["severity"] == "error"], ["colour", "target"], answer)
+        self.assertTrue(all(p["message"].startswith("BcSave: ") for p in answer["problems"]), answer)
+
+    def test_conversations(self) -> None:
+        path = self.folder / "talking"
+        shutil.copytree(REPO / "tests" / "projects" / "talking", path)
+        shutil.copytree(REPO / "addons", path / "addons")
+        found = [(p["code"], p["line"], p["severity"]) for p in run("check", str(path))["problems"]]
+        self.assertEqual(sorted(found, key=lambda one: one[1]), [
+            ("talk_leads_nowhere", 3, "error"), ("talk_unreachable", 6, "warning"), ("talk_unknown_value", 9, "warning"), ("talk_wrong", 11, "error"), ("talk_wrong", 12, "error"),
+            ("talk_wrong", 13, "error"), ("talk_wrong", 14, "error"), ("talk_loose_end", 15, "warning"), ("talk_unreachable", 17, "warning"), ("talk_wrong", 21, "error"), ("talk_loose_end", 22, "warning")])
+        answer = run("test", str(path))
+        self.assertEqual((answer["problems"], answer["data"]["passed"]), ([], 6))
 
     def test_scripts_do_what_they_do_in_godot(self) -> None:
         path = self.folder / "scripts"
@@ -1730,6 +1751,8 @@ func _process(_delta: float) -> void:
                 if kind in ("gdscript", "gdshader"):
                     (path / f"example_{page.stem.replace('-', '_')}_{count}.{'gd' if kind == 'gdscript' else 'gdshader'}").write_text(code, encoding="utf-8")
                     count += 1
+                elif kind == "talk":
+                    (path / "example.talk").write_text(code, encoding="utf-8")
                 elif kind == "json":
                     json.loads(code)
                 elif kind == "python":

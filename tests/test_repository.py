@@ -76,14 +76,14 @@ class Repository(unittest.TestCase):
 
     def test_every_problem_code_is_explained(self) -> None:
         codes: set[str] = set()
-        for path in [*(REPO / "tools/bouldercat").glob("*.py"), *(REPO / "runtime").glob("*.gd")]:
+        for path in [*(REPO / "tools/bouldercat").glob("*.py"), *(REPO / "runtime").glob("*.gd"), REPO / "addons/bouldercat/talk.gd"]:
             text = path.read_text(encoding="utf-8")
-            codes |= set(re.findall(r'(?:Stop|problem|_problem|_add|_wrong_input|_fail)\(\s*"([a-z_]+)"', text))
+            codes |= set(re.findall(r'(?:Stop|problem|_problem|_add|_wrong_input|_wrong|_fail)\(\s*"([a-z_]+)"', text))
             codes |= set(re.findall(r'"code": "([a-z_]+)"', text)) | set(re.findall(r'"(?:error|warning)", "([a-z_]+)"', text))
             codes |= set(re.findall(r'"[A-Z ]+": "([a-z_]+)"', text)) if path.name == "project.py" else set()
         self.assertGreater(len(codes), 90)
         explained = set().union(*(re.findall(r"`([a-z_]+)`", path.read_text(encoding="utf-8")) for path in (REPO / "docs").glob("*.md")))
-        self.assertEqual(sorted(codes - explained - {"file"}), [])  # That one is no code.
+        self.assertEqual(sorted(codes - explained - {"file", "line"}), [])  # Those are no codes.
 
     def test_shared_results(self) -> None:
         for path in (REPO / "results").glob("*.json"):

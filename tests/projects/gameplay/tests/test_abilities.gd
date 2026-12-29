@@ -77,3 +77,38 @@ func test_using_an_ability(t) -> void:
 	t.ok(one.use("bolt", other), "and again")
 	await t.frames(31)
 	t.eq(one.describe(), {"values": {&"health": 100.0, &"max_health": 100.0, &"mana": 10.0, &"speed": 6.0}, "tags": [], "abilities": {&"bolt": "not enough mana"}})
+
+
+func test_saved_effects_go_on(t) -> void:
+	var one: BcAbilities = await character(t)
+	var dash := BcAbility.new()
+	dash.name = "dash"
+	dash.cooldown = 4.0
+	dash.cost = {"mana": 10.0}
+	one.abilities = [dash]
+	var poison := effect(8.0, {"health": -3.0}, ["state.poisoned"], 0.7)
+	poison.most = 2
+	one.apply(poison)
+	await t.frames(20)
+	one.apply(poison)
+	var shield := one.apply(effect(-1.0, {"health": 5.0}, ["state.shielded"]))
+	one.use("dash")
+	await t.frames(50)
+	# As it comes out of a file.
+	var state: Dictionary = JSON.to_native(JSON.parse_string(JSON.stringify(JSON.from_native(one.save_state()), "", false, true)))
+	var other := BcAbilities.new()
+	other.values = {"health": 1.0}
+	other.abilities = [dash]
+	one.add_sibling(other)
+	other.load_state(state)
+	var different := 0
+	for i in 600:
+		different += int(one.describe() != other.describe() or absf(one.cooldown_left("dash") - other.cooldown_left("dash")) > 1e-9)
+		if i == 100: # The same effect again: no more than two at once, also after loading.
+			one.apply(poison)
+			other.apply(poison)
+		if i == 200:
+			t.ok(one.remove(shield) and other.remove(shield))
+		await t.tree.physics_frame
+	t.eq(different, 0)
+	t.ok(one.value("health") < 90.0 and not other.has_tag("state.poisoned"))

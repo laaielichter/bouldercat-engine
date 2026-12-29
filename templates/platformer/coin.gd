@@ -12,6 +12,10 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+func save_state() -> Dictionary: # For BcSave, see docs/gameplay.md.
+	return {"position": position}
+
+
 func _draw() -> void:
 	var middle := Vector2(0, sin(_time * 4.0) * 1.5)
 	draw_circle(middle, 9.0, Color(1.0, 0.8, 0.3, 0.12))

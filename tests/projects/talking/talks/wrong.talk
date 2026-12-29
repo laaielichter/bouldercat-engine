@@ -1,0 +1,22 @@
+== start
+Anna: Hello.
+* To the mill. -> mil
+* Stay.
+-> mill
+Anna: Nobody hears this.
+
+== mill
+if gould > 3
+	Anna: Rich!
+  Anna: What is this?
+Anna: The {end of} it.
+set gold
+* Go [if gold = 3]
+	-> end
+
+== forgotten
+Anna: Hello?
+-> forgotten
+
+== mill
+: Twice.

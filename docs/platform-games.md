@@ -48,6 +48,12 @@ Things that also matter here:
 - The camera looks ahead in the direction of running, and stops at the ends of the level.
 - The body squashes on landing and stretches on jumping, with dust and a sound. That costs a few lines.
 
+## Saving
+
+The parts tell what has to be kept, so `BcSave.save_game("slot1")` and `BcSave.load_game("slot1")` in a menu are enough: the
+coins, the enemies and the place of the player are as they were. Give a new kind of thing in the level a `save_state()` too,
+as in `coin.gd`. See "Saving and loading a game" in `docs/gameplay.md`.
+
 ## Another look or size
 
 `_draw()` of `level.gd`, `player.gd`, `enemy.gd` and `coin.gd` makes the pictures. To use images, put a `Sprite2D` or an

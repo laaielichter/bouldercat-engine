@@ -129,6 +129,15 @@ func put_depths(depths: PackedFloat32Array) -> void:
 	_load = depths
 
 
+## For BcSave.
+func save_state() -> Dictionary:
+	return {"depths": get_depths() if _load.is_empty() else _load}
+
+
+func load_state(state: Dictionary) -> void:
+	put_depths(state.get("depths", PackedFloat32Array()))
+
+
 func _read(x: float, z: float) -> Vector4:
 	_begin()
 	var column := clampi(floori((x - area.position.x) / square), 0, _size.x - 1)
@@ -157,8 +166,11 @@ func _begin() -> void:
 			_bands[-1].after = band
 		_bands.append(band)
 		_look_at_ground(band, area)
+		if _load.size() == _size.x * _size.y:
+			band.depths = _load.slice(band.first * _size.x, (band.first + band.rows) * _size.x)
 		_publish(band)
 		band.shown = band.next
+	_load = PackedFloat32Array()
 
 
 func _look_at_ground(band: Band, where: Rect2) -> void:
@@ -196,7 +208,7 @@ func _physics_process(_delta: float) -> void:
 		for band in _bands:
 			band.depths = _load.slice(band.first * _size.x, (band.first + band.rows) * _size.x)
 			band.quiet = 0
-	_load.clear()
+	_load = PackedFloat32Array() # Not clear(): it is the list of whoever gave it.
 	for one in _pours:
 		_pour(one, one.w)
 	_pours.clear()

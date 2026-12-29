@@ -76,7 +76,7 @@ func hollow(ground: BcTerrain, player: Node3D) -> BcCaves:
   the air, about as many meters as it is to the surface. It runs on several threads at once, so it may only read.
 - `dig(place, radius)` and `fill(place, radius)` change it in the game, also what is solid. `is_solid(place)` asks. The sides
   and the bottom always stay solid.
-- `changes` holds all that was dug and filled. Keep it in the saved game, and set it again before the first frame.
+- `changes` holds all that was dug and filled.
 - `square` is how fine it is. Half as large is eight times the work. The whole area is in memory, and isn't coarser far away, so
   use it for places and not for the whole world.
 - Rays and bodies meet the surface from the air. From inside the rock they go through.
@@ -107,7 +107,7 @@ The same `scatter_seed` always gives the same places. `collision_shape` makes th
 beyond `far_from`. Each cell is one MultiMesh, so Bouldercat Engine draws only what is on screen.
 
 `nearest(place, within)` finds a tree, `take(place, within)` takes it away for good, as when it is cut. What was taken is in
-`gone`: keep it in the saved game, and set it again before the first frame.
+`gone`.
 
 ## Everything else in cells
 
@@ -118,9 +118,11 @@ node that is away isn't found by `get_node()` or a group.
 
 - Don't put the player, the ground or the sky in it, nor anything larger than a cell.
 - Kept nodes still use memory. For a really large world, make a scene for each cell in a folder and set `folder`. Cell
-  (3, -2) is `3_-2.tscn`, with places counted from the corner of the cell. These are loaded from disk and forgotten again, so
-  remember what changed at `cell_unloading` and put it back at `cell_loaded`.
+  (3, -2) is `3_-2.tscn`, with places counted from the corner of the cell. These are loaded from disk and forgotten again. What was
+  taken away in one stays away, and nodes with `save_state()` get their state back. `remember = false` turns that off.
 - With `far_distance` a scene `3_-2_far.tscn` takes the place of the cell further away: one simple mesh for a whole village.
+
+To save a game with all of this in it, use `BcSave`: `docs/gameplay.md`.
 
 After a jump to the other side of the world, call `load_now()` of each to have everything there at once.
 
@@ -150,7 +152,7 @@ func _ready() -> void:
 ```
 
 - `depth_of(place)` tells how deep a place is under water, for swimming and drowning. `height_at(x, z)` is the surface, with
-  the same waves as the picture. `time` is the moment of the waves: keep it in a saved game.
+  the same waves as the picture. `time` is the moment of the waves.
 - Colors, `foam` and `clearness` are parameters of `material`, which uses `water.gdshader`. It shows the bottom through the
   water, foam at the shore, and mirrors the sky. It doesn't mirror trees; turn on `ssr_enabled` in the `Environment` for that.
 - There is no view from below, no current, and waves don't get lower near the shore. For a river, use
@@ -180,7 +182,7 @@ func brook(ground: BcTerrain) -> BcFlow:
 - When something is dug in `BcCaves` the water runs into it by itself. For a dam or a gate, give the shape of the ground as a
   function in `ground`, and call `ground_changed(place, radius)` when it gives something else.
 - `rain` and `drying` add and take away everywhere. `open_sides` lets water leave at the edge of the area.
-- For a saved game keep `get_depths()`, and give it to `put_depths()`.
+- `get_depths()` gives all water, and `put_depths()` sets it.
 - It is one layer that lies on the highest ground: no splashes, no falling drops, and no water in a tunnel under a roof.
 - `square` is the width of a column of water. Measured on a 2.1 GHz server processor, all threads together: 4 ms for each frame
   with 64 x 64 columns and 23 ms with 128 x 128, all of them wet. Parts where nothing changes cost next to nothing.

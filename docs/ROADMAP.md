@@ -44,6 +44,9 @@ What Unreal Engine 5 has and Godot hasn't. The whole list is in `docs/unreal.md`
 - [ ] Trying it with recorded movements
 - [x] Places that characters can use, and finding the best one: `docs/gameplay.md`
 - [x] Caves and overhangs, with digging: `docs/open-worlds.md`
+- [x] Cameras that follow, look ahead, stay out of walls and shake: `docs/gameplay.md`
+- [x] Conversations with choices: `docs/gameplay.md`
+- [x] Saving and loading a whole game: `docs/gameplay.md`
 
 ## 5. The engine
 

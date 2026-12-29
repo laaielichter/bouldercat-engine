@@ -108,6 +108,22 @@ func test_a_lantern_is_where_the_next_try_begins(t) -> void:
 	t.eq([main.falls, main.level.cell_of(main.player.position)], [1, Vector2i(73, 10)])
 
 
+func test_a_saved_game_goes_on(t) -> void:
+	var main: Node = await game(t, Vector2i(2, 17))
+	await t.until(func() -> bool: return main.coins == 2, 300, ["move_right"])
+	var before: Dictionary = main.agent_state()
+	var left: int = main.things.get_child_count()
+	BcSave.save_game("test")
+	t.eq(BcSave.load_game("test"), OK)
+	await t.tree.scene_changed
+	main = t.tree.current_scene
+	var now: Dictionary = main.agent_state()
+	t.eq([now.coins, now.falls, now.view], [before.coins, before.falls, before.view])
+	t.near(now.player, before.player, 1.5)
+	await t.frames(2)
+	t.eq([main.coins, main.things.get_child_count()], [2, left], "a coin can't be taken twice")
+
+
 ## Finishes the level with only what agent_state() tells. When you change MAP, this shows whether it can still be done.
 func test_the_level_can_be_finished(t) -> void:
 	var main: Node = await t.scene("res://main.tscn")

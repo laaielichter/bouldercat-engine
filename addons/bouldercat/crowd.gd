@@ -51,6 +51,7 @@ var _model: PackedScene
 var _clips := {}
 var _forward := Vector3.BACK
 var _body: BcCrowdBody
+var _kept := {} # What was loaded, until the figures are there.
 var _reach := 0.0 # How far a figure sticks out from its place, at most.
 
 
@@ -197,6 +198,39 @@ func put_back(number: int, where: Transform3D) -> void:
 	_show(group)
 
 
+## For BcSave.
+func save_state() -> Dictionary:
+	if _groups.is_empty():
+		return _kept
+	var state := {"places": PackedVector2Array(), "speeds": PackedVector2Array(), "looks": PackedFloat32Array(), "turns": PackedFloat32Array(), "walks": PackedFloat32Array(), "goals": PackedInt32Array(), "gone": PackedByteArray()}
+	for group in _groups:
+		_wait(group)
+		for i in group.places.size(): # All of the same moment.
+			state.places.append(_now(group, i))
+		for what: String in ["speeds", "looks", "turns", "walks", "goals", "gone"]:
+			state[what].append_array(group.get(what))
+	return state
+
+
+func load_state(state: Dictionary) -> void:
+	_kept = state
+	if _groups.is_empty():
+		return # _begin() does it.
+	_wait_for_all()
+	for group in _groups:
+		var size := group.places.size()
+		for what: String in ["places", "speeds", "looks", "turns", "walks", "goals", "gone"]:
+			var all: Variant = state.get(what)
+			if typeof(all) == typeof(group.get(what)) and all.size() == count:
+				group.set(what, all.slice(group.first, group.first + size))
+		for i in size:
+			group.goals[i] = clampi(group.goals[i], 0, maxi(goals.size() - 1, 0))
+		group.time = _clock
+		_write(group)
+		_show(group)
+	_kept = {}
+
+
 ## Looks at the walls again and finds the ways to the goals, after either of them changed. It waits until that is done.
 func find_ways() -> void:
 	_wait_for_all()
@@ -281,6 +315,8 @@ func _begin() -> void:
 		_groups.append(group)
 		_write(group)
 		_show(group)
+	if _kept:
+		load_state(_kept)
 
 
 func _drawing(group: Group, shape: Mesh) -> MultiMeshInstance3D:

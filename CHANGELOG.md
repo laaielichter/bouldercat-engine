@@ -50,6 +50,10 @@ Added for large games:
 - `BcCrowd.dress()`: a crowd of models with a skeleton, simpler far away. Its colors are now right in the Compatibility renderer.
 - `BcFlow`: water that runs down hills, fills hollows and breaks through dams: `docs/open-worlds.md`.
 - `BcMotion`: characters that move with recorded clips, without a state machine: `docs/gameplay.md`.
+- `BcCamera2D` and `BcCamera3D`: follow smoothly, look ahead, stay out of walls and shake: `docs/gameplay.md`.
+- `BcTalk`: conversations with choices from a text file, looked over by `check`: `docs/gameplay.md`.
+- `BcSave`: saves a whole game and loads it again, with what was made and taken away: `docs/gameplay.md`. Cells of a `BcWorld`
+  stay as they were left.
 - `BcBvh` reads recorded movements from `.bvh` files. `BcMotion`, tried with 11 minutes of them: feet that stand stay in their
   place, no more jolts between clips, clips play up to 1.2 times as fast to reach a speed, and looking for a moment is faster.
 - `BcSky`: a sky with sun, moon, stars, clouds, fog, rain, snow and lightning, and a time of day. The ground gets wet and white,

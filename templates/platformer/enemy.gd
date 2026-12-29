@@ -19,6 +19,10 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 
+func save_state() -> Dictionary: # For BcSave, see docs/gameplay.md.
+	return {"position": position, "direction": direction}
+
+
 func _draw() -> void:
 	var skin := Color("7d5ba6")
 	var bob := absf(sin(_steps)) * 1.5

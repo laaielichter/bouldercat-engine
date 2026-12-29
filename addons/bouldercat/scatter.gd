@@ -104,6 +104,18 @@ func take(place: Vector3, within: float) -> Dictionary:
 	return found
 
 
+## For BcSave.
+func save_state() -> Dictionary:
+	return {"gone": gone}
+
+
+func load_state(state: Dictionary) -> void:
+	gone.assign(state.get("gone", {}))
+	for cell: Vector2i in _cells.keys():
+		_unload(cell)
+	_seen.clear()
+
+
 func _taken_from(cell: Vector2i) -> PackedInt32Array:
 	return gone[cell].duplicate() if gone.has(cell) else PackedInt32Array()
 
@@ -130,11 +142,12 @@ func _update(wait: bool) -> void:
 		terrain.height_at(0.0, 0.0) # Lets the ground get ready here, before other threads ask it something.
 	wait_distance = maxf(wait_distance, collision_distance if collision_shape else 0.0)
 	super(wait)
-	if collision_shape:
-		_make_solid()
+	_make_solid()
 
 
 func _make_solid() -> void:
+	if not collision_shape:
+		return
 	for cell: Vector2i in _bodies.keys():
 		if not _cells.has(cell) or distance_to(cell) > collision_distance + keep_distance:
 			_bodies[cell].queue_free()

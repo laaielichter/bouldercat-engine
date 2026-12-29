@@ -29,7 +29,7 @@ func test_scene_opens(t) -> void:
 | `t.eq(actual, expected, message)` | is equal |
 | `t.near(actual, expected, margin, message)` | is about equal: numbers with decimals, vectors, colors, transforms and lists of numbers. The margin (default 0.001) holds for each number |
 | `t.fail(message)` | always wrong |
-| `await t.scene(path)` | opens a scene, removed again after the test |
+| `await t.scene(path)` | opens a scene, removed again after the test. After the game changes to another one, `t.tree.current_scene` is that one |
 | `await t.frames(count, actions)` | lets the game run for that many frames of 1/60 s; these input actions are held in all of them |
 | `await t.until(condition, frames, actions)` | goes on as soon as a function gives true, or something like `{"score": 1}` holds, and fails after that many frames (default 600). At least one frame passes |
 | `await t.step({...})` | a step of `play` with the same fields: `frames`, `until`, `expect`, `actions`, `keys`, `mouse`, `gamepad` and `type`, see `docs/playing.md` |

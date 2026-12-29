@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 [ext_resource type="Script" path="res://player.gd" id="2"]
+[ext_resource type="Script" path="res://addons/bouldercat/camera_3d.gd" id="3"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_material"]
 sky_top_color = Color(0.25, 0.45, 0.7, 1)
@@ -106,6 +107,9 @@ shape = SubResource("player_shape")
 [node name="Camera" type="Camera3D" parent="Player"]
 transform = Transform3D(1, 0, 0, 0, 0.94, 0.342, 0, -0.342, 0.94, 0, 3.6, 7)
 current = true
+script = ExtResource("3")
+distance = 7.5
+height = 1.0
 
 [node name="Hud" type="CanvasLayer" parent="."]
 

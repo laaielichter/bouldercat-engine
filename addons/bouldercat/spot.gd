@@ -80,6 +80,23 @@ func leave(who: Node) -> void:
 	left.emit(who)
 
 
+## For BcSave.
+func save_state() -> Dictionary:
+	return {"enabled": enabled, "wait": _wait, "user": BcSave.path_of(user)}
+
+
+func load_state(state: Dictionary) -> void:
+	leave(user)
+	enabled = true
+	_wait = 0.0
+	var who := BcSave.node_at(state.get("user", ""))
+	if who:
+		claim(who)
+	enabled = state.get("enabled", true)
+	_wait = state.get("wait", 0.0)
+	set_physics_process(_wait > 0.0)
+
+
 ## All of one kind that are in the game now.
 static func all(of: StringName, tree: SceneTree) -> Array[BcSpot]:
 	var spots: Array[BcSpot] = []

@@ -11,6 +11,7 @@ signal changed(before: String, now: String)
 
 var _path: Array[BcState] = []
 var _held: BcState # The state that a "next" led to. It counts as wanted until it is done.
+var _anew: Array[BcState] = [] # The states that have to begin again after loading.
 var _had: Array[BcState] = [] # The states that led there. They don't come back before that.
 
 
@@ -42,7 +43,43 @@ func _go_to(state: BcState, again: BcState) -> void:
 	_switch(goal, again)
 
 
+## For BcSave. A state that has save_state() itself goes on where it was. Any other begins again.
+func save_state() -> Dictionary:
+	var had: Array[String] = []
+	for state in _had:
+		had.append(str(get_path_to(state)))
+	return {"path": str(get_path_to(_path[-1])) if _path else "", "held": str(get_path_to(_held)) if _held else "", "had": had}
+
+
+func load_state(state: Dictionary) -> void:
+	_path.clear()
+	_anew.clear()
+	_had.clear()
+	var one := _state_at(state.get("path", ""))
+	while one:
+		_path.push_front(one)
+		if not one.has_method(&"save_state"):
+			_anew.push_front(one)
+		one = one.get_parent() as BcState
+	_held = _state_at(state.get("held", ""))
+	for path: Variant in state.get("had", []):
+		var had := _state_at(str(path))
+		if had:
+			_had.append(had)
+	if _path:
+		changed.emit("", current())
+
+
+func _state_at(path: String) -> BcState:
+	return get_node_or_null(path) as BcState if path else null
+
+
 func _physics_process(delta: float) -> void:
+	var anew := _anew
+	_anew = []
+	for state in anew:
+		if _path.has(state):
+			state.enter()
 	var goal: Array[BcState] = []
 	_go_down(self, goal, null)
 	if goal != _path:
