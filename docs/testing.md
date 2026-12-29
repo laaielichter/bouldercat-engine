@@ -56,6 +56,64 @@ fails when a script gives an error, when `until` isn't reached, or when `expect`
 
 The file is plain JSON with one step on each line, so a step can be changed by hand.
 
+## Rules that always hold
+
+A test looks at one moment. `agent_rules()` says what must be true in every frame: the game is not done when a coin was
+counted twice, or when the player stood in a wall for a second. Add it to a node in the group `agent`:
+
+```gdscript
+extends Node2D
+
+var coins := 0
+var health := 3
+
+
+func _ready() -> void:
+	add_to_group("agent")
+
+
+func agent_rules() -> Dictionary: # What must hold, in words, and whether it does.
+	return {
+		"there is never a debt": coins >= 0,
+		"health is from 0 to 3": health >= 0 and health <= 3,
+	}
+```
+
+`run`, `test`, `shot`, `play`, `fuzz` and games that were kept as a test ask this 60 times per second. A rule that doesn't hold
+gives the error `rule_broken`, with the frame and the state at that moment, once for each attempt. A person who plays the game
+doesn't notice it: nothing asks then. Good rules are about the whole game, such as a place that can't be reached, a number
+that has limits, or two things that never happen together.
+
+## Playing at random
+
+```sh
+./bouldercat fuzz my_game --minutes 5
+```
+
+This presses actions, keys and buttons at random, in a different style each attempt. It reports what goes wrong:
+
+| Code | What was found |
+|---|---|
+| `script_error` and others | any error, as in `run` |
+| `rule_broken` | a rule of `agent_rules()` |
+| `not_a_number` | a body at a place that is no number any more |
+| `falls_forever` | a character that dropped out of the world, as a warning |
+| `timeout`, `engine_stopped` | the game hangs or crashes |
+
+For each mistake it looks for the shortest way there, and keeps that as `tests/found_....play.json`. So 40 seconds of random
+play become something like this, and after the repair `test` watches that the mistake stays away:
+
+```json
+{"found": "Out of bounds get index '0'", "steps": [{"cmd": "reset", "seed": 7}, {"frames": 7, "actions": ["jump"]}, {"frames": 1, "actions": ["pause"]}]}
+```
+
+- The minutes are of the game, and pass much faster on a clock. The same `--seed` finds the same.
+- `data.state` has the lowest and highest value of each number in `agent_state()`. What never changed was never reached: a
+  door that stays closed, a score that stays 0. `data.never_used` names the actions and buttons that were not used.
+- Warnings, and with `--no-keep` everything, go to `.bouldercat/found/`, which `test` leaves alone.
+- `agent_rules()`, `agent_state()` and `agent_done()` make it find much more than errors alone.
+- It is no player: it hardly ever finishes a level. For that, keep a game you played.
+
 ## Saved games
 
 Every run begins with an empty `user://` that is thrown away afterwards. So tests, `play` and `train` never touch the saved

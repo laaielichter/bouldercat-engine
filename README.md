@@ -57,6 +57,8 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
   a fast game.
 - **"It should work now" is not a test.** The agent looks at pictures, plays its own game, and keeps a game that went well as
   a test.
+- **Nobody tests what they didn't think of.** `fuzz` plays at random and turns each mistake into a test of a few steps, and
+  `agent_rules()` says what must hold in every frame.
 - **You are not tied to anyone.** A plain command line, plain text files and open standards. No account, and nothing is sent
   anywhere.
 
@@ -89,6 +91,7 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
 | `test` | run `test_*` functions, and games that were kept as a test |
 | `shot` | make pictures, and find texts and buttons that are off screen, cut off or covered |
 | `play` | control the game step by step |
+| `fuzz` | play at random to find mistakes, and keep the shortest way to each one as a test |
 | `export` | make a finished game for Windows, Linux or a web page |
 | `train` | let a small neural network learn to play |
 | `bench` | measure frame times, tell whether the processor or the graphics card is the slow one, compare with an earlier measurement |

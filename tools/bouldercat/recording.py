@@ -19,11 +19,11 @@ def _read(path: Path) -> dict[str, Any]:
     found = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(found, dict) or not isinstance(found.get("steps"), list) or not found["steps"]:
         raise ValueError('Expected an object with "steps", a list of steps.')
-    unknown = set(found) - {"scene", "seed", "size", "steps"}
+    unknown = set(found) - {"scene", "seed", "size", "found", "steps"}
     if unknown:
-        raise ValueError(f"Unknown: {', '.join(sorted(unknown))}. Known: scene, seed, size, steps.")
-    if not isinstance(found.get("seed", 1), int) or not all(isinstance(found.get(k, ""), str) for k in ("scene", "size")):
-        raise ValueError("seed is a whole number; scene and size are texts.")
+        raise ValueError(f"Unknown: {', '.join(sorted(unknown))}. Known: scene, seed, size, found, steps.")
+    if not isinstance(found.get("seed", 1), int) or not all(isinstance(found.get(k, ""), str) for k in ("scene", "size", "found")):
+        raise ValueError("seed is a whole number; scene, size and found are texts.")
     for number, step in enumerate(found["steps"], 1):
         wrong = wrong_step(step) if isinstance(step, dict) else "A step is an object."
         if not wrong and step.get("cmd", "step") not in ("step", "reset"):
@@ -53,11 +53,20 @@ def _play(engine: str, project: Path, recording: dict[str, Any], timeout: float)
 
 
 def _checks(recording: dict[str, Any]) -> int:
-    return sum(len(step.get(name, {})) for step in recording["steps"] for name in ("until", "expect"))
+    """How much it asks of the game. One that was kept by fuzz asks that a mistake stays away."""
+    return ("found" in recording) + sum(len(step.get(name, {})) for step in recording["steps"] for name in ("until", "expect"))
 
 
 def _checks_nothing(file: str) -> dict[str, Any]:
     return {"severity": "warning", "code": "test_checks_nothing", "message": "This only notices errors of scripts, not whether the game does what it should.", "file": file, "hint": 'Give steps an "until" or "expect", such as {"expect": {"score": 1}}.'}
+
+
+def write(path: Path, recording: dict[str, Any]) -> None:
+    """One step on each line, for reading and for git."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    head = "".join(f" {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)},\n" for k, v in recording.items() if k != "steps")
+    lines = ",\n".join(f"  {json.dumps(step, ensure_ascii=False)}" for step in recording["steps"])
+    path.write_text(f'{{\n{head} "steps": [\n{lines}\n ]\n}}\n', encoding="utf-8")
 
 
 def save(session: Session, name: str, replace: bool) -> dict[str, Any]:
@@ -81,11 +90,7 @@ def save(session: Session, name: str, replace: bool) -> dict[str, Any]:
     for problem in _play(session.engine, session.project, recording, session.timeout):
         if problem["severity"] == "error":
             return refused(f"Played again from the start it went differently, at step {problem['step']}: {problem['message']} Does the game use the time of day, or keep something after a reset?")
-    path.parent.mkdir(exist_ok=True)
-    # One step on each line, for reading and for git.
-    head = "".join(f" {json.dumps(k)}: {json.dumps(v)},\n" for k, v in recording.items() if k != "steps")
-    lines = ",\n".join(f"  {json.dumps(step, ensure_ascii=False)}" for step in session.steps)
-    path.write_text(f'{{\n{head} "steps": [\n{lines}\n ]\n}}\n', encoding="utf-8")
+    write(path, recording)
     file = f"res://tests/{path.name}"
     answer: dict[str, Any] = {"event": "saved", "file": file, "steps": len(session.steps)}
     if not _checks(recording):
