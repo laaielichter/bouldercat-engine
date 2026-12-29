@@ -55,6 +55,8 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
   scenes that Godot passes over in silence.
 - **A model thinks slower than a game runs.** With `play` the game stands still until the next step, so a slow model can play
   a fast game.
+- **Not every model can see.** `shot --describe` says in words which nodes are visible, where, how large and in which color,
+  and `shot --baseline` which node changed since an earlier picture.
 - **"It should work now" is not a test.** The agent looks at pictures, plays its own game, and keeps a game that went well as
   a test.
 - **Nobody tests what they didn't think of.** `fuzz` plays at random and turns each mistake into a test of a few steps, and
@@ -86,7 +88,7 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
 | `check` | load every script, scene, shader and resource, and find what Godot leaves out of a scene in silence |
 | `run` | run the game and report every error |
 | `test` | run `test_*` functions, and games that were kept as a test |
-| `shot` | make pictures, and find texts and buttons that are off screen, cut off or covered |
+| `shot` | make pictures, tell in words what is in them, find what changed since an earlier one, and texts and buttons that are off screen, cut off or covered |
 | `play` | control the game step by step |
 | `fuzz` | play at random to find mistakes, and keep the shortest way to each one as a test |
 | `export` | make a finished game for Windows, Linux or a web page |
