@@ -280,7 +280,7 @@ class Moving(unittest.TestCase):
 
     def test_the_host_leaves(self) -> None:
         alone = self.play({"frames": 60}, {"frames": 30, "leave": ["server"]}, {"frames": 40, "actions": ["right"]}, players=2, more=("--server",))[-1]
-        self.assertEqual([(p["over"], p["places"]["1"][0] > 200) for p in alone.values()], [("the server left", True)] * 2)
+        self.assertEqual([(p["over"], p["was"], p["places"]["1"][0] > 200) for p in alone.values()], [("the server left", 2, True), ("the server left", 3, True)])
 
     def test_what_comes_in_is_not_trusted(self) -> None:
         answer = run("test", str(self.path))

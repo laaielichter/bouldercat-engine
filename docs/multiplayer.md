@@ -32,7 +32,7 @@ func _on_join_pressed(address: String) -> void:
 - Without a connection `multiplayer.is_server()` is true. So a game that lets the server decide works for one player as well,
   with the same code.
 - When the host leaves, `ended` comes after the nodes that the server had spawned are gone, and the game goes on alone.
-  `BcNet.it.leave()` is for who wants to go.
+  `BcNet.it.leave()` is for who wants to go. `BcNet.it.was` is then the id that this player had, for finding what was theirs.
 - People at home reach each other as it is. Over the internet the host has to open UDP port 7777 in the router. That is free, and
   so is everything else here: there is no service in between.
 - A browser can join but not host, and only reaches WebSockets: `BcNet.it.host(7777, 8, true)`, and `--join=ws://address:7777`.

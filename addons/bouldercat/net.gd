@@ -20,6 +20,8 @@ signal ended(why: String)
 ## Which physics frame of the server this is. On a client it is the one in which what you do now arrives there. So what is told
 ## to happen at a tick, such as a bridge that breaks, happens for each player at the same moment of what they do.
 var tick := 0
+## The id that this player had before the connection ended. Alone it is 1, so what belonged to this one becomes of player 1.
+var was := 1
 ## A piece of the past is done once more, after a correction. Don't play sounds and the like while this is true.
 var again := false
 
@@ -34,6 +36,7 @@ static var it: BcNet:
 		return it
 
 var _api: MultiplayerAPI # Known before this node is in the tree.
+var _id := 1
 var _syncs := {} # Every BcSync, by its key.
 var _clients := {} # On the server, by id: what is known of each.
 var _number := 0 # On a client: of the input of this tick.
@@ -102,6 +105,7 @@ func join(address: String, port := PORT) -> Error:
 
 ## Goes on alone.
 func leave() -> void:
+	was = _id
 	var peer := _api.multiplayer_peer
 	if not peer is OfflineMultiplayerPeer:
 		_api.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -166,6 +170,7 @@ func _physics_process(delta: float) -> void:
 	_frame += 1
 	if not _is_connected():
 		return # It still tries to join.
+	_id = _api.get_unique_id()
 	if _api.is_server():
 		tick += 1
 		for sync: BcSync in _syncs.values():

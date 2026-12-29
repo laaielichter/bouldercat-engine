@@ -36,7 +36,7 @@ func agent_same() -> Dictionary:
 
 
 func agent_state() -> Dictionary:
-	var state := {"places": {}, "jolt": {}, "saw": {}, "corrections": 0, "over": over, "tick": BcNet.it.tick, "crate": $Crate.position}
+	var state := {"places": {}, "jolt": {}, "saw": {}, "corrections": 0, "over": over, "was": BcNet.it.was, "tick": BcNet.it.tick, "crate": $Crate.position}
 	for player: CharacterBody2D in $Players.get_children():
 		if player.is_queued_for_deletion():
 			continue
