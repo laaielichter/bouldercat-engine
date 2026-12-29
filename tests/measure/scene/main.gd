@@ -87,19 +87,8 @@ func _choose() -> void:
 				child.environment.sdfgi_enabled = true
 				child.environment.volumetric_fog_enabled = true
 				child.environment.volumetric_fog_density = 0.003
-	if Engine.has_singleton("BouldercatDLSS"):
-		var dlss := Engine.get_singleton("BouldercatDLSS")
-		if OS.has_environment("DLSS"):
-			dlss.set_mode(OS.get_environment("DLSS").to_int())
-			dlss.set_framegen(OS.get_environment("FRAMEGEN").to_int())
-			dlss.set_reflex(1 if OS.get_environment("FRAMEGEN").to_int() else 0)
 	if OS.has_environment("TARGET"):
 		get_node("/root/Adapt").set("target_fps", OS.get_environment("TARGET").to_int())
-
-
-var noted := false
-var fps_real: Array = []
-var fps_shown: Array = []
 
 
 # The same route in every run, whatever the frame rate.
@@ -107,27 +96,6 @@ func agent_bench(progress: float) -> void:
 	camera.rotation.y = progress * TAU
 	camera.position = Vector3(progress * 60.0 - 30.0, 5.0, progress * 30.0 - 15.0)
 	turning.rotation.y = progress * 40.0
-	var dlss: Object = Engine.get_singleton("BouldercatDLSS") if Engine.has_singleton("BouldercatDLSS") else null
-	if dlss and progress > 0.2:
-		fps_real.append(dlss.get_real_fps())
-		fps_shown.append(dlss.get_presented_fps())
-	if progress < 0.9 or noted or not OS.has_environment("NOTE"):
-		return
-	noted = true
-	fps_real.sort()
-	fps_shown.sort()
-	var note := {"scale": get_viewport().scaling_3d_scale, "screen": [DisplayServer.screen_get_size().x, DisplayServer.screen_get_size().y], "refresh": DisplayServer.screen_get_refresh_rate()}
-	if dlss:
-		note.merge({"can_dlss": dlss.can_dlss(), "can_framegen": dlss.can_framegen(), "can_reflex": dlss.can_reflex(), "mode": dlss.get_mode(), "dlss_scale": dlss.get_scale(), "framegen": dlss.get_framegen(), "message": dlss.get_message()})
-		if not fps_real.is_empty():
-			note.merge({"fps_real": fps_real[fps_real.size() / 2], "fps_shown": fps_shown[fps_shown.size() / 2]})
-	if Engine.has_singleton("BouldercatUpscaler"):
-		var up := Engine.get_singleton("BouldercatUpscaler")
-		note.merge({"upscaler": up.get_kind(), "upscaler_version": up.get_version(), "upscaler_message": up.get_message()})
-	var file := FileAccess.open(OS.get_environment("NOTE") + ".json", FileAccess.WRITE)
-	file.store_string(JSON.stringify(note, " "))
-	file.close()
-	get_viewport().get_texture().get_image().save_png(OS.get_environment("NOTE") + ".png")
 
 
 func _tree_material(begin: float, end: float, color: Color) -> ShaderMaterial:
