@@ -90,14 +90,22 @@ def parser() -> Parser:
     p.add_argument("--gamepad", default="", help="such as a,dpad_left,left_stick_left,right_trigger")
     p.add_argument("--deadzone", type=from_zero, default=0.2, help="of a stick (default 0.2)")
     p.add_argument("--remove", action="store_true", help="take the action out")
+    p = add("move", "Move or rename a file or folder of a game, and repair every path that leads to it. Needs no engine.")
+    p.add_argument("project", help="folder with project.godot")
+    p.add_argument("source", help="such as player.gd, or a folder")
+    p.add_argument("target", help="the new place, such as actors/player.gd or actors/")
+    p.add_argument("--dry-run", action="store_true", help="show what would change and write nothing")
     p = add("run", "Run the game without a window and report every error.", True)
     p.add_argument("--seconds", type=above_zero, default=2.0, help="game time (default 2)")
     p.add_argument("--window", action="store_true", help="with drawing, so that shaders are checked too")
     p = add("test", "Run the test_* functions in test_*.gd.", True)
     p.add_argument("--filter", default="", help="only tests with this text in 'file:function'")
+    p.add_argument("--seeds", type=count, default=1, metavar="NUMBER", help="run every test with this many seeds, beginning at --seed, and tell which ones fail")
+    p.add_argument("--junit", default="", metavar="FILE", help="also write a report in the XML that GitHub and other CI programs read")
     p = add("shot", "Make pictures of the game.", True)
     p.add_argument("--at", default="1", help="moments in seconds, separated by commas (default 1)")
     p.add_argument("--strip", action="store_true", help="put all moments in one picture, to see movement")
+    p.add_argument("--shapes", action="store_true", help="also draw the collision shapes")
     p.add_argument("--describe", action="store_true", help="also tell in words what can be seen, where, how large and in which color, and what would make it look better")
     p.add_argument("--baseline", default="", metavar="PICTURE", help="an earlier picture; whatever changed becomes a problem, with the place and the node")
     p.add_argument("--tolerance", type=from_zero, default=0.1, help="with --baseline: percent of the picture that may differ (default 0.1)")
@@ -120,6 +128,7 @@ def parser() -> Parser:
     p.add_argument("--steps", default="", help='JSON list, for example [{"frames":30,"actions":["move_right"],"image":true}]')
     p.add_argument("--stdio", action="store_true", help="one JSON step per line on stdin, one observation per line on stdout")
     p.add_argument("--window", action="store_true", help="needed for pictures; on by itself when a step asks for one")
+    p.add_argument("--shapes", action="store_true", help="draw the collision shapes in pictures")
     p.add_argument("--image-width", type=int, default=0, help="make pictures smaller")
     p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
     p = add("fuzz", "Play the game at random to find mistakes, and keep the shortest way to each one as a test.", True)
@@ -146,7 +155,7 @@ def parser() -> Parser:
     for name in ("run", "test", "shot", "bench", "play", "fuzz", "train"):
         commands.choices[name].add_argument("--seed", type=int, default=1, help="seed of the random numbers (default 1)")
     for name, size in (("shot", "1280x720"), ("bench", "1920x1080"), ("play", ""), ("fuzz", "")):
-        commands.choices[name].add_argument("--size", default=size, help=f"of the window (default {size or 'the size in project.godot'})")
+        commands.choices[name].add_argument("--size", default=size, help=f"of the window (default {size or 'the size in project.godot'})" + ("; several, such as 1280x720,390x844, are looked at one by one" if name == "shot" else ""))
     p = add("task", "Small jobs of making a game, with a score, to compare agents, models and people.")
     p.add_argument("action", nargs="?", default="list", choices=["list", "start", "score", "run", "results"])
     p.add_argument("name", nargs="?", default="", help="of the task; for run: one or more separated by commas, or none for all; for results: result.json files, or none for those in results/")
@@ -237,6 +246,10 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         edit.tree(result, project.locate(a.project), a.scene, node=a.node, open_all=a.open)
     elif a.command == "scene":
         edit.scene(result, engine.find(a.engine)["path"], project.locate(a.project), a.scene, changes(a.edit), dry_run=a.dry_run, timeout=a.timeout)
+    elif a.command == "move":
+        from .move import move
+
+        move(result, project.locate(a.project), a.source, a.target, dry_run=a.dry_run)
     elif a.command == "input":
         actions.actions(result, project.locate(a.project), a.action, given={"keys": words(a.keys), "mouse": words(a.mouse), "gamepad": words(a.gamepad)}, deadzone=a.deadzone, remove=a.remove)
     elif a.command == "api":
@@ -249,13 +262,15 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         elif a.command == "run":
             project.run(result, path, folder, seconds=a.seconds, scene=a.scene, seed=a.seed, window=a.window, timeout=a.timeout)
         elif a.command == "test":
-            project.test(result, path, folder, filter=a.filter, seed=a.seed, timeout=a.timeout)
+            from .testing import test
+
+            test(result, path, folder, filter=a.filter, seed=a.seed, seeds=a.seeds, junit=a.junit, timeout=a.timeout)
         elif a.command == "shot":
-            project.shot(result, path, folder, moments=moments(a.at), strip=a.strip, describe=a.describe, baseline=a.baseline, tolerance=a.tolerance, output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
+            project.shot(result, path, folder, moments=moments(a.at), strip=a.strip, shapes=a.shapes, describe=a.describe, baseline=a.baseline, tolerance=a.tolerance, output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
         elif a.command == "bench":
             project.bench(result, path, folder, rounds=a.rounds, compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, most=a.most, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, counts=a.counts, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":
-            project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, timeout=a.timeout)
+            project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, timeout=a.timeout)
         elif a.command == "fuzz":
             from .fuzz import fuzz
 
@@ -308,7 +323,7 @@ def steps(text: str) -> list[dict[str, Any]]:
 
 
 def stdio(a: argparse.Namespace) -> int:
-    session = project.Session(engine.find(a.engine)["path"], project.locate(a.project), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, timeout=a.timeout)
+    session = project.Session(engine.find(a.engine)["path"], project.locate(a.project), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, timeout=a.timeout)
     try:
         print(json.dumps(session.first), flush=True)
         for line in sys.stdin:
@@ -358,9 +373,14 @@ def main() -> int:
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), _stopped)
     try:
-        return _main(sys.argv[1:] or ["--help"])
+        code = _main(sys.argv[1:] or ["--help"])
+        sys.stdout.flush()
+        return code
     except KeyboardInterrupt:
         return 130
+    except BrokenPipeError:  # Whoever reads has enough, such as `| head`.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 141
 
 
 def _main(arguments: list[str]) -> int:

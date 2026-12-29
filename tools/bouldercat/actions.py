@@ -117,4 +117,4 @@ def actions(result: Result, project: Path, name: str, *, given: dict[str, list[s
         result.next.append(f'./bouldercat check "{project}"')
     result.data["actions"] = {n: _describe(v) for n, v in there.items() if not name or n == name}
     if not name:
-        result.next.append("ui_left, ui_right, ui_up, ui_down, ui_accept and ui_cancel are always there: arrow keys, Enter or Space, Escape, and a gamepad.")
+        result.next.append("ui_left, ui_right, ui_up and ui_down are always there, for the arrow keys and a gamepad. ui_accept (Enter, Space) and ui_cancel (Escape) too, but without a gamepad: see docs/writing-games.md, 'An input action'.")

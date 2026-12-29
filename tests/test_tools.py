@@ -17,6 +17,7 @@ import unittest
 import unittest.mock
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from xml.etree import ElementTree
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
@@ -80,6 +81,73 @@ class WithoutEngine(unittest.TestCase):
         self.assertIn('Did you mean "Player/Shape"?', run("tree", path, "main.tscn", "--node", "Shape")["problems"][0]["hint"])
         for scene, code in (("nothing.tscn", "scene_not_found"), ("../3d/main.tscn", "outside_project"), ("main.gd", "scene_not_found")):
             self.assertEqual(codes(run("tree", path, scene)), [code])
+
+    def test_templates_can_be_played_with_keys_arrows_and_a_gamepad(self) -> None:
+        for template in ("2d", "platformer", "3d", "world", "balance"):
+            for name, held in run("input", str(REPO / "templates" / template))["data"]["actions"].items():
+                if not name.startswith("ui_"):
+                    self.assertTrue(held.get("gamepad"), (template, name))
+                    self.assertTrue(name == "jump" or {"Left", "Right", "Up", "Down"} & set(held["keys"]), (template, name))
+
+    @unittest.skipIf(os.name == "nt", "no head")
+    def test_reading_only_the_beginning(self) -> None:
+        found = subprocess.run(f"{shlex.quote(sys.executable)} {shlex.quote(str(REPO / 'bouldercat'))} docs | head -n 1", shell=True, capture_output=True, encoding="utf-8")
+        self.assertEqual((found.stdout, found.stderr), ("{\n", ""))
+
+    def test_moving_files(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            game = Path(folder) / "game"
+            files = {
+                "project.godot": 'config_version=5\n\n[application]\n\nrun/main_scene="res://main.tscn"\n\n[autoload]\n\nGame="*res://game.gd"\n',
+                "main.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" uid="uid://abc" path="res://player.gd" id="1"]\n\n[node name="Main" type="Node"]\nscript = ExtResource("1")\n',
+                "player.gd": 'extends "base/base.gd"\n\nconst COIN = preload("things/coin.tscn")\nvar a := "res://player.gd.txt"\nvar b := load("base/base.gd")\n# See res://player.gd.\n',
+                "player.gd.uid": "uid://abc\n",
+                "base/base.gd": 'extends Node\n\nconst OTHER = preload("../player.gd")\n\nfunc level(n: int) -> String:\n\treturn "res://levels/%d.tscn" % n\n\nfunc own() -> String:\n\treturn "res://levels/" + name\n',
+                "game.gd": "extends Node\n", "things/coin.tscn": "[gd_scene format=3]\r\n", "levels/1.tscn": "[gd_scene format=3]\n", "levels/list.txt": "res://levels/1.tscn\n",
+                "levels/sky.png.import": 'source_file="res://levels/sky.png"\n', "levels/sky.png": "x", "old.res": "RSRC res://game.gd", "sun.gdshader": '#include "light.gdshaderinc"\n', "light.gdshaderinc": "\n",
+                "cat/cat.gltf": '{"buffers": [{"uri": "cat.bin"}, {"uri": "data:x;base64,AA=="}], "images": [{"uri": "big%20eyes.png"}]}', "cat/cat.bin": "x", "cat/big eyes.png": "x",
+                "cat/box.obj": "mtllib box.mtl\r\nv 1 2 3\r\n", "cat/box.mtl": "newmtl a\nmap_Kd -s 1 1 big eyes.png\n",
+            }
+            for name, text in files.items():
+                (game / name).parent.mkdir(parents=True, exist_ok=True)
+                (game / name).write_bytes(text.encode())
+
+            def read(name: str) -> str:
+                return (game / name).read_bytes().decode()
+
+            answer = run("move", str(game), "player.gd", "res://actors/hero.gd", "--dry-run")
+            self.assertEqual([c["file"] for c in answer["data"]["changed"]], ["res://base/base.gd", "res://main.tscn", "res://actors/hero.gd"])
+            self.assertEqual({n: read(n) for n in files}, files)
+            self.assertTrue(run("move", str(game), "player.gd", "actors/hero.gd")["ok"])
+            self.assertEqual(read("actors/hero.gd"), 'extends "../base/base.gd"\n\nconst COIN = preload("../things/coin.tscn")\nvar a := "res://player.gd.txt"\nvar b := load("base/base.gd")\n# See res://actors/hero.gd.\n')
+            self.assertEqual(read("actors/hero.gd.uid"), "uid://abc\n")
+            self.assertIn('uid="uid://abc" path="res://actors/hero.gd"', read("main.tscn"))
+            self.assertIn('preload("../actors/hero.gd")', read("base/base.gd"))
+            self.assertFalse((game / "player.gd").exists() or (game / "player.gd.uid").exists())
+            # A file out of a folder whose name a script uses, and then that folder itself.
+            answer = run("move", str(game), "levels/1.tscn", "first.tscn")
+            self.assertEqual([(p["code"], p["line"]) for p in answer["problems"]], [("path_built", 6), ("path_built", 9)])
+            self.assertEqual(read("levels/list.txt"), "res://first.tscn\n")
+            answer = run("move", str(game), "levels", "worlds/")
+            self.assertEqual((answer["problems"], answer["data"]["to"]), ([], "res://worlds/levels"))
+            self.assertIn('"res://worlds/levels/%d.tscn" % n', read("base/base.gd"))
+            self.assertIn('"res://worlds/levels/" + name', read("base/base.gd"))
+            self.assertEqual(read("worlds/levels/sky.png.import"), 'source_file="res://worlds/levels/sky.png"\n')
+            self.assertEqual(codes(run("move", str(game), "game.gd", "state.gd")), ["path_in_binary"])
+            self.assertIn('Game="*res://state.gd"', read("project.godot"))
+            # What models say about their pictures.
+            run("move", str(game), "cat/big eyes.png", "pictures/two eyes.png")
+            self.assertIn('{"uri": "cat.bin"}, {"uri": "data:x;base64,AA=="}], "images": [{"uri": "../pictures/two%20eyes.png"}]', read("cat/cat.gltf"))
+            self.assertEqual(read("cat/box.mtl"), "newmtl a\nmap_Kd -s 1 1 ../pictures/two eyes.png\n")
+            run("move", str(game), "cat/box.obj", "boxes/")
+            self.assertEqual(read("boxes/box.obj"), "mtllib ../cat/box.mtl\r\nv 1 2 3\r\n")
+            run("move", str(game), "sun.gdshader", "shaders/")
+            self.assertEqual(read("shaders/sun.gdshader"), '#include "../light.gdshaderinc"\n')
+            for given, code in ((("nothing.gd", "a.gd"), "file_not_found"), (("state.gd", "actors/hero.gd"), "file_exists"), (("state.gd", "../state.gd"), "outside_project"), (("../x.gd", "x.gd"), "outside_project"),
+                                (("state.gd", "state.tscn"), "usage"), (("actors", "actors/more"), "usage"), (("project.godot", "a.godot"), "usage"), (("state.gd", "state.gd"), "usage"), ((".", "a"), "outside_project")):
+                before = sorted(p for p in game.rglob("*"))
+                self.assertEqual(codes(run("move", str(game), *given)), [code], given)
+                self.assertEqual(sorted(p for p in game.rglob("*")), before)
 
     def test_input_actions(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -245,7 +313,19 @@ class WithEngine(unittest.TestCase):
         self.assertIn("script_error", codes(answer))
         (path / "tests" / "test_wrong.gd").write_text('extends RefCounted\n\n\nfunc test_wrong(t) -> void:\n\tt.eq(1, 2, "one")\n', encoding="utf-8")
         answer = run("test", str(path), "--filter", "test_wrong")
-        self.assertIn({"severity": "error", "code": "test_failed", "message": "test_wrong: one: expected 2, got 1", "file": "res://tests/test_wrong.gd", "line": 5}, answer["problems"])
+        self.assertIn({"severity": "error", "code": "test_failed", "message": "test_wrong: one: expected 2, got 1", "file": "res://tests/test_wrong.gd", "line": 5, "test": "res://tests/test_wrong.gd:test_wrong"}, answer["problems"])
+
+    def test_moving_in_a_game(self) -> None:
+        path = Path(self.new("2d"))
+        for name, old, new in (("main.tscn", "[gd_scene ", '[gd_scene uid="uid://bbbbbbbbbbbb1" '), ("project.godot", '"res://main.tscn"', '"uid://bbbbbbbbbbbb1"')):
+            text = (path / name).read_text(encoding="utf-8")
+            self.assertIn(old, text)
+            (path / name).write_text(text.replace(old, new, 1), encoding="utf-8")
+        self.assertEqual(run("check", str(path))["problems"], [])
+        for old, new in (("main.tscn", "levels/first.tscn"), ("player.gd", "actors/"), ("coin.tscn", "things/gold.tscn")):
+            self.assertEqual(run("move", str(path), old, new)["problems"], [])
+        for command in ("check", "run"):
+            self.assertEqual(run(command, str(path))["problems"], [], command)
 
     def test_changing_a_scene(self) -> None:
         path = Path(self.new("2d"))
@@ -628,6 +708,51 @@ func _ready() -> void:
         path = self.write({"main.gd": "extends Node2D\n", "test_a.gd": "extends RefCounted\n\n\nfunc test_good(t) -> void:\n\tt.ok(true)\n\n\nfunc test_ends(t) -> void:\n\tt.ok(true)\n\tvar nothing: Variant = null\n\tnothing.call_it()\n\tt.ok(false)\n"})
         data = run("test", path)["data"]
         self.assertEqual(([t["ok"] for t in data["tests"]], data["passed"], data["failed"]), ([True, False], 1, 1))
+
+    def test_many_seeds_and_a_report(self) -> None:
+        path = self.write({"main.gd": "extends Node2D\n", "tests/test_a.gd": """extends RefCounted
+
+
+func test_good(t) -> void:
+	t.eq(randi_range(1, 4) * 0, 0)
+
+
+func test_luck(t) -> void:
+	var number := randi_range(1, 4)
+	t.ok(number != 2, "a two after %d µs" % Time.get_ticks_usec())
+
+
+func test_always_wrong(t) -> void:
+	t.fail("a bell \\u0007, <b> & \\"quote\\"")
+
+
+func test_ends(t) -> void:
+	t.ok(true)
+	var nothing: Variant = null
+	nothing.call_it()
+""", "tests/test_b.gd": "extends RefCounted\n\n\nfunc test_b(t) -> void:\n\tt.ok(nothing)\n", "tests/kept.play.json": '{"steps": [{"frames": 2, "expect": {"score": 1}}]}'})
+        report = Path(path) / "out" / "report.xml"
+        answer = run("test", path, "--seeds", "6", "--junit", str(report))
+        tests = {t["name"]: t for t in answer["data"]["tests"]}
+        self.assertEqual({n: t["ok"] for n, t in tests.items()}, {"test_good": True, "test_luck": False, "test_always_wrong": False, "test_ends": False, "kept": False}, answer)
+        self.assertEqual((answer["data"]["seeds"], answer["data"]["passed"], answer["data"]["failed"]), ([1, 6], 1, 4))
+        self.assertEqual((tests["test_luck"]["failed_with"], tests["test_always_wrong"]["failed_with"]), ([1, 4, 5], [1, 2, 3, 4, 5, 6]))
+        luck = [p for p in answer["problems"] if p.get("test") == "res://tests/test_a.gd:test_luck"]
+        self.assertEqual(len(luck), 1, luck)
+        self.assertIn("(with seed 1, 4, 5, not with the others)", luck[0]["message"])
+        # The seed is for each test, so one that runs alone goes the same way.
+        for seed, ok in (("4", False), ("2", True)):
+            self.assertEqual(run("test", path, "--seed", seed, "--filter", "test_a.gd:test_luck")["data"]["tests"][0]["ok"], ok)
+        self.assertIn("--seed 1 --filter test_a.gd:test_luck", answer["next"][0])
+        top = ElementTree.parse(report).getroot()
+        self.assertEqual((top.get("failures"), top.get("tests")), ("4", str(5 + int(top.get("errors")))))
+        cases = {c.get("name"): c for c in top.iter("testcase")}
+        self.assertEqual(len(cases["test_good"]), 0)
+        self.assertEqual((cases["test_luck"].get("file"), cases["test_luck"].get("line")), ("tests/test_a.gd", "10"))
+        self.assertEqual(cases["test_always_wrong"][0].get("message"), 'test_always_wrong: a bell \ufffd, <b> & "quote"')
+        self.assertIn("call_it", cases["test_ends"][0].get("message"))
+        self.assertIn("score", cases["kept"][0].get("message"))
+        self.assertIn("tests/test_b.gd", {c.get("file") for c in top.iter("testcase") if c.find("error") is not None})
 
     def test_check_without_the_folder_of_the_user(self) -> None:
         """The sandbox of an agent on Windows closes it."""
@@ -1293,6 +1418,103 @@ func _ready() -> void:
         answer = run("test", path)
         self.assertFalse(answer["ok"], answer)
         self.assertEqual(len(answer["problems"]), 5, answer)
+
+    @unittest.skipUnless(has_screen() or shutil.which("xvfb-run"), "no screen")
+    def test_texts_that_are_hard_to_read(self) -> None:
+        path = str(self.folder / "reading")
+        shutil.copytree(REPO / "tests" / "projects" / "reading", path)
+        answer = run("shot", path, "--size", "1152x648")
+        found = {re.search(r'"(.+?)"', p["message"])[1]: float(re.search(r"behind it is ([\d.]+)", p["message"])[1]) for p in answer["problems"] if p["code"] == "layout_contrast"}
+        expected = {"grey on white": 1.6, "white on white": 1.0, "nearly white": 1.0, "half there": 2.1, "grey on a picture": 1.7, "Bad button": 1.8, "rich text": 1.0}
+        self.assertEqual(set(found), set(expected), answer)
+        for name, contrast in expected.items():
+            self.assertAlmostEqual(found[name], contrast, delta=0.3, msg=name)
+        small = [p["message"] for p in answer["problems"] if p["code"] == "layout_small_text"]
+        self.assertEqual(len(small), 1, answer)
+        self.assertIn('Main/small letters "small letters", Main/small too "small too" are small: 1', small[0])
+
+    @unittest.skipUnless(has_screen() or shutil.which("xvfb-run"), "no screen")
+    def test_several_sizes_and_shapes(self) -> None:
+        body = 'var {0} := {1}.new()\n\t{0}.position = Vector2({2}, 100)\n\tvar {0}_shape := CollisionShape2D.new()\n\t{0}_shape.shape = RectangleShape2D.new()\n\t{0}_shape.shape.size = Vector2(60, 60)\n\t{0}.add_child({0}_shape)\n\tadd_child({0})\n'
+        script = "extends Node2D\n\n\nfunc _ready() -> void:\n\t" + "\t".join(body.format(*b) for b in (("area", "Area2D", 100), ("wall", "StaticBody2D", 200), ("cat", "CharacterBody2D", 300))) + "\tvar label := Label.new()\n\tlabel.name = \"Wide\"\n\tlabel.text = \"wide\"\n\tlabel.position.x = 500\n\tvar layer := CanvasLayer.new()\n\tadd_child(layer)\n\tlayer.add_child(label)\n\tpush_warning(\"the same\")\n"
+        settings = 'config_version=5\n\n[application]\n\nrun/main_scene="res://main.tscn"\n\n[rendering]\n\nrenderer/rendering_method="gl_compatibility"\nenvironment/defaults/default_clear_color=Color(0, 0, 0, 1)\n'
+        path = self.write({"main.gd": script, "project.godot": settings})
+        answer = run("shot", path, "--size", "640x360,300x400", "--at", "0.1,0.2", "--shapes")
+        pictures = answer["data"]["pictures"]
+        self.assertEqual([(p["size"], p["width"], Path(p["path"]).name) for p in pictures], [(s, int(s[:3]), f"shot_{n}_{s}.png") for s in ("640x360", "300x400") for n in (0, 1)])
+        self.assertEqual([p["message"] for p in answer["problems"] if "same" in p["message"]], ["the same"], answer)
+        outside = [p["message"] for p in answer["problems"] if p["code"] == "layout_outside"]
+        self.assertEqual(len(outside), 1, answer)
+        self.assertIn("(with size 300x400, not with the other)", outside[0])
+        seen = {n["color"] for n in run("shot", path, "--size", "640x360", "--at", "0.1", "--describe", "--shapes")["data"]["pictures"][0].get("seen", [])}
+        self.assertTrue(seen, seen)
+        self.assertLess(run("shot", path, "--size", "640x360", "--at", "0.1")["data"]["pictures"][0]["lightest"], pictures[0]["lightest"])
+        self.assertEqual(codes(run("shot", path, "--size", "640x360,300x400", "--baseline", "a.png")), ["usage"])
+        self.assertEqual(codes(run("shot", path, "--size", "640x360,big")), ["usage"])
+
+    def test_animations_in_an_observation(self) -> None:
+        path = self.write({"main.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n\n[node name="Player" type="AnimationPlayer" parent="."]\n\n[node name="Tree" type="AnimationTree" parent="."]\n\n[node name="Sprite" type="AnimatedSprite2D" parent="."]\n', "main.gd": """extends Node2D
+
+
+func _ready() -> void:
+	var library := AnimationLibrary.new()
+	for given: String in ["walk", "jump"]:
+		var animation := Animation.new()
+		animation.length = 1.0 if given == "walk" else 0.5
+		animation.loop_mode = Animation.LOOP_LINEAR if given == "walk" else Animation.LOOP_NONE
+		library.add_animation(given, animation)
+	$Player.add_animation_library("", library)
+	$Player.play("walk")
+	var frames := SpriteFrames.new()
+	frames.add_animation("spin")
+	for i in 5:
+		frames.add_frame("spin", PlaceholderTexture2D.new())
+	$Sprite.sprite_frames = frames
+	$Sprite.play("spin")
+	$Tree.active = false
+
+
+func _physics_process(_delta: float) -> void:
+	if Input.is_action_just_pressed("ui_accept"):
+		$Player.play("jump")
+		$Sprite.stop()
+	if Input.is_action_just_pressed("ui_cancel"):
+		var machine := AnimationNodeStateMachine.new()
+		for given: String in ["walk", "jump"]:
+			var node := AnimationNodeAnimation.new()
+			node.animation = given
+			machine.add_node(given, node)
+		$Tree.tree_root = machine
+		$Tree.anim_player = NodePath("../Player")
+		$Tree.active = true
+		$Tree.get("parameters/playback").start("walk")
+"""})
+        answer = run("play", path, "--steps", '[{"frames": 30}, {"frames": 6, "actions": ["ui_accept"]}, {"frames": 60}, {"frames": 16, "actions": ["ui_cancel"]}, {"limit": 0}]')
+        self.assertTrue(answer["ok"], answer)
+        nodes = [{n["path"]: (n["type"], n["animation"], n["progress"]) for n in o["nodes"]} for o in answer["data"]["observations"]]
+        for number, expected in ((1, {"Main/Player": ("AnimationPlayer", "walk", 0.5), "Main/Sprite": ("AnimatedSprite2D", "spin", 0.5)}), (2, {"Main/Player": ("AnimationPlayer", "jump", 0.15)}), (3, {}), (4, {"Main/Tree": ("AnimationTree", "walk", 0.25)}), (5, {})):
+            self.assertEqual({k: v[:2] for k, v in nodes[number].items()}, {k: v[:2] for k, v in expected.items()}, nodes)
+            for name, value in expected.items():
+                self.assertAlmostEqual(nodes[number][name][2], value[2], delta=0.05, msg=str(nodes[number]))
+
+    @unittest.skipUnless(has_screen() or shutil.which("xvfb-run"), "no screen")
+    def test_mcp_with_small_pictures(self) -> None:
+        path = Path(self.new("2d"))
+        server = Server(path, None)
+
+        def ask(tool: str, **arguments: object) -> dict:
+            return server.answer({"id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}})["result"]["structuredContent"]
+
+        try:
+            session = ask("play_start", window=True, size="640x360", image_width=160, shapes=True, timeout=90)["data"]["session"]
+            image = ask("play_step", session=session, image=True)["data"]["image"]
+            self.assertEqual((image["width"], image["height"]), (160, 90))
+            pictures = ask("shot", size="320x180,180x320", at=[0.1], timeout=90)["data"]["pictures"]
+            self.assertEqual([p["size"] for p in pictures], ["320x180", "180x320"])
+            self.assertEqual([p["code"] for p in ask("test", timeout=0.01)["problems"]][:1], ["timeout"])
+            self.assertEqual([p["code"] for p in ask("check", timeout=0)["problems"]], ["usage"])
+        finally:
+            server.close()
 
     def test_bench(self) -> None:
         path = self.new("2d")

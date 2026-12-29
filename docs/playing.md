@@ -80,7 +80,7 @@ A game you played can become a test: see "Keeping a game as a test" in `docs/tes
 |---|---|
 | `state` | what the game tells about itself, see below |
 | `reward`, `done` | since the last observation; whether the attempt is over |
-| `nodes` | bodies, areas and cameras with position and velocity |
+| `nodes` | bodies, areas and cameras with position and velocity; and what plays an animation, with its name and `progress` from 0 to 1 |
 | `texts` | visible labels and buttons; a button has the place to click |
 | `sounds` | what began to play in this step, only when there is something: node, file, volume and bus, and `silent` when nobody could hear it |
 | `image` | path and size of the picture; for a `strip` also the `frames` in it |
@@ -208,6 +208,29 @@ new or moved. `compared.places` has every place with what is there now, and `com
 changes have color. The same game at the same moment gives the same picture, so use this to see that something else did *not*
 change. Compare on one computer: another graphics card or renderer draws a little differently, which gives `other_renderer`.
 
+## The shapes for physics
+
+Why does the player hang on that corner? A normal picture doesn't show what the physics sees. With `--shapes` it does:
+
+```sh
+./bouldercat shot my_game --shapes
+./bouldercat play my_game --window --shapes --steps '[{"frames": 40, "actions": ["move_right"], "image": true}]'
+```
+
+Pink moves (characters and rigid bodies), blue stands still, and yellow only notices (areas). In 3D they are lines. The game goes the
+same way as without.
+
+## Several sizes of the window
+
+A menu that is right at 1280x720 can be broken on a phone or on a very wide screen:
+
+```sh
+./bouldercat shot my_game --scene res://menu.tscn --size 1280x720,390x844,3440x1440
+```
+
+This makes a picture for each, with the size in its name. A problem that isn't there in all of them tells in which it is.
+`other_window_size` is a warning that the window became another size than you asked, such as on a screen that is too small.
+
 ## Can everything be read and clicked?
 
 `shot` always looks for these mistakes, `play` in a step with `"layout": true`, and a test with `await t.layout()`:
@@ -218,6 +241,17 @@ change. Compare on one computer: another graphics card or renderer draws a littl
 | `layout_cut_off` | a text doesn't fit in its box, so a part isn't shown |
 | `layout_overlap` | two texts or buttons lie over each other |
 | `layout_button_covered` | something on top of a button catches the click |
+| `layout_contrast` | letters and what is behind them look too much alike |
+| `layout_small_text` | letters are too small for the size of the window |
 
 They are warnings, because a menu may slide in from outside. Texts that move with a camera, follow something in the world
 or lie in a scrolling box are not checked for being outside. Text drawn with `draw_string` or inside a picture isn't seen.
+
+The last two are measured in the picture, so they need a window; a test has none. The limits come from others:
+
+- Contrast at least 4.5, or 3 for letters of 24 pixels and more. That is success criterion 1.4.3 of WCAG 2, the rules for
+  websites, with its formula: 1 is no difference, 21 is black on white. An outline or shadow counts. Over a landscape or
+  picture it must hold for half of what is behind the letters. Buttons that are disabled are left out.
+- Letters at least 18 pixels high, from the lowest to the highest part, on a screen of 1920 x 1080. That is Xbox
+  Accessibility Guideline 101 for a PC. A window of another size is counted as if it fills such a screen. For a
+  television or a small phone take more.

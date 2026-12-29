@@ -72,7 +72,7 @@ class Repository(unittest.TestCase):
         for section in docs.sections():
             self.assertLess(len(section["text"]), 5000, section["id"])
         self.assertLess(len((REPO / "AGENTS.md").read_text(encoding="utf-8")), 5000)
-        self.assertLess(len(json.dumps(mcp.TOOLS)), 11800)
+        self.assertLess(len(json.dumps(mcp.TOOLS)), 13500)
 
     def test_every_problem_code_is_explained(self) -> None:
         codes: set[str] = set()

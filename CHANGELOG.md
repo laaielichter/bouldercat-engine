@@ -20,12 +20,26 @@ Added for finding mistakes:
 
 - `agent_rules()`: what must hold in every frame of a game, checked by `run`, `test`, `shot`, `play` and `fuzz`: `docs/testing.md`.
 - `fuzz` plays a game at random, makes the way to each mistake as short as possible, and keeps it as a test.
+- `test --seeds 20` runs every test with that many seeds and tells which ones fail. `test --junit report.xml` writes a report
+  that GitHub and other CI programs can read. A problem names the test it belongs to, and every test begins with the seed
+  anew: `docs/testing.md`.
+
+Added for writing:
+
+- `move` moves or renames a file or folder of a game, and repairs every path that leads to it: `docs/writing-games.md`.
+
+- The templates can also be played with the arrow keys and a gamepad.
 
 Added for seeing:
 
 - `shot --describe`, and `"describe": true` in `play`: which nodes can be seen, where, how large and in which color, how the
   light is, and what would make it look better. `shot --baseline`: what changed since an earlier picture, and which node
   that was: `docs/playing.md`.
+- `shot` and `play` warn about texts that are hard to read: too little contrast, or letters that are too small.
+- `shot --size 1280x720,390x844` looks at several sizes of the window and tells in which one something is wrong.
+- `--shapes` draws the collision shapes in pictures, with a color for what moves, stands still or only notices.
+- An observation of `play` lists the animations that run, and how far they are.
+- MCP: `timeout`, `size`, `image_width` and `shapes`.
 
 Added for every computer:
 

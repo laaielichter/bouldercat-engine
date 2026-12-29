@@ -121,7 +121,7 @@ def test(result: Result, engine: str, project: Path, *, filter: str, timeout: fl
             if p["code"] in ("not_reached", "not_as_expected"):
                 p = {**p, "code": "test_failed", "hint": "If the game changed on purpose, change this step or play and save it again."}
             message = f"{name}, step {p['step']}: {p['message']}" if "step" in p else f"{name}: {p['message']}"
-            result.problems.append({**p, "message": message, "file": p.get("file") or file})
+            result.problems.append({**p, "message": message, "file": p.get("file") or file, "test": f"{file}:{name}"})
         result.data.setdefault("tests", []).append({"file": file, "name": name, "ok": good, "checks": checks})
         result.data["passed"] = result.data.get("passed", 0) + int(good)
         result.data["failed"] = result.data.get("failed", 0) + int(not good)

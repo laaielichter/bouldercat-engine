@@ -451,3 +451,154 @@ func _mark(image: Image, a: PackedByteArray, b: PackedByteArray, places: Array[D
 	return result
 
 #endregion
+
+
+# --------------------------------------------------------------------------------------------------------------------------
+# Can it be read?
+
+const SMALLEST := 18.0 # Pixels from the lowest to the highest part of the letters, on a screen of 1080. Xbox Accessibility Guideline 101, for a PC.
+const LARGE := 24.0 # From this size of the letters on, less contrast is enough. 18 points, WCAG 2.
+const CONTRAST := 4.5 # WCAG 2, success criterion 1.4.3.
+const CONTRAST_OF_LARGE := 3.0
+const NEAR := 15 # As far as this, of 255, a pixel has the color of the letters.
+
+
+## Texts with letters that are too small, or too much like what is behind them. texts: {"control", "name", "area"}.
+func hard_to_read(texts: Array, picture: Image) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	var small: Array[String] = []
+	var smallest := INF
+	picture = picture.duplicate()
+	picture.convert(Image.FORMAT_RGBA8)
+	var data := picture.get_data()
+	var whole := Rect2i(Vector2i.ZERO, picture.get_size())
+	var to_picture := Vector2(picture.get_size()) / tree.root.get_visible_rect().size
+	var window := Vector2(tree.root.size)
+	var in_window := window / Vector2(picture.get_size()) # The picture is smaller with black bars, and with stretch mode viewport.
+	var to_1080 := minf(in_window.x, in_window.y) * 1080.0 / minf(window.x, window.y)
+	for text: Dictionary in texts:
+		var control: Control = text.control
+		var area := Rect2i((text.area as Rect2).position * to_picture, (text.area as Rect2).size * to_picture).intersection(whole)
+		if area.size.x < 4 or area.size.y < 4:
+			continue
+		var letters := _letters_of(control)
+		var turned := control.get_global_transform_with_canvas()
+		var scaled := turned.get_scale().y * to_picture.y * to_1080
+		var high: float = letters.font.get_height(letters.size) * scaled
+		if high < SMALLEST - 0.5:
+			small.append(text.name)
+			smallest = minf(smallest, high)
+		var needed := CONTRAST_OF_LARGE if letters.size * scaled >= LARGE else CONTRAST
+		if letters.color.a <= 0.0 or absf(turned.get_rotation()) > 0.01 or letters.edge.a > 0.5 and _contrast(letters.color, letters.edge) >= needed:
+			continue
+		var contrast := _contrast_in(data, picture.get_width(), area, letters.color)
+		if contrast < needed:
+			found.append({"code": "layout_contrast", "message": "%s is hard to read: the contrast with what is behind it is %.1f, and %.1f is needed." % [text.name, floorf(contrast * 10.0) / 10.0, needed], "hint": "Give the letters another color, an outline (outline_size, font_outline_color), or a panel behind them."})
+	if not small.is_empty():
+		found.append({"code": "layout_small_text", "message": "The letters of %s%s are small: %d pixels high on a screen of 1920 x 1080, and at least %d is needed." % [", ".join(small.slice(0, 3)), " and %d more" % (small.size() - 3) if small.size() > 3 else "", floori(smallest), SMALLEST], "hint": "Raise font_size. When the window is large and all of it is small, set display/window/stretch/mode to canvas_items."})
+	return found
+
+
+# The font, the size and the color of the letters, and of the outline or shadow around them. A color with alpha 0 when there
+# is none, or no telling.
+func _letters_of(control: Control) -> Dictionary:
+	var is_rich := control is RichTextLabel
+	var settings: LabelSettings = control.label_settings if control is Label else null
+	var result := {
+		"font": settings.font if settings and settings.font else control.get_theme_font(&"normal_font" if is_rich else &"font"),
+		"size": settings.font_size if settings else control.get_theme_font_size(&"normal_font_size" if is_rich else &"font_size"),
+		"color": settings.font_color if settings else control.get_theme_color(&"default_color" if is_rich else &"font_color"),
+	}
+	var outline: int = settings.outline_size if settings else control.get_theme_constant(&"outline_size")
+	if outline > 0:
+		result["edge"] = settings.outline_color if settings else control.get_theme_color(&"font_outline_color")
+	else:
+		result["edge"] = settings.shadow_color if settings else Color.TRANSPARENT if control is Button else control.get_theme_color(&"font_shadow_color")
+	if control is Button:
+		if control.disabled: # That may be hard to read, says WCAG too.
+			result.color = Color.TRANSPARENT
+		elif control.button_pressed:
+			result.color = control.get_theme_color(&"font_pressed_color")
+		elif control.has_focus():
+			result.color = control.get_theme_color(&"font_focus_color")
+	elif is_rich and control.bbcode_enabled and "[" in control.text:
+		result.color = Color.TRANSPARENT # It may have colors of its own.
+	var shade := control.self_modulate
+	var node: Node = control
+	while node is CanvasItem:
+		shade *= node.modulate
+		node = node.get_parent()
+	result.color = result.color * shade if shade.a > 0.9 else Color.TRANSPARENT # It is only just appearing, or going.
+	return result
+
+
+# How much the letters differ from what is behind them: from 1, the same, to 21, black on white.
+func _contrast_in(data: PackedByteArray, width: int, area: Rect2i, letters: Color) -> float:
+	var step := maxi(1, floori(sqrt(area.get_area() / 12000.0)))
+	var counts := {} # Of each color, about: how often it is there, and the sum of its parts.
+	var total := 0
+	for y in range(area.position.y, area.end.y, step):
+		for x in range(area.position.x, area.end.x, step):
+			var at := (y * width + x) * 4
+			var key := data[at] >> 3 << 10 | data[at + 1] >> 3 << 5 | data[at + 2] >> 3
+			var sum: Array = counts.get_or_add(key, [0, 0, 0, 0])
+			sum[0] += 1
+			sum[1] += data[at]
+			sum[2] += data[at + 1]
+			sum[3] += data[at + 2]
+			total += 1
+	var colors: Array[Dictionary] = []
+	var most := 0
+	var behind := Color.BLACK
+	for sum: Array in counts.values():
+		var color := Color8(sum[1] / sum[0], sum[2] / sum[0], sum[3] / sum[0])
+		colors.append({"color": color, "count": sum[0]})
+		if sum[0] > most and not (letters.a >= 0.99 and _is_near(color, letters)):
+			most = sum[0]
+			behind = color
+	var others := 0
+	for one in colors:
+		one["is_letter"] = letters.a >= 0.99 and _is_near(one.color, letters)
+		others += 0 if one.is_letter else int(one.count)
+	if others < total * 0.15: # Nearly everything has the color of the letters.
+		return 1.0
+	var written := behind.lerp(Color(letters, 1.0), letters.a)
+	if most > others * 0.35: # One color behind it, and the edges of the letters.
+		var contrast := _contrast(written, behind)
+		if contrast >= CONTRAST:
+			return contrast
+		# An outline, a shadow or an icon can make it readable after all. So look at what differs the most.
+		for one in colors:
+			one["contrast"] = _contrast(one.color, behind)
+		colors.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.contrast > b.contrast)
+		var seen := 0
+		for one in colors:
+			seen += one.count
+			if seen > total * 0.01:
+				return maxf(contrast, one.contrast)
+		return contrast
+	# A picture or a landscape behind it: what holds for half of it.
+	for one in colors:
+		one["contrast"] = _contrast(one.color, one.color.lerp(Color(letters, 1.0), letters.a))
+	colors.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.contrast < b.contrast)
+	var passed := 0
+	for one in colors:
+		passed += 0 if one.is_letter else int(one.count)
+		if passed * 2 >= others:
+			return one.contrast
+	return 21.0
+
+
+func _is_near(a: Color, b: Color) -> bool:
+	return absi(a.r8 - b.r8) <= NEAR and absi(a.g8 - b.g8) <= NEAR and absi(a.b8 - b.b8) <= NEAR
+
+
+# The formula of WCAG 2.
+func _contrast(a: Color, b: Color) -> float:
+	var lights := [_light_of(a), _light_of(b)]
+	return (maxf(lights[0], lights[1]) + 0.05) / (minf(lights[0], lights[1]) + 0.05)
+
+
+func _light_of(color: Color) -> float:
+	var linear := color.srgb_to_linear()
+	return 0.2126 * linear.r + 0.7152 * linear.g + 0.0722 * linear.b

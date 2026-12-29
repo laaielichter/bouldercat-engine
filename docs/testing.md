@@ -136,3 +136,44 @@ games of the player, and one run doesn't change the next. A test that loads a sa
 `--filter jump` runs only tests with "jump" in `file:function`. `--seed 5` changes the random numbers; without it they are
 the same each time. A test that never ends is stopped after `--timeout` seconds (default 120), and the answer names it. Time
 runs as fast as the computer can: a test of ten seconds of play takes far less than that.
+
+## With other random numbers
+
+A game with random levels can go well with seed 1 and wrong with seed 7:
+
+```sh
+./bouldercat test my_game --seeds 20
+```
+
+This runs every test with seeds 1 to 20, several at once. `failed_with` of a test has the seeds with which it failed, and
+`next` the command to do one of those again. Every test begins with the seed anew, so it goes the same way when it runs alone.
+Games that were kept as a test have a seed of their own and are played once.
+
+## On GitHub and in other CI programs
+
+`--junit report.xml` also writes a report that these programs understand, with the message, file and line of what failed. This
+is a whole workflow for a game; save it as `.github/workflows/test.yml`:
+
+```yaml
+name: Test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npx --yes bouldercat setup
+      - run: npx --yes bouldercat test . --seeds 5 --junit report.xml
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: report
+          path: report.xml
+```
+
+`test` ends with exit code 1 when something failed, so the workflow does too.

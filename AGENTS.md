@@ -20,7 +20,7 @@ Your games can be anywhere. The commands here are written as from this folder; f
 ## The loop
 
 1. Change files of the game. All of it is plain text. For scenes `tree` and `scene` are safer than writing `.tscn` yourself,
-   and `input` writes the keys: `docs/writing-games.md`.
+   `input` writes the keys, and `move` moves a file: `docs/writing-games.md`.
 2. `check`. Fix every error. This catches typing errors in scripts, scenes and shaders.
 3. `run` or `test`. Fix every error.
 4. `play` with steps, or `shot`, and look at the result; `--describe` puts it in words. Keep a game that went well as a test: `docs/testing.md`.

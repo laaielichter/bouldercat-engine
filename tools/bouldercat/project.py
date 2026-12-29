@@ -19,7 +19,7 @@ from typing import Any, Iterator
 
 from . import hints
 from .engine import USER_FOLDER, work
-from .result import REPO, Result, Stop, TemporaryFolder
+from .result import REPO, Result, Stop, TemporaryFolder, together
 from .scenes import Scenes
 
 HARNESS = REPO / "runtime" / "harness.gd"
@@ -75,7 +75,7 @@ class Log:
         self.result, self.project = result, project
         self.open: dict[str, Any] | None = None
         self.seen: dict[tuple[Any, ...], dict[str, Any]] = {}
-        self.current_file = ""
+        self.current_file = self.current_test = ""
         self.tail: list[str] = []
         self.script_errors = 0
 
@@ -86,7 +86,7 @@ class Log:
         if at >= 0:
             self.close()
             try:
-                message = json.loads(line[at + len(MARK):])
+                message = json.loads(line[at + len(MARK):], strict=False)  # Godot writes a bell and the like as they are.
             except ValueError:
                 return None
             if not isinstance(message, dict):
@@ -151,7 +151,7 @@ class Log:
             self.seen[key]["count"] = self.seen[key].get("count", 1) + 1
             return
         if len(self.seen) < 200:
-            self.result.problem(code, message, severity=severity, file=file, line=line, hint=hint)
+            self.result.problem(code, message, severity=severity, file=file, line=line, hint=hint, test=self.current_test)
             self.seen[key] = self.result.problems[-1]
 
 
@@ -309,10 +309,11 @@ class Game:
                 answer = message
             elif message.get("event") == "test":
                 running, errors = message, self.log.script_errors
+                self.log.current_test = f"{message['file']}:{message['name']}"
             elif message.get("event") == "tested":
                 # A script error ends a test halfway, so the checks after it were never made.
                 tests.append({**message["test"], "ok": message["test"]["ok"] and self.log.script_errors == errors})
-                running = {}
+                running, self.log.current_test = {}, ""
             elif message.get("event") == "quit":
                 if message["mode"] == "run":  # Nothing wrong with that, but the rest was not seen.
                     answer = {"frames": message["frames"], "quit": True}
@@ -321,7 +322,7 @@ class Game:
                 raise Stop("harness_failed", message["message"])
         self._ended(bool(answer))
         if running and not answer:  # The one that never ended.
-            self.result.problems[-1].update({"message": f"{running['name']}: {self.result.problems[-1]['message']}", "file": running["file"]})
+            self.result.problems[-1].update({"message": f"{running['name']}: {self.result.problems[-1]['message']}", "file": running["file"], "test": self.log.current_test})
         if tests:
             answer = {"tests": tests, "passed": sum(t["ok"] for t in tests), "failed": sum(not t["ok"] for t in tests)}
         answer.pop("event", None)
@@ -449,17 +450,24 @@ def run(result: Result, engine: str, project: Path, *, seconds: float, scene: st
     result.data.update(Game(engine, project, {"mode": "run", "frames": max(1, int(seconds * FPS)), "scene": scene, "seed": seed}, result, window=window).finish(timeout))
 
 
-def test(result: Result, engine: str, project: Path, *, filter: str, seed: int, timeout: float) -> None:
-    ensure_imported(engine, project, timeout)
-    result.data.update(Game(engine, project, {"mode": "test", "filter": filter, "seed": seed}, result).finish(timeout))
-    from .recording import test as test_recordings
+def shot(result: Result, engine: str, project: Path, *, size: str, **options: Any) -> None:
+    sizes = [s.strip() for s in size.split(",")]
+    if len(sizes) == 1:
+        return _shot(result, engine, project, size=size, **options)
+    if options.get("baseline"):
+        raise Stop("usage", "--baseline goes together with one --size.", exit_code=2)
+    answers = []
+    for one in dict.fromkeys(sizes):
+        answer = Result("shot")
+        _shot(answer, engine, project, size=one, name=one, **options)
+        for picture in answer.data.get("pictures", []):
+            result.data.setdefault("pictures", []).append({"size": one, **picture})
+        result.data.update({k: v for k, v in answer.data.items() if k != "pictures"})
+        answers.append((one, answer.problems))
+    result.problems += together(answers, "size")
 
-    test_recordings(result, engine, project, filter=filter, timeout=timeout)
-    if result.ok and not result.data.get("tests"):
-        result.problem("no_tests", "There are no tests.", hint="Make res://tests/test_something.gd with functions that begin with test_ and take one argument, or save a game you played. See docs/testing.md.")
 
-
-def shot(result: Result, engine: str, project: Path, *, moments: list[float], strip: bool = False, describe: bool = False, baseline: str = "", tolerance: float = 0.1, output: str, size: str, scene: str, seed: int, renderer: str, timeout: float) -> None:
+def _shot(result: Result, engine: str, project: Path, *, moments: list[float], strip: bool = False, describe: bool = False, baseline: str = "", tolerance: float = 0.1, output: str, size: str, name: str = "", shapes: bool = False, scene: str, seed: int, renderer: str, timeout: float) -> None:
     if strip and (describe or baseline):
         raise Stop("usage", "--strip doesn't go together with --describe or --baseline.", exit_code=2)
     if baseline:
@@ -470,10 +478,12 @@ def shot(result: Result, engine: str, project: Path, *, moments: list[float], st
     path = Path(output).expanduser().resolve() if output else output_folder(project) / "shot_%d.png"
     if len(moments) > 1 and not strip and "%d" not in path.name:  # Otherwise each picture would replace the one before.
         path = path.with_name(f"{path.stem}_%d{path.suffix}")
+    if name:
+        path = path.with_name(f"{path.stem}_{name}{path.suffix}")
     job = {"mode": "shot", "moments": moments, "strip": strip, "describe": describe or bool(baseline), "baseline": baseline, "output": str(path), "scene": scene, "seed": seed}
     before = [Path(baseline.replace("%d", str(n))) for n in range(len(moments))] if baseline else []
     notes = [read_note(b) if b.is_file() else {} for b in before]  # Now: the new picture may take its place.
-    answer = Game(engine, project, job, result, window=True, size=size, renderer=renderer).finish(timeout)
+    answer = Game(engine, project, job, result, window=True, size=size, renderer=renderer, arguments=_SHAPES if shapes else None).finish(timeout)
     made_with = {k: answer.pop(k, "") for k in ("renderer", "gpu")}
     result.data.update(answer)
     for number, picture in enumerate(answer.get("pictures", [])):
@@ -482,6 +492,7 @@ def shot(result: Result, engine: str, project: Path, *, moments: list[float], st
         write_note(Path(picture["path"]), {**made_with, "seen": picture.get("seen", [])})
 
 
+_SHAPES = ["--debug-collisions"]  # Makes the engine draw what bodies and areas are for physics.
 _NOTE = b"bouldercat\0"  # The name of our piece of text inside a PNG file.
 
 
@@ -785,7 +796,7 @@ def only_changes(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
 class Session:
     """A game that stands still until it gets the next command."""
 
-    def __init__(self, engine: str, project: Path, *, window: bool = False, size: str = "", scene: str = "", seed: int = 1, renderer: str = "", image_width: int = 0, timeout: float = 60.0, environment: dict[str, str] | None = None):
+    def __init__(self, engine: str, project: Path, *, window: bool = False, size: str = "", scene: str = "", seed: int = 1, renderer: str = "", image_width: int = 0, shapes: bool = False, timeout: float = 60.0, environment: dict[str, str] | None = None):
         ensure_imported(engine, project, timeout)
         self.result, self.timeout = Result("play"), timeout
         self.engine, self.project = engine, project
@@ -795,7 +806,7 @@ class Session:
         self.went_wrong = ""
         self.told: dict[str, Any] = {}  # The last observation, for "changes".
         job = {"mode": "play", "scene": scene, "seed": seed, "output": str(output_folder(project) / "play_%d.png"), "image_width": image_width}
-        self.game = Game(engine, project, job, self.result, window=window, size=size, renderer=renderer, environment=environment)
+        self.game = Game(engine, project, job, self.result, window=window, size=size, renderer=renderer, arguments=_SHAPES if shapes else None, environment=environment)
         try:
             self.first = self.told = self._answer()
             self.frame = int(self.first.get("frame", 0))

@@ -202,6 +202,15 @@ explanation, only their parameters. It doesn't know the classes of your own proj
 A name that doesn't exist gives the nearest one. Keys go by their place on the keyboard, named as on an American one, so that
 W, A, S and D are next to each other everywhere.
 
+Menus go with `ui_left`, `ui_right`, `ui_up`, `ui_down`, `ui_accept` and `ui_cancel`, which are always there. The arrow keys and
+a gamepad move the focus, but Godot gives the last two no button of a gamepad, so nothing can be chosen with one. This repairs
+it:
+
+```sh
+./bouldercat input my_game ui_accept --keys Enter,Space --gamepad a
+./bouldercat input my_game ui_cancel --keys Escape --gamepad b
+```
+
 By hand: actions are in `project.godot` under `[input]`. The physical key code is that of the key on a US keyboard: 65 is A, 68 is
 D, 87 is W, 83 is S, 32 is Space, 4194319 to 4194322 are Left, Up, Right, Down.
 
@@ -213,6 +222,23 @@ jump={
 ```
 
 Tests, `play` and learning use the names of the actions, not the keys.
+
+## Moving or renaming a file
+
+```sh
+./bouldercat move my_game player.gd actors/hero.gd       # moves and renames it
+./bouldercat move my_game levels/ worlds/first --dry-run # a whole folder; only shows what would change
+./bouldercat move my_game icon.svg pictures/             # into a folder, with the same name
+```
+
+It repairs the paths in scenes, scripts, shaders, models (`.gltf`, `.obj`), `project.godot` and other texts, and
+takes along what Godot keeps next to a file (`.uid`, `.import`). `data.changed` says where. Two things it can't do, so it tells about them:
+
+| Code | What it means, and what to do |
+|---|---|
+| `path_built` | a warning: a script makes a path from parts, such as `"res://levels/%d.tscn"`, that could have led to what moved. Look at that line |
+| `path_in_binary` | a warning: a `.scn` or `.res` file leads to it. Save it as text in Godot |
+| `file_not_found`, `file_exists` | nothing was moved, because there is no such file, or the new place is taken |
 
 ## Keep it quick
 

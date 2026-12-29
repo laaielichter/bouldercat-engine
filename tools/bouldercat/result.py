@@ -74,7 +74,7 @@ class Result:
     next: list[str] = field(default_factory=list)
     exit_code: int | None = None
 
-    def problem(self, code: str, message: str, *, severity: str = "error", file: str = "", line: int = 0, hint: str = "", count: int = 1) -> None:
+    def problem(self, code: str, message: str, *, severity: str = "error", file: str = "", line: int = 0, hint: str = "", count: int = 1, test: str = "") -> None:
         entry: dict[str, Any] = {"severity": severity, "code": code, "message": message}
         if file:
             entry["file"] = file
@@ -84,6 +84,8 @@ class Result:
             entry["hint"] = as_called(hint)
         if count > 1:
             entry["count"] = count
+        if test:
+            entry["test"] = test
         self.problems.append(entry)
 
     @property
@@ -113,3 +115,19 @@ class Result:
             lines.append(f"  {key}: {value if isinstance(value, (str, int, float)) else json.dumps(value, ensure_ascii=False)}")
         lines += [f"  next: {as_called(n)}" for n in self.next]
         return "\n".join(lines)
+
+
+def together(answers: list[tuple[Any, list[dict[str, Any]]]], what: str) -> list[dict[str, Any]]:
+    """The problems of several runs, such as one for each seed. What went wrong in more than one is told once, and tells where."""
+    found: dict[tuple[Any, ...], tuple[dict[str, Any], list[str]]] = {}
+    for name, problems in answers:
+        for p in problems:
+            # The numbers in a message may differ, such as a time or a place.
+            found.setdefault((p["severity"], p["code"], p.get("test"), p.get("file"), p.get("line"), re.sub(r"\d[\d.]*", "", p["message"])), (p, []))[1].append(str(name))
+    result = []
+    for p, names in found.values():
+        if len(names) < len(answers):
+            listed = ", ".join(names[:8]) + (f" and {len(names) - 8} more" if len(names) > 8 else "")
+            p = {**p, "message": f"{p['message']} (with {what} {listed}, not with the {'other' if len(answers) - len(names) == 1 else 'others'})"}
+        result.append(p)
+    return result

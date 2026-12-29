@@ -51,6 +51,8 @@ About a file of `BcTalk`: `docs/gameplay.md`.
 | `no_focus` | `type` was used while no field had the focus. Click on it first in the same step |
 | `state_twice` | two nodes of the group `agent` give the same name in `agent_state()`. Only the first counts |
 | `layout_outside`, `layout_cut_off`, `layout_overlap`, `layout_button_covered` | a text or button is off the screen, doesn't fit, lies over another, or can't be clicked |
+| `layout_contrast`, `layout_small_text` | a text is hard to read: too much like what is behind it, or too small |
+| `other_window_size` | the window became another size than `--size` |
 | `plain_picture` | the picture has one color. Is there a current camera, a light, and something to see? |
 | `no_picture` | no window: start `play` with `--window` |
 | `no_baseline`, `baseline_unreadable`, `other_size`, `other_renderer` | the earlier picture is missing, can't be read, or was made in another way. Make it again |

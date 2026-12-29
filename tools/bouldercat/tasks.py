@@ -20,6 +20,7 @@ from typing import Any
 from . import __version__, api, project
 from .engine import version
 from .result import REPO, Result, Stop, TemporaryFolder
+from .testing import test
 
 TASKS = REPO / "tasks"
 HIDDEN = "bouldercat_score"  # The folder of the tests in the copy that is scored.
@@ -65,7 +66,7 @@ def score(engine: str, name: str, folder: str | Path, timeout: float) -> dict[st
         checked, tested = Result("check"), Result("test")
         project.check(checked, engine, copy, timeout)
         shutil.copytree(source / "tests", copy / HIDDEN)
-        project.test(tested, engine, copy, filter=f"res://{HIDDEN}/", seed=1, timeout=timeout)
+        test(tested, engine, copy, filter=f"res://{HIDDEN}/", seed=1, timeout=timeout)
     wanted = sum(path.read_text(encoding="utf-8").count("\nfunc test_") for path in (source / "tests").glob("test_*.gd"))
     passed = int(tested.data.get("passed", 0))
     problems = [p for p in checked.problems if p["severity"] == "error"] + [p for p in tested.problems if p["severity"] == "error" and p not in checked.problems]

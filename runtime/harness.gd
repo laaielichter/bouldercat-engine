@@ -79,6 +79,8 @@ func _start() -> void:
 	if mode in ["play", "test"]:
 		node_added.connect(_meet)
 		_meet_all(root)
+	if debug_collisions_hint and mode in ["play", "shot"]:
+		node_added.connect(_color_shape)
 	await process_frame
 	if DisplayServer.get_name() == "headless":
 		# Without a window the size would be 64 x 64, and everything that is placed by the size of the screen ends up wrong.
@@ -567,6 +569,7 @@ func _test() -> void:
 				continue
 			tester = Tester.new()
 			tester.tree = self
+			seed(int(job.get("seed", 1))) # So that a test does the same when it runs alone.
 			var object: Object = script.new()
 			if object is Node:
 				root.add_child(object)
@@ -681,11 +684,11 @@ func _shot() -> void:
 		while frame < int(moment * 60.0):
 			await process_frame
 		await RenderingServer.frame_post_draw
-		_send_layout()
-		if job.get("strip", false):
-			images.append(root.get_texture().get_image())
-			continue
 		var image := root.get_texture().get_image()
+		_send_layout(image)
+		if job.get("strip", false):
+			images.append(image)
+			continue
 		# Read first: the new picture may take its place.
 		var before := _earlier(str(job.baseline).replace("%d", str(pictures.size())), image.get_size()) if job.get("baseline") else null
 		var picture := _save(image, str(job.output).replace("%d", str(pictures.size())))
@@ -707,14 +710,31 @@ func _shot() -> void:
 			return
 		picture["moments"] = job.moments
 		pictures.append(picture)
+	var asked := Vector2i(int(job.size[0]), int(job.size[1]))
+	if root.size != asked:
+		_send({"event": "problem", "severity": "warning", "code": "other_window_size", "message": "The window became %d x %d, not %d x %d." % [root.size.x, root.size.y, asked.x, asked.y], "hint": "The screen may be smaller than that, or a script or setting of the project changes the size."})
 	_finish({"pictures": pictures, "renderer": RenderingServer.get_current_rendering_method(), "gpu": RenderingServer.get_video_adapter_name()})
+
+# With --shapes. What moves, what stands still and what only notices look the same in the engine.
+func _color_shape(node: Node) -> void:
+	if not (node is CollisionShape2D or node is CollisionPolygon2D or node is CollisionShape3D or node is CollisionPolygon3D):
+		return
+	var owner_ := node.get_parent()
+	var color := Color(0.1, 0.7, 1.0)
+	if owner_ is Area2D or owner_ is Area3D:
+		color = Color(1.0, 0.9, 0.0)
+	elif owner_ is CharacterBody2D or owner_ is CharacterBody3D or owner_ is RigidBody2D or owner_ is RigidBody3D:
+		color = Color(1.0, 0.0, 0.8)
+	if &"debug_color" in node:
+		color.a = 0.45 if node is Node2D else 1.0
+		node.debug_color = color
 
 #endregion
 #region layout
 
 # What is wrong with the texts and buttons on the screen. Only what is certain: whatever moves with a camera or scrolls may
 # be anywhere.
-func layout_problems() -> Array[Dictionary]:
+func layout_problems(picture: Image = null) -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	if current_scene == null and root.get_child_count() == 0:
 		return found
@@ -752,6 +772,8 @@ func layout_problems() -> Array[Dictionary]:
 					found.append({"code": "layout_button_covered", "message": "%s can't be clicked: %s lies on top of it and catches the mouse." % [name, root.get_path_to(other)], "hint": "Set mouse_filter = 2 on what lies on top, or put the button after it in the tree."})
 					break
 		texts.append({"control": control, "name": name, "area": area, "at": i, "layer": item.layer})
+	if picture and not picture.is_empty():
+		found.append_array(_eyes().hard_to_read(texts.filter(func(text: Dictionary) -> bool: return _text_of(text.control) and not _hidden_between(shown, text.at, shown.size() - 1, text.area)), picture))
 	for a in texts.size():
 		for b in range(a + 1, texts.size()):
 			if texts[a].layer != texts[b].layer or (texts[a].control as Node).is_ancestor_of(texts[b].control):
@@ -762,8 +784,8 @@ func layout_problems() -> Array[Dictionary]:
 	return found
 
 
-func _send_layout() -> void:
-	for problem in layout_problems():
+func _send_layout(picture: Image = null) -> void:
+	for problem in layout_problems(picture):
 		_send(problem.merged({"event": "problem", "severity": "warning"}))
 
 
@@ -1178,8 +1200,26 @@ func _describe(node: Node, result: Array, texts: Array, limit: int) -> void:
 			elif node is RigidBody2D or node is RigidBody3D:
 				entry["velocity"] = node.linear_velocity
 			result.append(entry)
+	elif (node is AnimationMixer or node is AnimatedSprite2D or node is AnimatedSprite3D) and result.size() < limit:
+		var playing := _animation_of(node)
+		if playing:
+			result.append({"path": str(root.get_path_to(node)), "type": node.get_class()}.merged(playing))
 	for child in node.get_children():
 		_describe(child, result, texts, limit)
+
+
+# The name of the animation that plays, and how far it is, from 0 to 1. Empty when nothing plays.
+func _animation_of(node: Node) -> Dictionary:
+	if node is AnimationPlayer:
+		if node.is_playing() and node.current_animation:
+			return {"animation": node.current_animation, "progress": snappedf(node.current_animation_position / maxf(node.current_animation_length, 0.001), 0.01)}
+	elif node is AnimationTree:
+		var states: Variant = node.get(&"parameters/playback") if node.active else null
+		if states is AnimationNodeStateMachinePlayback and states.is_playing():
+			return {"animation": states.get_current_node(), "progress": snappedf(fposmod(states.get_current_play_position() / maxf(states.get_current_length(), 0.001), 1.0), 0.01)}
+	elif (node is AnimatedSprite2D or node is AnimatedSprite3D) and node.is_playing() and node.sprite_frames:
+		return {"animation": node.animation, "progress": snappedf((node.frame + node.frame_progress) / maxi(1, node.sprite_frames.get_frame_count(node.animation)), 0.01)}
+	return {}
 
 
 func _state() -> Dictionary:
@@ -1404,7 +1444,11 @@ func _answer(command: Dictionary) -> void:
 		observation["actions"] = _project_actions()
 		observation["size"] = root.get_visible_rect().size.round()
 	if command.get("layout", false):
-		_send_layout()
+		if DisplayServer.get_name() == "headless":
+			_send_layout()
+		else:
+			RenderingServer.force_draw(false)
+			_send_layout(root.get_texture().get_image())
 	if command.get("describe", false) and DisplayServer.get_name() != "headless":
 		RenderingServer.force_draw(false)
 		observation.merge(_eyes().describe(root.get_texture().get_image()))
