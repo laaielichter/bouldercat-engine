@@ -27,11 +27,55 @@ LARGE = 14000  # Characters. Above this a class shows names only,
 MOST = 120  # and no more than this many of each kind.
 # Names of Godot 3 that models still write, and what they are now.
 OLD = {
-    "KinematicBody2D": "CharacterBody2D", "KinematicBody": "CharacterBody3D", "Spatial": "Node3D", "Sprite": "Sprite2D", "AnimatedSprite": "AnimatedSprite2D", "RigidBody": "RigidBody3D",
-    "Area": "Area3D", "Camera": "Camera3D", "MeshInstance": "MeshInstance3D", "CollisionShape": "CollisionShape3D", "StaticBody": "StaticBody3D", "RayCast": "RayCast3D",
-    "Position2D": "Marker2D", "Particles2D": "GPUParticles2D", "SpatialMaterial": "StandardMaterial3D", "PoolStringArray": "PackedStringArray", "Reference": "RefCounted",
-    "File": "FileAccess", "Directory": "DirAccess", "instance": "PackedScene.instantiate", "rand_range": "randf_range", "deg2rad": "deg_to_rad", "rad2deg": "rad_to_deg", "stepify": "snapped",
-    "change_scene": "SceneTree.change_scene_to_file", "rect_size": "Control.size", "rect_position": "Control.position", "parse_json": "JSON.parse_string",
+    # Classes in 3D.
+    "ARVRCamera": "XRCamera3D", "ARVRController": "XRController3D", "ARVROrigin": "XROrigin3D", "Area": "Area3D", "BakedLightmap": "LightmapGI", "BoneAttachment": "BoneAttachment3D",
+    "BoxShape": "BoxShape3D", "CPUParticles": "CPUParticles3D", "Camera": "Camera3D", "CapsuleShape": "CapsuleShape3D", "CollisionObject": "CollisionObject3D",
+    "CollisionPolygon": "CollisionPolygon3D", "CollisionShape": "CollisionShape3D", "ConcavePolygonShape": "ConcavePolygonShape3D", "ConeTwistJoint": "ConeTwistJoint3D",
+    "ConvexPolygonShape": "ConvexPolygonShape3D", "CylinderShape": "CylinderShape3D", "DirectionalLight": "DirectionalLight3D", "GIProbe": "VoxelGI", "Generic6DOFJoint": "Generic6DOFJoint3D",
+    "GeometryInstance": "GeometryInstance3D", "HeightMapShape": "HeightMapShape3D", "HingeJoint": "HingeJoint3D", "ImmediateGeometry": "ImmediateMesh", "Joint": "Joint3D",
+    "KinematicBody": "CharacterBody3D", "KinematicCollision": "KinematicCollision3D", "Light": "Light3D", "Listener": "AudioListener3D", "MeshInstance": "MeshInstance3D",
+    "MultiMeshInstance": "MultiMeshInstance3D", "Navigation": "NavigationServer3D", "NavigationAgent": "NavigationAgent3D", "NavigationMeshInstance": "NavigationRegion3D",
+    "NavigationObstacle": "NavigationObstacle3D", "OmniLight": "OmniLight3D", "Particles": "GPUParticles3D", "Path": "Path3D", "PathFollow": "PathFollow3D", "PhysicalBone": "PhysicalBone3D",
+    "PhysicsBody": "PhysicsBody3D", "PinJoint": "PinJoint3D", "PlaneShape": "WorldBoundaryShape3D", "Position3D": "Marker3D", "RayCast": "RayCast3D", "RayShape": "SeparationRayShape3D",
+    "RemoteTransform": "RemoteTransform3D", "RigidBody": "RigidBody3D", "Shape": "Shape3D", "Skeleton": "Skeleton3D", "SkeletonIK": "SkeletonIK3D", "SliderJoint": "SliderJoint3D",
+    "SoftBody": "SoftBody3D", "Spatial": "Node3D", "SphereShape": "SphereShape3D", "SpotLight": "SpotLight3D", "SpringArm": "SpringArm3D", "StaticBody": "StaticBody3D", "VehicleBody": "VehicleBody3D",
+    "VehicleWheel": "VehicleWheel3D", "VisibilityNotifier": "VisibleOnScreenNotifier3D", "VisibilityEnabler": "VisibleOnScreenEnabler3D", "VisualInstance": "VisualInstance3D",
+    # Classes in 2D.
+    "AnimatedSprite": "AnimatedSprite2D", "KinematicBody2D": "CharacterBody2D", "LineShape2D": "WorldBoundaryShape2D", "Navigation2D": "NavigationServer2D",
+    "NavigationPolygonInstance": "NavigationRegion2D", "Particles2D": "GPUParticles2D", "Position2D": "Marker2D", "RayShape2D": "SeparationRayShape2D", "Sprite": "Sprite2D",
+    "VisibilityNotifier2D": "VisibleOnScreenNotifier2D", "VisibilityEnabler2D": "VisibleOnScreenEnabler2D",
+    # Other classes.
+    "AudioStreamSample": "AudioStreamWAV", "BitmapFont": "FontFile", "CubeMesh": "BoxMesh", "Directory": "DirAccess", "DynamicFont": "FontFile",
+    "DynamicFontData": "FontFile", "File": "FileAccess", "Geometry": "Geometry2D", "NetworkedMultiplayerENet": "ENetMultiplayerPeer", "NetworkedMultiplayerPeer": "MultiplayerPeer",
+    "OpenSimplexNoise": "FastNoiseLite", "PanoramaSky": "PanoramaSkyMaterial", "ProceduralSky": "ProceduralSkyMaterial", "Physics2DServer": "PhysicsServer2D",
+    "Physics2DDirectSpaceState": "PhysicsDirectSpaceState2D", "PhysicsDirectSpaceState": "PhysicsDirectSpaceState3D", "PhysicsServer": "PhysicsServer3D", "PoolByteArray": "PackedByteArray",
+    "PoolColorArray": "PackedColorArray", "PoolIntArray": "PackedInt32Array", "PoolRealArray": "PackedFloat32Array", "PoolStringArray": "PackedStringArray", "PoolVector2Array": "PackedVector2Array",
+    "PoolVector3Array": "PackedVector3Array", "Quat": "Quaternion", "Reference": "RefCounted", "SpatialMaterial": "StandardMaterial3D", "StreamTexture": "CompressedTexture2D", "Tabs": "TabBar",
+    "TextureProgress": "TextureProgressBar", "ToolButton": "Button", "Transform": "Transform3D", "VisualServer": "RenderingServer", "WindowDialog": "Window",
+    "YSort": "CanvasItem.y_sort_enabled", "ViewportContainer": "SubViewportContainer", "World": "World3D",
+    # Functions and properties.
+    "add_color_override": "Control.add_theme_color_override", "add_constant_override": "Control.add_theme_constant_override", "add_font_override": "Control.add_theme_font_override",
+    "add_icon_override": "Control.add_theme_icon_override", "add_stylebox_override": "Control.add_theme_stylebox_override", "bbcode_text": "RichTextLabel.text",
+    "append_bbcode": "RichTextLabel.append_text", "caret_position": "LineEdit.caret_column", "cast_to": "RayCast2D.target_position", "change_scene": "SceneTree.change_scene_to_file",
+    "change_scene_to": "SceneTree.change_scene_to_packed", "cursor_set_line": "TextEdit.set_caret_line", "doubleclick": "InputEventMouseButton.double_click",
+    "empty": "Array.is_empty", "extents": "BoxShape3D.size", "get_cellv": "TileMapLayer.get_cell_source_id", "get_datetime": "Time.get_datetime_dict_from_system",
+    "get_network_master": "Node.get_multiplayer_authority", "get_network_unique_id": "MultiplayerAPI.get_unique_id", "get_rotation_quat": "Basis.get_rotation_quaternion",
+    "get_slide_count": "CharacterBody2D.get_slide_collision_count", "get_system_time_msecs": "Time.get_unix_time_from_system",
+    "get_system_time_secs": "Time.get_unix_time_from_system", "get_unix_time": "Time.get_unix_time_from_system", "global_translation": "Node3D.global_position", "hint_tooltip": "Control.tooltip_text",
+    "idle_frame": "SceneTree.process_frame", "instance": "PackedScene.instantiate", "interpolate_baked": "Curve2D.sample_baked",
+    "interpolate_callback": "Tween.tween_callback", "interpolate_method": "Tween.tween_method", "interpolate_property": "Tween.tween_property", "is_network_master": "Node.is_multiplayer_authority",
+    "is_network_server": "MultiplayerAPI.is_server", "iterations_per_second": "Engine.physics_ticks_per_second", "linear_interpolate": "Vector2.lerp",
+    "network_peer": "MultiplayerAPI.multiplayer_peer",
+    "parse_json": "JSON.parse_string", "pause_mode": "Node.process_mode", "raise": "CanvasItem.move_to_front", "rect_clip_content": "Control.clip_contents",
+    "rect_global_position": "Control.global_position", "rect_min_size": "Control.custom_minimum_size", "rect_pivot_offset": "Control.pivot_offset", "rect_position": "Control.position",
+    "rect_rotation": "Control.rotation", "rect_scale": "Control.scale", "rect_size": "Control.size", "scancode": "InputEventKey.keycode", "physical_scancode": "InputEventKey.physical_keycode",
+    "set_as_toplevel": "Node3D.top_level", "set_cellv": "TileMapLayer.set_cell", "set_network_master": "Node.set_multiplayer_authority", "set_shader_param": "ShaderMaterial.set_shader_parameter",
+    "get_shader_param": "ShaderMaterial.get_shader_parameter", "tangent": "Vector2.orthogonal", "target_fps": "Engine.max_fps", "text_entered": "LineEdit.text_submitted", "to_json": "JSON.stringify",
+    "translation": "Node3D.position", "update_configuration_warning": "Node.update_configuration_warnings", "window_fullscreen": "DisplayServer.window_set_mode",
+    "window_size": "DisplayServer.window_set_size", "world_to_map": "TileMapLayer.local_to_map", "map_to_world": "TileMapLayer.map_to_local",
+    # Functions that belong to no class.
+    "bytes2var": "bytes_to_var", "db2linear": "db_to_linear", "linear2db": "linear_to_db", "deg2rad": "deg_to_rad", "rad2deg": "rad_to_deg", "rand_range": "randf_range", "range_lerp": "remap",
+    "stepify": "snapped", "str2var": "str_to_var", "var2str": "var_to_str", "var2bytes": "var_to_bytes", "decimals": "step_decimals", "funcref": "Callable",
 }
 
 
@@ -193,7 +237,7 @@ def api(result: Result, engine: str, asked: str, limit: int) -> None:
     by_case = {name.lower(): name for name in classes}
     if not asked:
         raise Stop("usage", "Name a class, a function, or some words.", "./bouldercat api CharacterBody2D.move_and_slide", 2)
-    if asked.lower() in by_case:
+    if asked.lower() in by_case and asked not in OLD:
         result.data["class"] = _overview(classes, by_case[asked.lower()])
         result.next.append(f"./bouldercat api {by_case[asked.lower()]}.<name>")
         return

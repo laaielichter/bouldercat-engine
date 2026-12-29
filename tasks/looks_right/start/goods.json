@@ -1,0 +1,14 @@
+{
+	"apple": {"price": 2, "cell": [2, 1]},
+	"bread": {"price": 3, "cell": [0, 2]},
+	"candle": {"price": 4, "cell": [1, 2]},
+	"carrot": {"price": 1, "cell": [3, 0]},
+	"cheese": {"price": 6, "cell": [1, 0]},
+	"crown": {"price": 900, "cell": [2, 0]},
+	"fish": {"price": 5, "cell": [0, 1]},
+	"hammer": {"price": 25, "cell": [3, 2]},
+	"key": {"price": 12, "cell": [0, 0]},
+	"mushroom": {"price": 2, "cell": [2, 2]},
+	"potion": {"price": 40, "cell": [3, 1]},
+	"sword": {"price": 120, "cell": [1, 1]}
+}

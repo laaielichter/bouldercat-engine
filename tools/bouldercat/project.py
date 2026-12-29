@@ -16,6 +16,7 @@ import zlib
 from pathlib import Path
 from typing import Any, Iterator
 
+from . import hints
 from .engine import USER_FOLDER, work
 from .result import REPO, Result, Stop, TemporaryFolder
 from .scenes import Scenes
@@ -57,15 +58,8 @@ _HEAD = re.compile(r"^(USER |SCRIPT |SHADER )?(ERROR|WARNING): ?(.*)$")
 _PLACE = re.compile(r"\((?P<file>(?:res|user)://[^()]*?)?:(?P<line>\d+)\)")
 _PLACE_IN_TEXT = re.compile(r"^(?P<file>res://.+?):(?P<line>\d+) - (?P<message>.+)$")
 _CODE = {"SCRIPT ERROR": "script_error", "SHADER ERROR": "shader_error", "USER ERROR": "push_error", "USER WARNING": "push_warning"}
-_HINTS = [
-    ("on a base object of type 'Nil'", "The object is null. Is the node path right, and is the node there already? Use @onready or get_node_or_null()."),
-    ("in base 'Nil'", "The object is null. Is the node path right, and is the node there already? Use @onready or get_node_or_null()."),
-    ("not declared in the current scope", "A typing error, a missing 'var', or a class or function of an older engine version."),
-    ("Node not found", "The path is relative to the node that asks. Compare it with the tree in the .tscn."),
-    ("Could not find type", "Is class_name set in that script? Run check again after adding it: the class list is made during the import."),
-]
 # Remarks of the engine that say nothing about the project.
-_IGNORE = ("ObjectDB instances leaked at exit", "resources still in use at exit", "RID allocations of type", "Pages in use exist at exit", "were leaked at exit", "changing V-Sync mode is not supported", "Failed to read the root certificate store", "Plugin is not attached to debugger")
+_IGNORE = ("ObjectDB instances leaked at exit", "resources still in use at exit", "RID allocations of type", "Pages in use exist at exit", "were leaked at exit", "was leaked at exit", "Stack underflow! (Engine Bug)", "changing V-Sync mode is not supported", "Failed to read the root certificate store", "Plugin is not attached to debugger")
 
 # Godot 4.8 sometimes crashes while quitting after an import, when all work is done: the thread that reads the class
 # reference still asks for the editor.
@@ -147,7 +141,9 @@ class Log:
             file = inside[0].rstrip(".") if inside else (self.current_file if code != "test_failed" else "")
         if code == "shader_error" and not file:
             hint = hint or "'./bouldercat check' tells which file it is."
-        hint = hint or next((h for text, h in _HINTS if text in message), "")
+        hint = hint or hints.hint(message)
+        if "Cannot infer the type of" in message and any(seen[2:] == (file, line) for seen in self.seen):
+            return  # Only because of the mistake that was reported already.
         key = (code, message, file, line)
         if key in self.seen:
             self.seen[key]["count"] = self.seen[key].get("count", 1) + 1

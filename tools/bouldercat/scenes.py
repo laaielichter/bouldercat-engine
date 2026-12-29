@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import scripts
+from . import api, scripts
 
 SKIP_FOLDERS = {".godot", ".git", ".bouldercat"}  # The same as in runtime/harness.gd.
 
@@ -35,6 +35,16 @@ _WRITTEN = {
     **dict.fromkeys(("Transform2D", "Transform3D", "Basis", "Quaternion", "Projection"), "a transform"), "Plane": "a plane", "AABB": "a box", "Color": "a color",
     "NodePath": "a text", "ExtResource": "a resource", "SubResource": "a resource", "Array": "a list", "Dictionary": "a dictionary",
 }
+
+# What a node needs to show or play something.
+EMPTY = {
+    **dict.fromkeys(("Sprite2D", "Sprite3D", "TextureRect", "NinePatchRect", "PointLight2D"), ("texture",)), **dict.fromkeys(("AnimatedSprite2D", "AnimatedSprite3D"), ("sprite_frames",)),
+    **dict.fromkeys(("MeshInstance2D", "MeshInstance3D"), ("mesh",)), **dict.fromkeys(("MultiMeshInstance2D", "MultiMeshInstance3D"), ("multimesh",)),
+    "GPUParticles2D": ("process_material",), "GPUParticles3D": ("process_material", "draw_pass_1"), "WorldEnvironment": ("environment",),
+    **dict.fromkeys(("AudioStreamPlayer", "AudioStreamPlayer2D", "AudioStreamPlayer3D"), ("stream",)),
+}
+_FILE = 'ExtResource("...")'
+_EXAMPLES = dict.fromkeys(("sprite_frames", "mesh", "multimesh", "process_material", "draw_pass_1", "environment"), 'SubResource("...")')
 
 
 @dataclass
@@ -116,7 +126,7 @@ def _walk(folder: Path) -> Iterator[Path]:
         if path.is_dir():
             if path.name not in SKIP_FOLDERS and not path.is_symlink() and not (path / ".gdignore").exists():
                 yield from _walk(path)
-        elif path.suffix in (".tscn", ".tres"):
+        else:
             yield path
 
 
@@ -144,6 +154,8 @@ class Scenes:
         self.project = project
         self.files: dict[str, list[Section]] = {}
         for path in _walk(project):
+            if path.suffix not in (".tscn", ".tres"):
+                continue
             try:
                 self.files["res://" + path.relative_to(project).as_posix()] = parse(path.read_text(encoding="utf-8-sig"))
             except (OSError, UnicodeDecodeError):
@@ -155,6 +167,10 @@ class Scenes:
         self.names: list[str] = []
         self.texts: dict[str, scripts.Script] | None = None
         self.strict = False  # See scripts.compare().
+        self.given: set[str] = set()
+
+    def all_files(self) -> list[str]:
+        return ["res://" + path.relative_to(self.project).as_posix() for path in _walk(self.project)]
 
     def types(self) -> dict[str, list[str]]:
         """The classes the engine has to tell about, with the properties that are used of each."""
@@ -171,12 +187,25 @@ class Scenes:
 
     def compare(self, facts: dict[str, Any]) -> list[dict[str, Any]]:
         self.classes, self.scripts, self.names = facts.get("classes", {}), facts.get("scripts", {}), facts.get("names", [])
-        for file in self.files:
-            self._file(file)
         if self.texts is None:
             self.texts = scripts.read_all(self.project, facts.get("files", []))
+        self.given = self._given()
+        for file in self.files:
+            self._file(file)
         self.problems += scripts.compare(self, self.texts, facts.get("actions", []), self.strict)
         return self.problems
+
+    def _given(self) -> set[str]:
+        """Properties that a node may get later: from a script, from the scene that it is put in, or from an animation."""
+        found = set().union(*(s.sets | s.texts for s in (self.texts or {}).values()))
+        for sections in self.files.values():
+            for s in sections:
+                for name, value, _ in s.properties:
+                    if s.kind == "node" and "type" not in s.attributes:
+                        found.add(name)
+                    elif name.startswith("tracks/"):
+                        found.update(re.findall(r"^NodePath\(\"[^\"]*:(\w+)\"\)", value))
+        return found
 
     # ----------------------------------------------------------------------------------------------------------------------
 
@@ -275,8 +304,20 @@ class Scenes:
                 self._properties(file, s, tree[path], inner)
                 if s.get("type") in ("CollisionShape2D", "CollisionShape3D") and s.value("shape") in (None, "null"):
                     self._add("scene_no_shape", f"\"{path}\" has no shape, so it touches nothing.", file, s.line, "Add shape = SubResource(\"...\"), unless a script gives it one.", "warning")
+                self._empty(file, s, path)
             elif s.kind == "connection":
                 self._connection(file, s, tree)
+
+    def _empty(self, file: str, s: Section, path: str) -> None:
+        kind = s.get("type")
+        own = (self.texts or {}).get(self.script_of(file, s))
+        if own and "_draw" in own.functions:
+            return
+        for name in EMPTY.get(kind, ()):
+            if s.value(name) in (None, "null") and name not in self.given and (name != "stream" or s.value("autoplay") == "true"):
+                what = "plays" if name == "stream" else "gives light" if "Light" in kind else "does" if kind == "WorldEnvironment" else "shows"
+                self._add("scene_empty_node", f"\"{path}\" has no {name}, so it {what} nothing.", file, s.line, f"Add {name} = {_EXAMPLES.get(name, _FILE)}, unless this is meant.", "warning")
+                return
 
     def _type(self, file: str, s: Section, name: str) -> bool:
         if name in self.classes:
@@ -285,7 +326,7 @@ class Scenes:
         if own:
             hint = f"{name} is the class_name of {own}. Write type=\"{self.scripts[own]['base']}\" and script = ExtResource(\"...\")."
         else:
-            hint = self.meant(near(name, self.names))
+            hint = self.meant(api.OLD.get(name, "") or near(name, self.names))
         self._add("scene_unknown_type", f"There is no class \"{name}\" in the engine that can be made.", file, s.line, hint)
         return False
 

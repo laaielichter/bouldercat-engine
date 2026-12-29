@@ -146,12 +146,13 @@ def parser() -> Parser:
     for name, size in (("shot", "1280x720"), ("bench", "1920x1080"), ("play", ""), ("fuzz", "")):
         commands.choices[name].add_argument("--size", default=size, help=f"of the window (default {size or 'the size in project.godot'})")
     p = add("task", "Small jobs of making a game, with a score, to compare agents, models and people.")
-    p.add_argument("action", nargs="?", default="list", choices=["list", "start", "score", "run"])
-    p.add_argument("name", nargs="?", default="", help="of the task; for run: one or more separated by commas, or none for all")
+    p.add_argument("action", nargs="?", default="list", choices=["list", "start", "score", "run", "results"])
+    p.add_argument("name", nargs="?", default="", help="of the task; for run: one or more separated by commas, or none for all; for results: result.json files, or none for those in results/")
     p.add_argument("folder", nargs="?", default="", help="for start and score: where the project is")
     p.add_argument("--agent", default="", help="for run: a command that gets the assignment as its last argument, such as 'claude -p'")
     p.add_argument("--model", default="", help="for run: name and version of the model, kept with the result")
-    p.add_argument("--output", default="bouldercat_tasks", help="for run: a new folder for the projects, logs and result.json")
+    p.add_argument("--output", default="bouldercat_tasks", help="for run: a new folder for the projects, logs and result.json. A run that was stopped goes on in its own folder")
+    p.add_argument("--tries", type=int, default=1, help="for run: how often each task is done (default 1)")
     p.add_argument("--limit", type=float, default=1800.0, help="for run: seconds the agent gets for each task (default 1800)")
     p.add_argument("--timeout", type=float, default=120.0, help="seconds before the scoring of a task is stopped (default 120)")
     p.add_argument("--engine", help="path of the engine")
@@ -221,7 +222,9 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         if a.action == "list":
             tasks.overview(result)
         elif a.action == "run":
-            tasks.run(result, engine.find(a.engine)["path"], agent=a.agent, model=a.model, chosen=words(a.name), output=a.output, limit=a.limit, timeout=a.timeout)
+            tasks.run(result, engine.find(a.engine)["path"], agent=a.agent, model=a.model, chosen=words(a.name), output=a.output, limit=a.limit, timeout=a.timeout, tries=a.tries)
+        elif a.action == "results":
+            tasks.results(result, words(a.name))
         elif not a.name or not a.folder:
             raise Stop("usage", f"task {a.action} needs the name of a task and a folder.", f"./bouldercat task {a.action} <name> <folder>", EXIT_USAGE)
         elif a.action == "start":
@@ -372,11 +375,13 @@ def _main(arguments: list[str]) -> int:
             return stop.exit_code
         return serve(Path(a.root), a.engine)
     if arguments[0] == "play" and "--stdio" in arguments:
+        tasks.count("play")
         try:
             return stdio(parser().parse_args(arguments))
         except Stop as stop:
             print(json.dumps({"event": "ended", "problems": [{"severity": "error", "code": stop.code, "message": stop.message, "hint": stop.hint}]}))
             return stop.exit_code
+    tasks.count(arguments[0])
     result, text = call(arguments)
     print(result.as_text() if text else result.as_json())
     return result.code

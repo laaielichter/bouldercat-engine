@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import __version__, edit, engine, project
+from . import __version__, edit, engine, project, tasks
 from .cli import call
 from .result import Stop
 
@@ -157,6 +157,7 @@ class Server:
         known = next((t for t in TOOLS if t["name"] == name), None)
         if known is None:
             raise LookupError(f"Unknown tool: {name}")
+        tasks.count(name)
         schema = known["inputSchema"]
         wrong = [k for k in a if k not in schema["properties"]] + [k for k in schema["required"] if k not in a]
         if wrong:

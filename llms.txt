@@ -11,6 +11,7 @@ Start with AGENTS.md. Then search with `./bouldercat docs <words>` instead of re
 - [A finished game](examples/downhill/main.gd): small, with tests and a script that plays it
 - [Testing](docs/testing.md): test_* functions
 - [Playing](docs/playing.md): step by step control, observations, agent functions
+- [Problem codes](docs/problems.md): what each code in an answer means
 - [Export](docs/export.md): a finished game for Windows, Linux or the web
 - [Tasks](docs/tasks.md): small jobs with a score, to compare agents
 - [Neural networks](docs/neural-networks.md): learning, Env, networks inside a game

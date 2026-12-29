@@ -1,4 +1,4 @@
-"""Finds names in scripts that lead nowhere: nodes that aren't in the scene, and input actions that don't exist.
+"""Finds names in scripts that lead nowhere: nodes that aren't in the scene, input actions and files that don't exist.
 
 The engine only finds out when that line runs. Only names written as plain text are looked at, and whatever a script could
 have made while the game runs is not reported.
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 _TEXT = r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\''
 _TOKEN = re.compile(rf'(?P<skip>#[^\n]*|"""(?:[^\\]|\\.)*?"""|\'\'\'(?:[^\\]|\\.)*?\'\'\')|(?P<node>\$(?:{_TEXT}|%?\w+(?:/%?\w+)*))|(?P<unique>%(?:{_TEXT}|[A-Za-z_]\w*))|(?P<text>[&^r]?(?:{_TEXT}))|(?P<word>[A-Za-z_]\w*)|(?P<sign>[^\s])', re.S)
 _ACTIONS = {"is_action": 1, "is_action_pressed": 1, "is_action_just_pressed": 1, "is_action_released": 1, "is_action_just_released": 1, "get_action_strength": 1, "get_action_raw_strength": 1, "action_press": 1, "action_release": 1, "get_axis": 2, "get_vector": 4}
+_LOADS = {"load", "load_threaded_request", "change_scene_to_file"}
 _BEFORE_A_VALUE = {"", "return", "in", "and", "or", "not", "if", "elif", "else", "while", "await", "is", "as", "match"} | set("=([,:{!<>+-*/|&~;")
 
 
@@ -28,6 +29,8 @@ class Script:
     texts: set[str] = field(default_factory=set)  # All others: a node may get such a name.
     adds: set[str] = field(default_factory=set)  # Actions that the script itself makes. "?" when the name can't be known.
     functions: set[str] = field(default_factory=set)
+    loads: list[tuple[str, int]] = field(default_factory=list)  # Path of a file, line.
+    sets: set[str] = field(default_factory=set)  # Properties that it gives a value, of whatever object.
     instantiates: bool = False
 
 
@@ -73,6 +76,14 @@ def read(text: str) -> Script:
                 script.functions.add(value)
             elif value in ("instantiate", "duplicate"):
                 script.instantiates = True
+            elif tokens[i + 1][1] == "=" != tokens[i + 2][1]:
+                script.sets.add(value)
+            elif tokens[i + 1][1] == "(" and value.startswith("set_"):
+                script.sets.add(value[4:])
+            elif value in _LOADS and tokens[i + 1][1] == "(" and (value != "load" or tokens[i - 1][1] != "." or tokens[i - 2][1] == "ResourceLoader"):
+                if tokens[i + 2][0] == "text" and tokens[i + 3][1] in (",", ")"):
+                    script.loads.append((_plain(tokens[i + 2][1]), line))
+                    used.add(i + 2)
             elif tokens[i + 1][1] == "(" and (value in _ACTIONS or value in ("get_node", "add_action")):
                 own = tokens[i - 1][1] != "." or tokens[i - 2][1] == "self" and tokens[i - 3][1] != "."
                 for n in range(_ACTIONS.get(value, 1)):
@@ -145,6 +156,14 @@ def compare(scenes: Scenes, texts: dict[str, Script], actions: list[str], strict
             same = [p for p in below if p.rpartition("/")[2] == parts[-1]]
             meant = same[0] if len(same) == 1 else near(path, below)
             yield problem("script_node_missing", f"\"{path}\" leads to no node, seen from {'the root' if at == '.' else at} in {scene}.", file, line, scenes.meant(meant) or "If a script adds it later: get_node_or_null() doesn't give this warning.")
+    said = set().union(*(s.texts for s in texts.values()))  # A script that writes the file, or asks whether it exists, names it too.
+    files: list[str] = []
+    for file, script in texts.items():
+        for path, line in script.loads:
+            if path.startswith("res://") and path not in said:
+                files = files or scenes.all_files()
+                if path not in files and not (path.lower() not in map(str.lower, files) and (scenes.project / path[6:]).exists()):
+                    yield problem("script_file_missing", f"There is no file {path}.", file, line, scenes.meant(near(path, files)))
     made = set().union(*(s.adds for s in texts.values()))
     own = set().union(*(s.functions for s in texts.values())) & set(_ACTIONS)
     if actions and "?" not in made and not own:

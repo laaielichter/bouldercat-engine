@@ -20,7 +20,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-from bouldercat import actions, api, engine, tasks  # noqa: E402
+from bouldercat import actions, api, engine, hints, tasks  # noqa: E402
 from bouldercat.cli import call, parser  # noqa: E402
 from bouldercat.env import Env  # noqa: E402
 from bouldercat.mcp import Server  # noqa: E402
@@ -678,10 +678,25 @@ func test_held(t) -> void:
 
     def test_an_agent_does_a_task(self) -> None:
         agent = self.folder / "agent.py"
-        agent.write_text("import os, pathlib, sys\nassert 'TASK.md' in sys.argv[-1] and pathlib.Path('TASK.md').is_file()\n"
-                         f"assert not os.environ['BOULDERCAT_ENGINE'].startswith({str(REPO)!r}), 'the way to the tests'\n"
-                         "assert list(pathlib.Path(os.environ['BOULDERCAT_ENGINE']).parents[1].glob('api-*.json'))\n"
-                         f"pathlib.Path('inventory.gd').write_text(pathlib.Path({str(REPO / 'tasks/inventory/solution/inventory.gd')!r}).read_text())\n", encoding="utf-8")
+        # The first try solves it, the second does nothing, and the third is stopped as when a subscription is used up.
+        agent.write_text(f"""import json, os, pathlib, subprocess, sys
+here, tries = pathlib.Path(), pathlib.Path({str(self.folder / 'tries')!r})
+tries.write_text((tries.read_text() if tries.exists() else '') + 'x')
+number = len(tries.read_text())
+assert 'TASK.md' in sys.argv[-1] and (here / 'TASK.md').is_file()
+assert [p.name for p in here.resolve().parent.iterdir() if p.name not in ('tools', 'inventory')] == [], 'something of an earlier try'
+engine = pathlib.Path(os.environ['BOULDERCAT_ENGINE'])
+assert not os.environ['BOULDERCAT_ENGINE'].startswith({str(REPO)!r}), 'the way to the tests'
+tools = here.resolve().parent / 'tools'
+assert not (tools / 'tasks').exists() and not (tools / 'results').exists()
+assert list((tools / '.bouldercat').glob('api-*.json')) or engine.parents[1] != tools / '.bouldercat'
+if number == 3:
+    sys.exit('no more tokens today')
+if number == 1:
+    (here / 'inventory.gd').write_text(pathlib.Path({str(REPO / 'tasks/inventory/solution/inventory.gd')!r}).read_text())
+    subprocess.run([sys.executable, tools / 'bouldercat', 'docs'], stdout=subprocess.DEVNULL, check=True)
+print(json.dumps({{'type': 'result', 'usage': {{'input_tokens': 10 * number, 'cache_read_input_tokens': 5, 'output_tokens': 1}}}}))
+""", encoding="utf-8")
         # On Windows most agents are a .cmd, that is called without saying so.
         name = self.folder / "bin" / ("my_agent.cmd" if os.name == "nt" else "my_agent")
         name.parent.mkdir()
@@ -689,12 +704,33 @@ func test_held(t) -> void:
         name.chmod(0o755)
         output = self.folder / "out"
         with unittest.mock.patch.dict(os.environ, {"PATH": str(name.parent) + os.pathsep + os.environ["PATH"]}):
-            answer = run("task", "run", "inventory", "--agent", "my_agent", "--model", "none", "--output", str(output))
-        self.assertEqual((answer["data"]["solved"], answer["data"]["of"]), (1, 1), answer)
-        self.assertEqual(answer["data"]["results"][0]["ended"], "by itself")
+            def go(*more: str) -> dict:
+                return run("task", "run", "inventory", "--agent", "my_agent", "--output", str(output), *more)
+
+            answer = go("--model", "none")
+            self.assertEqual((answer["data"]["solved"], answer["data"]["of"]), (1, 1), answer)
+            one = answer["data"]["results"][0]
+            self.assertEqual((one["ended"], one["commands"], one["tokens"]), ("by itself", {"docs": 1}, {"input": 15, "output": 1}))
+            self.assertEqual(codes(go("--model", "another")), ["other_run"])
+            # Going on where it was, until the agent can't any more, and then once more.
+            stopped = go("--model", "none", "--tries", "3")
+            self.assertEqual(codes(stopped), ["agent_failed"], stopped)
+            self.assertEqual(json.loads((output / "result.json").read_text(encoding="utf-8"))["of"], 2)
+            answer = go("--model", "none", "--tries", "3")["data"]
+        self.assertEqual((answer["solved"], answer["of"], answer["always_solved"], answer["tasks_done"]), (1, 3, 0, 1), answer)
+        self.assertEqual(answer["tasks"]["inventory"]["tokens"], {"mean": 29.3, "least": 16, "most": 46})
+        self.assertEqual((self.folder / "tries").read_text(encoding="utf-8"), "xxxx")
         self.assertNotIn(str(self.folder), (output / "result.json").read_text(encoding="utf-8"))
-        self.assertFalse((output / "tools" / "tasks").exists())
+        self.assertEqual(sorted(p.name for p in output.iterdir()), ["inventory", "inventory-2", "inventory-2.log", "inventory-3", "inventory-3.log", "inventory.log", "result.json"])
+        self.assertEqual(run("task", "results", str(output))["data"]["results"][0]["tasks"], answer["tasks"])
         self.assertEqual(codes(run("task", "run", "--agent", "no_such_program")), ["agent_not_found"])
+
+    def test_results_of_before_can_be_read(self) -> None:
+        found = {r["file"]: r for r in run("task", "results")["data"]["results"]}
+        first = found["gpt-6-astra-2026-12-28-harder.json"]
+        self.assertEqual((first["solved"], first["of"], first["always_solved"]), (2, 2, 2))
+        self.assertEqual(first["tasks"]["conveyor_belts"], {"tries": 1, "solved": 1, "seconds": {"mean": 232.3, "least": 232.3, "most": 232.3}})
+        self.assertEqual(codes(run("task", "results", str(self.folder))), ["result_not_found"])
 
     def test_export(self) -> None:
         path = Path(self.new("balance"))
@@ -833,6 +869,27 @@ theme_override_colors/font_colour = Color(1, 0, 0, 1)
         self.assertIn('"speed"', hints[15])
         self.assertIn('type="Node2D"', hints[19])
         self.assertIn("font_color", hints[30])
+
+    def test_messages_of_the_engine_are_explained(self) -> None:
+        path = self.folder / "messages"
+        shutil.copytree(REPO / "tests/projects/messages", path)
+        wrong = {
+            "speling": "print(speeed)", "no_class": "var a: Enemmy = null", "waits": "var a := later()", "old_call": "move_and_slide(velocity, Vector2.UP)",
+            "anything": "for one: Variant in [1]: var a := one", "no_kind": "var a := null", "old_class": "var a := KinematicBody2D.new()", "old_function": "var a := OS.get_unix_time()",
+        }
+        project = self.folder / "wrong"
+        project.mkdir()
+        (project / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+        for name, line in wrong.items():
+            (project / f"{name}.gd").write_text(f"extends CharacterBody2D\n\n\nfunc later() -> int:\n\tawait get_tree().process_frame\n\treturn 1\n\n\nfunc a() -> void:\n\t{line}\n", encoding="utf-8")
+        (project / "takes_name.gd").write_text("extends Node\n\n\nfunc get_name() -> int:\n\treturn 1\n", encoding="utf-8")
+        checked = run("check", str(project))["problems"]
+        found = run("run", str(path), "--seconds", "1")["problems"] + checked
+        for part, hint in hints.HINTS:
+            self.assertTrue(any(part in p["message"] and p.get("hint") == hint for p in found), part)
+        said = {p["file"][6:-3]: [q["hint"] for q in checked if q["file"] == p["file"] and q["code"] == "script_error"] for p in checked}
+        self.assertEqual(said["old_class"], ["KinematicBody2D is a name of Godot 3. Now it is CharacterBody2D."])  # And nothing about its type.
+        self.assertEqual(said["old_function"], ["get_unix_time is a name of Godot 3. Now it is Time.get_unix_time_from_system."])
 
     def test_names_in_scripts_that_lead_nowhere(self) -> None:
         path = self.write({

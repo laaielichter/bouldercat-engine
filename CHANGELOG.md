@@ -53,7 +53,10 @@ Making games:
 
 - `tree` shows the nodes of a scene in a few lines, and `scene` changes a scene: add, set, move, remove and connect, all or
   nothing. `input` lists and writes input actions. See `docs/writing-games.md`.
-- `check` warns about paths of nodes and names of input actions in scripts that lead nowhere.
+- `check` warns about paths of nodes, names of input actions and files in scripts that lead nowhere, and about nodes that have
+  nothing to show or play.
+- Some fifty messages of the engine come with what to do about them, and 189 names of Godot 3 with what they are called now.
+  `docs/problems.md` explains every problem code.
 
 Playing and testing:
 
@@ -63,7 +66,10 @@ Playing and testing:
   lists, and `before_each` and `after_each` run around every test.
 - A step of `play` can last `until` something holds, and `expect` checks the game.
 - `save` keeps a game that was played as a test, after playing it again to see that it goes the same way.
-- Two harder tasks for agents: `conveyor_belts` and `save_anywhere`. See `docs/tasks.md`.
+- Five harder tasks for agents: `conveyor_belts`, `save_anywhere`, `player_complaints`, `too_slow` and `looks_right`. See
+  `docs/tasks.md`.
+- `task run --tries 5` does every task several times and tells how often it was solved, with the time, the commands and the
+  tokens. A run that was stopped goes on. `task results` puts results next to each other.
 - `strip` in a step of `play`, and `shot --strip`, put several moments in one picture.
 - `shot`, `"layout": true` in `play` and `t.layout()` in tests find texts and buttons that are off screen, cut off,
   covered or over each other.

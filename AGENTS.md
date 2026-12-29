@@ -48,6 +48,7 @@ For people there is `--text`.
 | Writing scenes and scripts without the editor, common mistakes | `docs/writing-games.md` |
 | A finished game to look at | `examples/downhill/` |
 | Tests | `docs/testing.md` |
+| What a problem code means | `docs/problems.md` |
 | Seeing and controlling a game | `docs/playing.md` |
 | A finished game for Windows, Linux or the web | `docs/export.md` |
 | Large open worlds: ground, caves, forests, water, crowds, loading in cells | `docs/open-worlds.md` |

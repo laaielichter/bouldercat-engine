@@ -111,6 +111,7 @@ classes of the engine and the scripts of the project, and gives the line and oft
 | `scene_parent_missing`, `scene_no_type` | a node in a place that doesn't exist, or without `type` or `instance` |
 | `scene_node_missing`, `scene_unknown_signal`, `scene_unknown_method` | a connection that leads nowhere |
 | `scene_no_shape` | a warning: a `CollisionShape` without a shape, unless a script gives it one |
+| `scene_empty_node` | a warning: a sprite without a texture, a mesh node without a mesh, particles without a material, or a sound that starts by itself without a stream. Not when a script, an animation or another scene gives that property to any node |
 
 In scripts it looks at names that are written as plain text. The engine would only find these when that line runs, so here they
 are warnings:
@@ -119,6 +120,7 @@ are warnings:
 |---|---|
 | `script_node_missing` | `$Path`, `%Name` or `get_node("Path")` leads to no node in any scene that uses the script |
 | `script_action_missing` | `Input.is_action_pressed("jmp")` and the like, with an action that is neither in the project nor made by a script |
+| `script_file_missing` | `load()` or `change_scene_to_file()` with a file that isn't there |
 
 It says nothing about what it can't be sure of: names that a script gives to a node, the root of a scene when scripts make
 instances, properties with a `/` in the name or a number at the end (except `theme_override_`), nodes inside an imported model,
