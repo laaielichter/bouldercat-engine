@@ -29,6 +29,10 @@ def test(result: Result, engine: str, project: Path, *, filter: str = "", seed: 
     recording.test(result, engine, project, filter=filter, timeout=timeout)  # These have a seed of their own.
     if result.ok and not result.data.get("tests"):
         result.problem("no_tests", "There are no tests.", hint="Make res://tests/test_something.gd with functions that begin with test_ and take one argument, or save a game you played. See docs/testing.md.")
+    failed = next((p for p in result.problems if p["code"] == "test_failed" and p.get("line") and p.get("test")), None)
+    if failed:
+        place = f"{failed['file'].removeprefix('res://')}:{failed['line']}"
+        result.next.append(f'./bouldercat debug "{project}" --seed {seed} --test {shlex.quote(failed["test"])} --at {shlex.quote(place)}')
     if report:
         report.parent.mkdir(parents=True, exist_ok=True)
         ElementTree.ElementTree(_as_junit(result, project.name)).write(report, encoding="utf-8", xml_declaration=True)

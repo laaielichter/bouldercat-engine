@@ -23,7 +23,7 @@ jobs:
   tools:
     name: Tools (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -70,6 +70,29 @@ jobs:
       - if: runner.os != 'macOS'
         run: python bouldercat setup --text
       - run: ${{ runner.os == 'macOS' && 'python3' || 'python' }} -m unittest discover -s tests -v
+
+  container:
+    name: Container
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t bouldercat .
+      - name: Make, test and look at a game, without a network or root
+        run: |
+          mkdir games && cd games
+          bouldercat() {
+            docker run -i --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp \
+              --user "$(id -u):$(id -g)" -v "$PWD:$PWD" -w "$PWD" bouldercat "$@"
+          }
+          bouldercat doctor
+          bouldercat new game --template 3d
+          bouldercat check game
+          bouldercat test game
+          bouldercat shot game --at 1
+          test -O game/.bouldercat/shot_0.png
 
   source:
     name: Engine changes apply to Godot

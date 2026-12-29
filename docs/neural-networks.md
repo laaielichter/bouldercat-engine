@@ -19,6 +19,13 @@ attempts. It writes `policy.json`, and with that file the game plays by itself.
 frames. As many games run next to each other as the processor has threads; `--workers` changes that, and the result stays
 the same. The game needs the functions in `docs/playing.md`.
 
+### Stopping and going on
+
+`policy.json` is written after every generation, so after Ctrl+C, a crash or `--limit 600` (seconds) there is a network that
+plays. The same command with `--continue` goes on from there. It has to be the same network: other `--axes`, `--observe`,
+`--hidden` or `--frames` is the error `policy_differs`. Without `--continue` it begins anew, and the earlier file is kept as
+`policy.before.json`. `ended_by` in the answer tells why it stopped: `goal`, `generations`, `limit` or `interrupted`.
+
 ### When it doesn't learn
 
 - Give a reward that comes early. With +1 for a coin and -1 for an enemy, most first attempts score nothing and there is
