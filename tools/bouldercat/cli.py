@@ -110,9 +110,11 @@ def parser() -> Parser:
     p.add_argument("--compare", default="", metavar="SWITCH", help="measure this switch on and off in turns (see features)")
     p.add_argument("--baseline", default="", help="an earlier bench.json; whatever got worse becomes a problem")
     p.add_argument("--tolerance", type=float, default=10.0, help="percent (default 10)")
+    p.add_argument("--most", default="", metavar="LIMITS", help="what is too much, such as draw_calls=500,frame_ms_p99=16.7")
     p.add_argument("--output", default="", help="where to save (default <project>/.bouldercat/bench.json)")
     p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
     p.add_argument("--headless", action="store_true", help="without drawing: scripts and physics only")
+    p.add_argument("--counts", action="store_true", help="the same moments on every computer: for draw calls, triangles, nodes and memory, not for times")
     p.add_argument("--adapt", action="store_true", help="let addons/bouldercat/adapt.gd fit the game to this computer while measuring")
     p = add("play", "Play the game step by step: the game stands still between steps.", True)
     p.add_argument("--steps", default="", help='JSON list, for example [{"frames":30,"actions":["move_right"],"image":true}]')
@@ -248,7 +250,7 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         elif a.command == "shot":
             project.shot(result, path, folder, moments=moments(a.at), strip=a.strip, describe=a.describe, baseline=a.baseline, tolerance=a.tolerance, output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
         elif a.command == "bench":
-            project.bench(result, path, folder, rounds=a.rounds, compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, seed=a.seed, timeout=a.timeout)
+            project.bench(result, path, folder, rounds=a.rounds, compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, most=a.most, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, counts=a.counts, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":
             project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, timeout=a.timeout)
         elif a.command == "fuzz":

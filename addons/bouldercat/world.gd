@@ -51,7 +51,7 @@ static func must_be_the_same() -> bool:
 	if not OS.has_environment("BOULDERCAT_JOB"):
 		return DisplayServer.get_name() == "headless"
 	var job: Variant = JSON.parse_string(OS.get_environment("BOULDERCAT_JOB"))
-	return not (job is Dictionary and (job as Dictionary).get("mode") == "bench")
+	return not (job is Dictionary and (job as Dictionary).get("mode") == "bench" and not (job as Dictionary).get("counts", false))
 
 
 ## The cell a place is in.

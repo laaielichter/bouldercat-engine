@@ -31,6 +31,8 @@ Added for every computer:
 
 - `addons/bouldercat/adapt.gd` fits a 3D game to the processor and graphics card of the player: `docs/every-computer.md`.
 - `bench` tells whether the processor or the graphics card is the slow one. `bench --adapt` measures with adapting on.
+- `bench` lists the frames that stuttered with what came in them, warns for shaders that are built while playing, and knows limits
+  with `--most`. `--counts` gives the same numbers on every computer, for pull requests: `docs/measuring.md`.
 - `train` runs each game with a Python process of its own, and by default one per processor thread. On 4 threads the
   `balance` example took 9 seconds instead of 16, for 8 generations.
 - Engine: FSR 4.1 of AMD and XeSS 3 of Intel on Windows, next to DLSS. The card decides which one: `docs/engine/upscalers.md`.

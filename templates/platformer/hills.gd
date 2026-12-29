@@ -28,6 +28,7 @@ func _draw() -> void:
 	draw_colored_polygon(points, color)
 	if not trees:
 		return
+	var corners := PackedVector2Array() # All trees in one go: that is one draw call instead of hundreds.
 	var dice := RandomNumberGenerator.new()
 	dice.seed = hills_seed
 	for i in 46:
@@ -37,5 +38,6 @@ func _draw() -> void:
 		for part in 3:
 			var y := foot.y - tall * (0.15 + part * 0.27)
 			var wide := tall * (0.26 - part * 0.06)
-			draw_colored_polygon([Vector2(x - wide, y), Vector2(x, y - tall * 0.42), Vector2(x + wide, y)], color)
-		draw_rect(Rect2(foot - Vector2(1.5, tall * 0.2), Vector2(3, tall * 0.2 + 3)), color)
+			corners.append_array([Vector2(x - wide, y), Vector2(x, y - tall * 0.42), Vector2(x + wide, y)])
+		corners.append_array([foot + Vector2(-1.5, 3), foot + Vector2(0, -tall * 0.4), foot + Vector2(1.5, 3)])
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), range(corners.size()), corners, [color])

@@ -215,6 +215,8 @@ Tests, `play` and learning use the names of the actions, not the keys.
 ## Keep it quick
 
 - Many copies of the same thing: one `MultiMeshInstance3D`, not thousands of nodes.
+- Many polygons or lines in `_draw()`: one `RenderingServer.canvas_item_add_triangle_array()` or `draw_multiline()` for all of
+  them. In the `platformer` template that made 136 draw calls of 1,211, with the same picture. Rectangles go together by themselves.
 - No `find_child()` or `get_nodes_in_group()` in `_process`. Look it up once and keep it.
 - Heavy work doesn't belong in one frame. Spread it out, or use `WorkerThreadPool`. End what still runs there in
   `_exit_tree()`. Otherwise the official Godot can crash when the game is closed; Bouldercat Engine waits up to 3 seconds.

@@ -129,6 +129,7 @@ func _draw() -> void:
 					if at(Vector2i(x - 1, y)) != "=" or at(Vector2i(x + 1, y)) != "=":
 						draw_rect(Rect2(place + Vector2(6, 5), Vector2(3, 5)), WOOD.darkened(0.4))
 	# Grass last, so that it hangs over the edges.
+	var blades := PackedVector2Array()
 	for cell in cells_with("#"):
 		if at(cell + Vector2i.UP) != "#":
 			var place := Vector2(cell * TILE)
@@ -140,4 +141,5 @@ func _draw() -> void:
 				var at_x := dice.randf_range(1, TILE - 3)
 				draw_rect(Rect2(place + Vector2(at_x, 5), Vector2(2, dice.randf_range(1, 4))), GRASS)
 				if dice.randf() < 0.5:
-					draw_line(place + Vector2(at_x, 0), place + Vector2(at_x + dice.randf_range(-2, 2), -dice.randf_range(2, 5)), GRASS_LIGHT, 1.0)
+					blades.append_array([place + Vector2(at_x, 0), place + Vector2(at_x + dice.randf_range(-2, 2), -dice.randf_range(2, 5))])
+	draw_multiline(blades, GRASS_LIGHT, 1.0)

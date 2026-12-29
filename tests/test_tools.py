@@ -1250,6 +1250,39 @@ func _ready() -> void:
         self.assertEqual(codes(run("bench", path, "--headless", "--baseline", str(saved.with_name("nothing.json")))), ["baseline_unreadable"])
         self.assertEqual(codes(run("bench", path, "--compare", "nonsense")), ["feature_unknown"])
 
+    def test_bench_knows_limits_and_finds_stutters(self) -> None:
+        path = Path(self.new("2d"))
+        main = path / "main.gd"
+        main.write_text(main.read_text(encoding="utf-8") + """
+
+var _clock := 0.0
+
+
+func _process(delta: float) -> void:
+	_clock += delta
+	if _clock > 0.6 and _clock - delta <= 0.6:
+		for i in 500:
+			add_child(Node.new())
+		OS.delay_msec(60)
+""", encoding="utf-8")
+        answer = run("bench", str(path), "--headless", "--seconds", "1", "--warmup", "0.2", "--most", "nodes=400,memory_mb=5000")
+        self.assertEqual([p["message"].split(" is ")[0] for p in answer["problems"] if p["code"] == "over_limit"], ["nodes"])
+        worst = max(answer["data"]["stutters"], key=lambda s: s["ms"])
+        self.assertEqual((worst["new_nodes"], worst["ms"] >= 60), (500, True), answer["data"]["stutters"])
+        for wrong in (["--most", "nodes"], ["--most", "nonsense=3", "--headless", "--seconds", "0.2"], ["--counts", "--headless"]):
+            self.assertEqual(codes(run("bench", str(path), *wrong)), ["not_drawn", "usage"] if "0.2" in wrong else ["usage"], wrong)
+
+    @unittest.skipUnless(has_screen() or shutil.which("xvfb-run"), "no screen")
+    def test_counts_are_the_same_each_time(self) -> None:
+        path = self.new("platformer")
+        options = ("bench", path, "--counts", "--seconds", "2", "--warmup", "0.5", "--size", "320x180")
+        saved = run(*options)["data"]["saved"]
+        before = str(Path(saved).with_name("before.json"))
+        shutil.copy(saved, before)
+        answer = run(*options, "--baseline", before, "--tolerance", "1")
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual([answer["data"]["changes"][name]["percent"] for name in ("draw_calls", "primitives")], [0, 0])
+
     def test_adapting_finds_what_fits_and_stays_there(self) -> None:
         path = self.write({"main.gd": "extends Node2D\n", "tests/test_adapt.gd": """extends RefCounted
 

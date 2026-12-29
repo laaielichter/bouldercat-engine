@@ -22,6 +22,8 @@ var frame_times := PackedFloat32Array()
 var cpu_times := PackedFloat32Array()
 var gpu_times := PackedFloat32Array()
 var peaks := {}
+var counted := {} # Of what can make a frame slow, how much there was in the frame before.
+var came := {"shaders": [], "nodes": [], "resources": []} # And how much came in each frame.
 
 # agent_rules()
 var rules_broken := {}
@@ -840,21 +842,28 @@ func _bench_frame() -> void:
 	last_usec = now
 	var warmup := float(job.get("warmup", 2.0))
 	var seconds := float(job.get("seconds", 10.0))
-	var clock := float(job.get("clock", 0.0)) + elapsed / 1000.0
+	var clock := float(job.get("clock", 0.0)) + (float(job.step) if job.get("counts") else elapsed / 1000.0)
 	job["clock"] = clock
 	for node in get_nodes_in_group("agent"):
 		if node.has_method("agent_bench"):
 			node.agent_bench(clamp((clock - warmup) / seconds, 0.0, 1.0))
+	var counts := {"shaders": 0, "nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT), "resources": Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)}
+	for kind: RenderingServer.RenderingInfo in [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW]:
+		counts.shaders += RenderingServer.get_rendering_info(kind)
+	var before := counted
+	counted = counts
 	if clock < warmup:
 		return
 	frame_times.append(elapsed)
+	for name: String in came:
+		came[name].append(int(counts[name] - before.get(name, counts[name])))
 	for item: Array in [["draw_calls", Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME], ["primitives", Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME], ["video_memory_mb", Performance.RENDER_VIDEO_MEM_USED], ["memory_mb", Performance.MEMORY_STATIC], ["nodes", Performance.OBJECT_NODE_COUNT]]:
 		var value: float = Performance.get_monitor(item[1])
 		if str(item[0]).ends_with("_mb"):
 			value /= 1048576.0
 		peaks[item[0]] = maxf(peaks.get(item[0], 0.0), value)
 	if clock >= warmup + seconds:
-		_finish({"frame_ms": Array(frame_times), "peaks": peaks, "renderer": RenderingServer.get_current_rendering_method(), "driver": RenderingServer.get_current_rendering_driver_name(), "gpu": RenderingServer.get_video_adapter_name(), "size": [root.size.x, root.size.y], "gpu_type": RenderingServer.get_video_adapter_type(), "processor": OS.get_processor_name(), "threads": OS.get_processor_count(), "cpu_ms": Array(cpu_times), "gpu_ms": Array(gpu_times), "adapt": _adapted()})
+		_finish({"frame_ms": Array(frame_times), "peaks": peaks, "renderer": RenderingServer.get_current_rendering_method(), "driver": RenderingServer.get_current_rendering_driver_name(), "gpu": RenderingServer.get_video_adapter_name(), "size": [root.size.x, root.size.y], "gpu_type": RenderingServer.get_video_adapter_type(), "processor": OS.get_processor_name(), "threads": OS.get_processor_count(), "cpu_ms": Array(cpu_times), "gpu_ms": Array(gpu_times), "adapt": _adapted(), "came": came})
 
 #endregion
 #region play

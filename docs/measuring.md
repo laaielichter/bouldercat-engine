@@ -5,17 +5,36 @@
 ./bouldercat bench my_game --seconds 10 --baseline before.json --tolerance 5
 ./bouldercat bench my_game --rounds 3 --compare shadow_ground
 ./bouldercat bench my_game --adapt
+./bouldercat bench my_game --most frame_ms_p99=16.7,draw_calls=2000
+./bouldercat bench my_game --counts --seconds 5
 ```
 
 The first measures. The second compares with an earlier `bench.json` and turns whatever got worse by more than 5% into a
 problem, so it can guard a pull request. The third measures one switch of Bouldercat Engine on and off in turns. The fourth lets the
-game adapt to this computer, see `docs/every-computer.md`; the others measure it as it was made.
+game adapt to this computer, see `docs/every-computer.md`; the others measure it as it was made. The fifth gives the error
+`over_limit` for each number that is higher than allowed. The sixth is for pull requests, see below.
 
 ## What comes back
 
 `fps`, `fps_1_percent_low`, median, 95th and 99th percentile and longest frame in milliseconds, how many frames took longer
 than 20, 33 and 50 ms, the median time the processor and the graphics card worked on a frame, which of the two is the slow
 one (`limited_by`), and the peaks of draw calls, triangles, video memory, memory and nodes.
+
+## Moments that stutter
+
+A high average with a few long frames feels worse than a lower one without them. `stutters` lists the longest frames, with when
+they were and what came in them:
+
+```json
+{"stutters": [{"second": 4.21, "ms": 96.4, "new_shaders": 3, "new_nodes": 41, "new_resources": 12}]}
+```
+
+- `new_shaders`: the engine built shaders for something that wasn't seen before. Any of them after `--warmup` gives the warning
+  `shaders_in_game`, also when this computer was fast enough: on the first evening of a player it isn't. Have what appears later
+  in the scene from the start, very small, or show it behind a loading screen. The Compatibility renderer doesn't count them.
+- `new_nodes`: many at once. Make them earlier, or some in each frame.
+- `new_resources`: something was loaded from disk. Use `preload`, or `ResourceLoader.load_threaded_request()`.
+- None of these: look for heavy work in a script in that second.
 
 ## Rules for an honest number
 
@@ -26,10 +45,38 @@ one (`limited_by`), and the peaks of draw calls, triangles, video memory, memory
   route.
 - Before and after in turns, at least two of each. When the ranges overlap (`"clear": false`) there is no difference to
   report.
-- Without a graphics card `bench` measures the processor imitating one. Draw calls and triangles are still right, the
+- Without a graphics card (`"graphics_card": false`) `bench` measures the processor imitating one, and `--baseline` doesn't
+  judge the times. Draw calls and triangles are still right, the
   milliseconds say nothing about a real card. `--headless` measures scripts and physics only, and saves in
   `bench_headless.json`.
 - Look at the slow frames, not only at the average.
+
+## In pull requests
+
+Computers of a CI service differ, and have no graphics card. So don't compare times there, but counts: `--counts` looks at the
+same moments each time. In 15 runs of three templates the draw calls and triangles never changed, and memory by less than 0.1
+percent. This workflow for GitHub measures the old and the new version on one machine. It needs version 0.1.1 or newer:
+
+```yaml
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  speed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers
+      - run: npx --yes bouldercat setup
+      - run: git worktree add ../before "origin/$GITHUB_BASE_REF"
+      - run: npx --yes bouldercat bench ../before --counts --size 640x360 --output "$RUNNER_TEMP/before.json"
+      - run: npx --yes bouldercat bench . --counts --size 640x360 --baseline "$RUNNER_TEMP/before.json"
+```
+
+More than 10 percent extra gives the error `heavier` and stops the pull request; `--tolerance` changes that. Without a baseline,
+`--most draw_calls=2000,nodes=5000` guards a fixed limit.
 
 ## Measuring Bouldercat Engine itself
 

@@ -96,7 +96,7 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
 | `fuzz` | play at random to find mistakes, and keep the shortest way to each one as a test |
 | `export` | make a finished game for Windows, Linux or a web page |
 | `train` | let a small neural network learn to play |
-| `bench` | measure frame times, tell whether the processor or the graphics card is the slow one, compare with an earlier measurement |
+| `bench` | measure frame times, tell whether the processor or the graphics card is the slow one, what made a frame stutter, and what got worse since an earlier measurement |
 | `docs` | search the documentation |
 | `api` | look up classes and functions of Godot, offline |
 | `task` | small jobs of making a game, with a score, to compare agents, models and people |

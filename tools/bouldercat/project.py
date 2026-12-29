@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -24,6 +25,7 @@ HARNESS = REPO / "runtime" / "harness.gd"
 MARK = "@@BC "
 SPLASH = "res://addons/bouldercat/splash.png"
 FPS = 60  # The clock in every mode except bench: each frame is 1/60 s, however long it takes to compute.
+COUNTS_FPS = 10  # Enough to see everything, and it takes little time without a graphics card.
 
 
 def locate(folder: str | Path) -> Path:
@@ -201,7 +203,7 @@ class Saves:
 class Game:
     """One run of the engine with the harness."""
 
-    def __init__(self, engine: str, project: Path, job: dict[str, Any], result: Result, *, window: bool = False, size: str = "", fixed: bool = True, renderer: str = "", arguments: list[str] | None = None, environment: dict[str, str] | None = None):
+    def __init__(self, engine: str, project: Path, job: dict[str, Any], result: Result, *, window: bool = False, size: str = "", fixed: int = FPS, renderer: str = "", arguments: list[str] | None = None, environment: dict[str, str] | None = None):
         size = size or own_size(project)
         if not re.fullmatch(r"[1-9]\d{0,4}x[1-9]\d{0,4}", size):
             raise Stop("usage", f"Expected a size such as 1280x720, found '{size}'.", exit_code=2)
@@ -217,7 +219,7 @@ class Game:
         else:
             command += ["--headless"]
         if fixed:
-            command += ["--fixed-fps", str(FPS), "--audio-driver", "Dummy"]
+            command += ["--fixed-fps", str(fixed), "--audio-driver", "Dummy"]
         if renderer:
             command += ["--rendering-method", renderer]
         command += arguments or []
@@ -550,13 +552,15 @@ def summarize(frame_ms: list[float]) -> dict[str, Any]:
     }
 
 
-def _measure(result: Result, engine: str, project: Path, *, seconds: float, warmup: float, scene: str, size: str, renderer: str, window: bool, seed: int, adapt: bool, environment: dict[str, str], timeout: float) -> dict[str, Any]:
-    job = {"mode": "bench", "seconds": seconds, "warmup": warmup, "scene": scene, "seed": seed}
-    answer = Game(engine, project, job, result, window=window, size=size, renderer=renderer, fixed=False, environment={**environment, "BOULDERCAT_ADAPT": "1" if adapt else "0"}).finish(timeout + seconds + warmup)
+def _measure(result: Result, engine: str, project: Path, *, seconds: float, warmup: float, scene: str, size: str, renderer: str, window: bool, seed: int, adapt: bool, counts: bool, environment: dict[str, str], timeout: float) -> dict[str, Any]:
+    job = {"mode": "bench", "seconds": seconds, "warmup": warmup, "scene": scene, "seed": seed, "counts": counts, "step": 1 / COUNTS_FPS}
+    answer = Game(engine, project, job, result, window=window, size=size, renderer=renderer, fixed=COUNTS_FPS if counts else 0, environment={**environment, "BOULDERCAT_ADAPT": "1" if adapt else "0"}).finish(timeout + seconds + warmup)
     times = answer.pop("frame_ms", [])
     if not times:
         raise Stop("no_measurement", "No frames were measured.", "Try './bouldercat run' first; its problems tell why.", 1)
     answer["measured"] = summarize(times)
+    answer["counts_only"] = counts
+    _find_stutters(result, answer, times, answer.pop("came"))
     _find_limit(answer, window)
     if not adapt:
         del answer["adapt"]
@@ -565,25 +569,46 @@ def _measure(result: Result, engine: str, project: Path, *, seconds: float, warm
     return answer
 
 
+def _find_stutters(result: Result, answer: dict[str, Any], times: list[float], came: dict[str, list[int]]) -> None:
+    """The slowest frames with what happened in them, and the shaders that were built while playing."""
+    middle = answer["measured"]["frame_ms_median"]
+    ends = list(itertools.accumulate(times))
+    slow = sorted((i for i, ms in enumerate(times) if ms > max(3 * middle, middle + 8)), key=lambda i: -times[i])[:5]
+    answer["stutters"] = [{"second": round(ends[i] / 1000, 2), "ms": round(times[i], 1), **{f"new_{name}": counts[i] for name, counts in came.items() if counts[i] > 0}} for i in sorted(slow)]
+    if answer["renderer"] not in ("forward_plus", "mobile"):
+        return  # Compatibility builds shaders too, but doesn't count them.
+    built = [i for i, new in enumerate(came["shaders"]) if new > 0]
+    count = answer["measured"]["shaders_built"] = sum(came["shaders"][i] for i in built)
+    if built:
+        moments = ", ".join(f"{ends[i] / 1000:.1f}" for i in built[:5])
+        result.problem("shaders_in_game", f"{count} shader{' was' if count == 1 else 's were'} built while playing, after {moments}{' ...' if len(built) > 5 else ''} seconds. The first time, a player sees the game hang there.", severity="warning", hint="Have what appears later (effects, enemies, another weather) in the scene from the start, in view and very small, or show it once behind a loading screen. When it was only the game that starts, use a longer --warmup.")
+
+
 def _find_limit(answer: dict[str, Any], window: bool) -> None:
     """Which of the two takes longest for a frame: the processor or the graphics card."""
     cpu, gpu = (sorted(answer.pop(name, [])) for name in ("cpu_ms", "gpu_ms"))
     kind = answer.pop("gpu_type", 0)
+    if window:
+        # 4 is a processor that imitates a graphics card. With OpenGL only its name tells.
+        answer["graphics_card"] = kind != 4 and not re.search("llvmpipe|softpipe|swiftshader|basic render", answer["gpu"], re.IGNORECASE)
     if not window or not cpu:
         return
     middle = {"cpu": round(cpu[len(cpu) // 2], 3), "gpu": round(gpu[len(gpu) // 2], 3)}
     answer["measured"].update({"cpu_ms_median": middle["cpu"], "gpu_ms_median": middle["gpu"] or None})
-    # 4 is a processor that imitates a graphics card. Then both are the same thing, and there is nothing to say.
+    # Without a graphics card both are the same thing, and there is nothing to say.
     # And when both are done long before the next frame, something else holds it back, such as a limit in the driver.
     waiting = max(middle.values()) < 0.5 * answer["measured"]["frame_ms_median"]
-    answer["limited_by"] = None if not middle["gpu"] or kind == 4 or waiting else max(middle, key=lambda name: middle[name])
+    answer["limited_by"] = None if not middle["gpu"] or not answer["graphics_card"] or waiting else max(middle, key=lambda name: middle[name])
 
 
-def bench(result: Result, engine: str, project: Path, *, rounds: int, compare: str, output: str, baseline: str, tolerance: float, **options: Any) -> None:
+def bench(result: Result, engine: str, project: Path, *, rounds: int, compare: str, output: str, baseline: str, tolerance: float, most: str, **options: Any) -> None:
     """Measures frame times. With --compare, one switch of the engine is measured on and off in turns."""
     if compare and baseline:
         raise Stop("usage", "--compare and --baseline don't go together.", exit_code=2)
+    if options["counts"] and (compare or options["adapt"] or not options["window"]):
+        raise Stop("usage", "--counts looks at the same moments on every computer, so it doesn't go together with --compare, --adapt or --headless.", exit_code=2)
     before = read_baseline(baseline) if baseline else None
+    limits = read_limits(most)
     if compare:
         switches = [f["name"] for f in json.loads((REPO / "engine" / "features.json").read_text(encoding="utf-8"))["features"]]
         if compare not in switches:
@@ -616,9 +641,27 @@ def bench(result: Result, engine: str, project: Path, *, rounds: int, compare: s
     path = Path(output).expanduser().resolve() if output else output_folder(project) / ("bench.json" if options["window"] else "bench_headless.json")
     if before:
         compare_with(result, before, tolerance)
+    found = {**result.data["measured"], **result.data["peaks"]}
+    if unknown := [name for name in limits if not isinstance(found.get(name), (int, float))]:
+        raise Stop("usage", f"--most: '{unknown[0]}' was not measured.", f"There are: {', '.join(n for n, v in found.items() if isinstance(v, (int, float)))}.", 2)
+    for name, limit in limits.items():
+        if found[name] > limit:
+            result.problem("over_limit", f"{name} is {found[name]:g}, and may be at most {limit:g}.")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result.data, indent=1), encoding="utf-8")
     result.data["saved"] = str(path)
+
+
+def read_limits(text: str) -> dict[str, float]:
+    """draw_calls=500,frame_ms_p99=16.7"""
+    limits = {}
+    for part in filter(None, text.split(",")):
+        name, _, number = part.partition("=")
+        try:
+            limits[name.strip()] = float(number)
+        except ValueError:
+            raise Stop("usage", f"--most: '{part}' is not a name and a number.", "For example --most draw_calls=500,frame_ms_p99=16.7", 2) from None
+    return limits
 
 
 _TIMES = ("frame_ms_median", "frame_ms_p99")
@@ -640,13 +683,15 @@ def read_baseline(name: str) -> dict[str, Any]:
 def compare_with(result: Result, before: dict[str, Any], tolerance: float) -> None:
     """Adds a problem for everything that got worse by more than the tolerance (in percent)."""
     now = result.data
-    for name in ("renderer", "driver", "gpu", "size"):
-        if before.get(name) != now.get(name):
+    for name in ("renderer", "driver", "gpu", "size", "counts_only"):
+        if name in before and before[name] != now.get(name):
             result.problem("not_comparable", f"The baseline was measured with another {name}: {before.get(name)}, now {now.get(name)}.", severity="warning")
     changes = {}
     for name, old, new in [(n, before["measured"][n], now["measured"][n]) for n in _TIMES] + [(n, before["peaks"][n], now["peaks"][n]) for n in _PEAKS]:
         change = 100.0 * (new - old) / old if old else (100.0 if new else 0.0)
         changes[name] = {"before": old, "now": new, "percent": round(change, 1)}
+        if name in _TIMES and (now["counts_only"] or now.get("graphics_card") is False):
+            continue  # A processor that imitates a card: every computer and every minute is different.
         if change > tolerance:
             result.problem("slower" if name.startswith("frame") else "heavier", f"{name} went from {old} to {new} (+{change:.1f}%).", hint=f"Allowed is {tolerance}%.")
     now["changes"] = changes
