@@ -461,6 +461,7 @@ func test_near(t) -> void:
 	t.near(Vector2i(1, 2), Vector2(1, 2))
 	t.near(Color(1, 0.5, 0), Color(1, 0.5004, 0))
 	t.near(100.0, 110.0, 12.0)
+	t.eq(Sprite2D.new().texture, null)
 """, "tests/test_bad.gd": """extends RefCounted
 
 
@@ -1146,6 +1147,63 @@ func _ready() -> void:
         Path(path, "tests", "broken.play.json").write_text('{"steps": [{"fames": 3}]}', encoding="utf-8")
         answer = run("test", path, "--filter", "broken")
         self.assertEqual((codes(answer), answer["problems"][0]["file"]), (["recording_not_loaded"], "res://tests/broken.play.json"))
+
+    def test_a_picture_in_words(self) -> None:
+        path = self.new("2d")
+        picture = run("shot", path, "--describe")["data"]["pictures"][0]
+        seen = {s["path"]: s for s in picture["seen"]}
+        self.assertEqual(set(seen), {"Main/Background", "Main/Coins/*/Body", "Main/Player/Body", "Main/Hud/Score"})
+        self.assertEqual((seen["Main/Coins/*/Body"]["count"], len(seen["Main/Coins/*/Body"]["at"]), seen["Main/Hud/Score"]["text"]), (5, 5, "Coins 0 / 5"))
+        player = seen["Main/Player/Body"]
+        self.assertAlmostEqual(player["x"] + player["width"] / 2, 320, delta=3)  # In the coordinates of the game, as for the mouse.
+        red, green, blue = (int(player["color"][i:i + 2], 16) for i in (1, 3, 5))
+        self.assertTrue(red > green > blue, player["color"])
+        self.assertGreater(seen["Main/Background"]["part"], 0.95)
+        self.assertNotIn("not_seen", picture)
+
+        # The player behind something: it is there, but nobody can see it.
+        scene = Path(path, "main.tscn")
+        scene.write_text(scene.read_text(encoding="utf-8") + '\n[node name="Wall" type="ColorRect" parent="."]\noffset_left = 250.0\noffset_top = 100.0\noffset_right = 400.0\noffset_bottom = 250.0\ncolor = Color(0.2, 0.5, 0.3, 1)\n', encoding="utf-8")
+        answer = run("play", path, "--steps", json.dumps([{"describe": True}]))["data"]["observations"][1]
+        self.assertIn("Main/Wall", [s["path"] for s in answer["seen"]])
+        self.assertEqual(answer["not_seen"], ["Main/Player"])
+        self.assertNotIn("image", answer)
+
+    def test_a_picture_in_words_in_3d(self) -> None:
+        path = self.new("3d")
+        scene = Path(path, "main.tscn")
+        scene.write_text(re.sub(r"shadow_enabled = true\n", "", scene.read_text(encoding="utf-8")), encoding="utf-8")
+        answer = run("shot", path, "--describe", "--renderer", "gl_compatibility", "--at", "0.5,1", "--output", str(self.folder / "words.png"))
+        before, after = answer["data"]["pictures"]
+        seen = {s["path"]: s for s in after["seen"]}
+        self.assertLess(seen["Main/Player/Mesh"]["distance"], seen["Main/Goal/Mesh"]["distance"])
+        self.assertAlmostEqual(before["light"]["brightness"], after["light"]["brightness"], delta=0.01)  # Looking changes nothing.
+        self.assertTrue(any("shadow" in a for a in after["advice"]), after["advice"])
+
+    def test_what_changed_in_a_picture(self) -> None:
+        def codes_of(*args: str) -> list[str]:
+            # Windows without a graphics card gives a warning for every window. That says nothing about the game.
+            return [p["code"] for p in run("shot", path, *args)["problems"] if "video card drivers" not in p["message"]]
+
+        path = self.new("2d")
+        before = str(self.folder / "before.png")
+        self.assertEqual(codes_of("--describe", "--output", before), [])
+        same = run("shot", path, "--baseline", before)
+        self.assertEqual((same["ok"], same["data"]["pictures"][0]["compared"]["different"]), (True, 0))
+        self.assertNotIn("picture_changed", codes(same))
+        scene = Path(path, "main.tscn")
+        original = scene.read_text(encoding="utf-8")
+        scene.write_text(re.sub(r"offset_left = [\d.]+", "offset_left = 60.0", original), encoding="utf-8")
+        answer = run("shot", path, "--baseline", before)
+        changed = [p["message"] for p in answer["problems"] if p["code"] == "picture_changed"]
+        self.assertEqual(len(changed), 1)
+        self.assertIn("Main/Hud/Score moved", changed[0])
+        compared = answer["data"]["pictures"][0]["compared"]
+        self.assertTrue(Path(compared["marked"]).is_file())
+        self.assertEqual((len(compared["places"]), compared["places"][0]["x"] < 60, compared["gone"]), (1, True, []))
+        self.assertEqual(codes_of("--baseline", before, "--tolerance", "5"), [])
+        self.assertEqual(codes_of("--baseline", before, "--size", "640x360"), ["other_size"])
+        self.assertEqual(codes_of("--baseline", str(self.folder / "nothing.png")), ["no_baseline"])
 
     def test_shot(self) -> None:
         path = self.new("2d")

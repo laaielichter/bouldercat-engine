@@ -34,6 +34,7 @@ var mouse_position := Vector2.ZERO
 var mouse_held := "" # left, right, middle or nothing
 var sending := false
 var told_twice := {} # Names in agent_state() that were reported already.
+var eyes: RefCounted # runtime/eyes.gd, once it is needed.
 var strip: Array[Image] = []
 var strip_frames := []
 var tester: Tester # While a test runs. What goes wrong with its input is its failure.
@@ -334,6 +335,8 @@ class Tester:
 		if actual is StringName and expected is String or actual is String and expected is StringName:
 			actual = str(actual) # The names of nodes and actions, compared with a text.
 			expected = str(expected)
+		if actual == null and expected == null: # A property without an object has another type than null.
+			return true
 		if typeof(actual) == typeof(expected) or (actual is float or actual is int) and (expected is float or expected is int):
 			if actual == expected:
 				return true
@@ -618,6 +621,23 @@ func _save(image: Image, path: String) -> Dictionary:
 	return {"path": path, "width": image.get_width(), "height": image.get_height(), "darkest": darkest, "lightest": lightest}
 
 
+func _eyes() -> RefCounted:
+	if eyes == null:
+		eyes = load((get_script() as Script).resource_path.get_base_dir().path_join("eyes.gd")).new(self)
+	return eyes
+
+
+func _earlier(path: String, size: Vector2i) -> Image:
+	var before := Image.load_from_file(path) if FileAccess.file_exists(path) else null
+	if before == null or before.is_empty():
+		_send({"event": "problem", "code": "no_baseline", "message": "There is no picture %s to compare with." % path, "hint": "Make it with shot --output, before the change."})
+		return null
+	if before.get_size() != size:
+		_send({"event": "problem", "code": "other_size", "message": "%s is %d x %d, but this picture is %d x %d." % [path, before.get_width(), before.get_height(), size.x, size.y], "hint": "Pass the same --size."})
+		return null
+	return before
+
+
 func _shot() -> void:
 	var pictures := []
 	var images: Array[Image] = []
@@ -629,10 +649,17 @@ func _shot() -> void:
 		if job.get("strip", false):
 			images.append(root.get_texture().get_image())
 			continue
-		var picture := _picture(str(job.output).replace("%d", str(pictures.size())))
+		var image := root.get_texture().get_image()
+		# Read first: the new picture may take its place.
+		var before := _earlier(str(job.baseline).replace("%d", str(pictures.size())), image.get_size()) if job.get("baseline") else null
+		var picture := _save(image, str(job.output).replace("%d", str(pictures.size())))
 		if picture.is_empty():
 			_fail("no_picture", "No picture could be made.")
 			return
+		if job.get("describe", false):
+			picture.merge(_eyes().describe(image))
+		if before:
+			picture["compared"] = _eyes().compare(before, image, str(picture.path).get_basename() + "_changed.png")
 		picture["seconds"] = moment
 		if picture.lightest - picture.darkest < 0.004:
 			_send({"event": "problem", "severity": "warning", "code": "plain_picture", "message": "The picture at %.2f s has one plain color." % moment, "hint": "Is there a current camera, a light, and something in front of it?"})
@@ -644,7 +671,7 @@ func _shot() -> void:
 			return
 		picture["moments"] = job.moments
 		pictures.append(picture)
-	_finish({"pictures": pictures})
+	_finish({"pictures": pictures, "renderer": RenderingServer.get_current_rendering_method(), "gpu": RenderingServer.get_video_adapter_name()})
 
 #endregion
 #region layout
@@ -1335,13 +1362,16 @@ func _answer(command: Dictionary) -> void:
 		observation["size"] = root.get_visible_rect().size.round()
 	if command.get("layout", false):
 		_send_layout()
-	if command.get("image", false) or command.has("strip"):
+	if command.get("describe", false) and DisplayServer.get_name() != "headless":
+		RenderingServer.force_draw(false)
+		observation.merge(_eyes().describe(root.get_texture().get_image()))
+	if command.get("image", false) or command.get("describe", false) or command.has("strip"):
 		if DisplayServer.get_name() == "headless":
 			_send({"event": "problem", "code": "no_picture", "message": "There are no pictures without a window.", "hint": "Start play with --window."})
 		elif command.has("strip"):
 			observation["image"] = _save(_together(strip), str(job.output).replace("%d", str(frame)))
 			observation.image["frames"] = strip_frames
-		else:
+		elif command.get("image", false):
 			RenderingServer.force_draw(false)
 			observation["image"] = _picture(str(job.output).replace("%d", str(frame)))
 	_send(observation)

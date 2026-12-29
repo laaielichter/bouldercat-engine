@@ -31,6 +31,7 @@ each line. This works from any language. With MCP: `play_start`, `play_step`, `p
 | `type` | a text for whatever has the focus: `{"mouse": {"x": 90, "y": 40, "click": "left"}, "type": "Ann\n"}` fills in a field and presses Enter |
 | `image` | `true`: also make a picture. The answer has its path. |
 | `strip` | instead of `image`: this many pictures of the step in one, 2 to 16, to see movement |
+| `describe` | `true`: also tell in words what can be seen, see below |
 | `layout` | `true`: also report texts and buttons that can't be read or clicked, see below. Needs no window. |
 | `nodes` | `false`: leave out nodes and texts, for speed |
 | `limit` | the most nodes and texts to list (default 40) |
@@ -164,6 +165,48 @@ A strip shows a whole jump at the price of one picture. Read it from left to rig
 ```
 
 The edges between the pictures are pink. With `until`, a strip ends early when the condition holds.
+
+## A picture in words
+
+`shot --describe`, or `"describe": true` in a step of `play`, tells what can be seen. A model that can't look at pictures can
+work with this, and for one that can it is more exact:
+
+```sh
+./bouldercat shot my_game --describe
+```
+
+```json
+{"seen": [{"path": "Main/Player/Body", "type": "Polygon2D", "part": 0.002, "x": 308, "y": 166, "width": 24, "height": 26, "color": "#e56b3d"}],
+ "empty": 0.0, "not_seen": ["Main/Enemy"], "light": {"brightness": 0.15, "contrast": 0.2, "range": 0.7, "black": 0.0, "white": 0.0, "colorful": 0.16},
+ "advice": ["No light casts a shadow, so things seem to float. Set shadow_enabled = true on the DirectionalLight3D."]}
+```
+
+| Field | Meaning |
+|---|---|
+| `seen` | each node with something in the picture, the largest first: its part of the screen from 0 to 1, where it is in the coordinates of the game, its mean color, and in 3D its distance from the camera |
+| `count`, `at` | five or more of the same are one line, with the middle of each |
+| `empty` | the part of the screen with only the sky or the background color |
+| `not_seen` | characters of which nothing is visible: behind something, outside the picture, or without anything to draw |
+| `light` | the whole picture from 0 to 1. `contrast` leaves out the darkest and the lightest twentieth, `range` hardly anything. `black` and `white` are the parts without any detail left |
+| `advice` | what usually makes a game look better and isn't done here. It is taste, so never a problem |
+
+This isn't recognized from the picture: the scene is drawn once more with a color for each node. What stands behind something
+else isn't in it, however near it is. Glass counts as solid, particles are left out, and what a shader moves is taken at its
+place without that shader. What an add-on made for itself, such as the ground of `BcTerrain`, is one line.
+
+## What changed in a picture
+
+Make a picture before a change, and compare after it:
+
+```sh
+./bouldercat shot my_game --describe --output before.png
+./bouldercat shot my_game --baseline before.png
+```
+
+When more than 0.1% of the picture differs (`--tolerance`), the problem `picture_changed` says where, and which node is gone,
+new or moved. `compared.places` has every place with what is there now, and `compared.marked` is a picture in which only the
+changes have color. The same game at the same moment gives the same picture, so use this to see that something else did *not*
+change. Compare on one computer: another graphics card or renderer draws a little differently, which gives `other_renderer`.
 
 ## Can everything be read and clicked?
 

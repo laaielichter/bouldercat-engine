@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import threading
 import time
+import zlib
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -460,12 +461,74 @@ def test(result: Result, engine: str, project: Path, *, filter: str, seed: int, 
         result.problem("no_tests", "There are no tests.", hint="Make res://tests/test_something.gd with functions that begin with test_ and take one argument, or save a game you played. See docs/testing.md.")
 
 
-def shot(result: Result, engine: str, project: Path, *, moments: list[float], strip: bool = False, output: str, size: str, scene: str, seed: int, renderer: str, timeout: float) -> None:
+def shot(result: Result, engine: str, project: Path, *, moments: list[float], strip: bool = False, describe: bool = False, baseline: str = "", tolerance: float = 0.1, output: str, size: str, scene: str, seed: int, renderer: str, timeout: float) -> None:
+    if strip and (describe or baseline):
+        raise Stop("usage", "--strip doesn't go together with --describe or --baseline.", exit_code=2)
+    if baseline:
+        baseline = str(Path(baseline).expanduser().resolve())
+        if len(moments) > 1 and "%d" not in Path(baseline).name:
+            baseline = str(Path(baseline).with_name(f"{Path(baseline).stem}_%d{Path(baseline).suffix}"))
     ensure_imported(engine, project, timeout)
     path = Path(output).expanduser().resolve() if output else output_folder(project) / "shot_%d.png"
     if len(moments) > 1 and not strip and "%d" not in path.name:  # Otherwise each picture would replace the one before.
         path = path.with_name(f"{path.stem}_%d{path.suffix}")
-    result.data.update(Game(engine, project, {"mode": "shot", "moments": moments, "strip": strip, "output": str(path), "scene": scene, "seed": seed}, result, window=True, size=size, renderer=renderer).finish(timeout))
+    job = {"mode": "shot", "moments": moments, "strip": strip, "describe": describe or bool(baseline), "baseline": baseline, "output": str(path), "scene": scene, "seed": seed}
+    before = [Path(baseline.replace("%d", str(n))) for n in range(len(moments))] if baseline else []
+    notes = [read_note(b) if b.is_file() else {} for b in before]  # Now: the new picture may take its place.
+    answer = Game(engine, project, job, result, window=True, size=size, renderer=renderer).finish(timeout)
+    made_with = {k: answer.pop(k, "") for k in ("renderer", "gpu")}
+    result.data.update(answer)
+    for number, picture in enumerate(answer.get("pictures", [])):
+        if "compared" in picture:
+            compare_pictures(result, picture, before[number].name, notes[number], made_with, tolerance)
+        write_note(Path(picture["path"]), {**made_with, "seen": picture.get("seen", [])})
+
+
+_NOTE = b"bouldercat\0"  # The name of our piece of text inside a PNG file.
+
+
+def _pieces(png: bytes) -> Iterator[tuple[int, bytes, bytes]]:
+    """Place, kind and content of each part of a PNG file."""
+    at = 8
+    while at + 12 <= len(png):
+        length = int.from_bytes(png[at:at + 4], "big")
+        yield at, png[at + 4:at + 8], png[at + 8:at + 8 + length]
+        at += 12 + length
+
+
+def write_note(path: Path, note: dict[str, Any]) -> None:
+    """Keeps in the picture itself how it was made, so that a later comparison can say what is gone."""
+    png = path.read_bytes()
+    end = next(at for at, kind, _ in _pieces(png) if kind == b"IEND")
+    text = b"tEXt" + _NOTE + json.dumps(note).encode("ascii")
+    path.write_bytes(png[:end] + (len(text) - 4).to_bytes(4, "big") + text + zlib.crc32(text).to_bytes(4, "big") + png[end:])
+
+
+def read_note(path: Path) -> dict[str, Any]:
+    for _, kind, content in _pieces(path.read_bytes()):
+        if kind == b"tEXt" and content.startswith(_NOTE):
+            try:
+                note = json.loads(content[len(_NOTE):])
+                return note if isinstance(note, dict) else {}
+            except ValueError:
+                break
+    return {}
+
+
+def compare_pictures(result: Result, picture: dict[str, Any], before: str, note: dict[str, Any], made_with: dict[str, str], tolerance: float) -> None:
+    compared = picture["compared"]
+    other = [f"{note[k]} instead of {v}" for k, v in made_with.items() if note.get(k) and note[k] != v]
+    if other:
+        result.problem("other_renderer", f"{before} was drawn with {' and '.join(other)}, so small differences say nothing.", severity="warning", hint="Make it again on this computer, with the same --renderer.")
+    was, now = ({s["path"]: s for s in seen if isinstance(s, dict) and "path" in s} for seen in (note.get("seen", []), picture.get("seen", [])))
+    if was:
+        compared["gone"] = [path for path in was if path not in now]
+        compared["new"] = [path for path in now if path not in was]
+        compared["moved"] = [{"path": path, "from": [was[path]["x"], was[path]["y"]], "to": [s["x"], s["y"]]} for path, s in now.items() if path in was and max(abs(s[k] - was[path][k]) for k in "xy") > 3]
+    if 100 * compared["different"] > tolerance:
+        first = compared["places"][0]
+        names = [*(f"{p} is gone" for p in compared.get("gone", [])), *(f"{p} is new" for p in compared.get("new", [])), *(f"{m['path']} moved from {m['from']} to {m['to']}" for m in compared.get("moved", []))]
+        result.problem("picture_changed", f"{100 * compared['different']:.2f}% of the picture changed, most of it at x {first['x']}, y {first['y']}, where {first['now_there'][0]} is now. {'. '.join(names[:3])}{'.' if names else ''}".rstrip(), hint=f"Look at {compared['marked']}. If this is on purpose, make the baseline again.")
 
 
 def summarize(frame_ms: list[float]) -> dict[str, Any]:
@@ -589,7 +652,7 @@ def compare_with(result: Result, before: dict[str, Any], tolerance: float) -> No
     now["changes"] = changes
 
 
-_LOOK = ("image", "layout", "nodes", "limit", "changes")
+_LOOK = ("image", "describe", "layout", "nodes", "limit", "changes")
 _FIELDS = {"step": ("frames", "until", "expect", "actions", "keys", "mouse", "gamepad", "type", "strip", *_LOOK), "state": _LOOK, "reset": ("seed", "reload", *_LOOK), "save": ("name", "replace"), "quit": ()}
 _SIGNS = ("=", "!=", ">", ">=", "<", "<=", "has")
 
@@ -630,8 +693,8 @@ def wrong_step(command: dict[str, Any]) -> str:
         return f"frames is a whole number from 1 to {MOST_FRAMES}."
     if not _number(command.get("limit", 0), int) or command.get("limit", 0) < 0 or not _number(command.get("seed", 0), int):
         return "limit is a whole number from 0, and seed is a whole number."
-    if not all(isinstance(command.get(name, True), bool) for name in ("image", "layout", "nodes", "changes", "reload")):
-        return "image, layout, nodes, changes and reload are true or false."
+    if not all(isinstance(command.get(name, True), bool) for name in ("image", "describe", "layout", "nodes", "changes", "reload")):
+        return "image, describe, layout, nodes, changes and reload are true or false."
     if "strip" in command and (type(command["strip"]) is not int or not 2 <= command["strip"] <= 16):
         return "strip is how many pictures go into one, from 2 to 16."
     for name in ("until", "expect"):
@@ -758,7 +821,7 @@ class Session:
 
 
 def play(result: Result, engine: str, project: Path, steps: list[dict[str, Any]], **options: Any) -> None:
-    session = Session(engine, project, window=options.pop("window") or any(s.get("image") or "strip" in s for s in steps), **options)
+    session = Session(engine, project, window=options.pop("window") or any(s.get("image") or s.get("describe") or "strip" in s for s in steps), **options)
     try:
         observations = [session.first]
         for step in steps:

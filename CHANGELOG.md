@@ -18,6 +18,12 @@ Added for finding mistakes:
 - `agent_rules()`: what must hold in every frame of a game, checked by `run`, `test`, `shot`, `play` and `fuzz`: `docs/testing.md`.
 - `fuzz` plays a game at random, makes the way to each mistake as short as possible, and keeps it as a test.
 
+Added for seeing:
+
+- `shot --describe`, and `"describe": true` in `play`: which nodes can be seen, where, how large and in which color, how the
+  light is, and what would make it look better. `shot --baseline`: what changed since an earlier picture, and which node
+  that was: `docs/playing.md`.
+
 Added for every computer:
 
 - `addons/bouldercat/adapt.gd` fits a 3D game to the processor and graphics card of the player: `docs/every-computer.md`.

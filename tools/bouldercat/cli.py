@@ -98,6 +98,9 @@ def parser() -> Parser:
     p = add("shot", "Make pictures of the game.", True)
     p.add_argument("--at", default="1", help="moments in seconds, separated by commas (default 1)")
     p.add_argument("--strip", action="store_true", help="put all moments in one picture, to see movement")
+    p.add_argument("--describe", action="store_true", help="also tell in words what can be seen, where, how large and in which color, and what would make it look better")
+    p.add_argument("--baseline", default="", metavar="PICTURE", help="an earlier picture; whatever changed becomes a problem, with the place and the node")
+    p.add_argument("--tolerance", type=from_zero, default=0.1, help="with --baseline: percent of the picture that may differ (default 0.1)")
     p.add_argument("--output", default="", help="path of the picture; several get a number, at %%d if that is in it")
     p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
     p = add("bench", "Measure frame times. Compares with an earlier measurement, or one engine switch on and off.", True)
@@ -243,7 +246,7 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         elif a.command == "test":
             project.test(result, path, folder, filter=a.filter, seed=a.seed, timeout=a.timeout)
         elif a.command == "shot":
-            project.shot(result, path, folder, moments=moments(a.at), strip=a.strip, output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
+            project.shot(result, path, folder, moments=moments(a.at), strip=a.strip, describe=a.describe, baseline=a.baseline, tolerance=a.tolerance, output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
         elif a.command == "bench":
             project.bench(result, path, folder, rounds=a.rounds, compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":
