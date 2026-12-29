@@ -3,6 +3,7 @@ extends Node3D
 
 const LIGHTS := 5
 const START := Vector2(0.0, 0.0)
+const WEATHER := ["fair", "cloudy", "rain", "fog", "snow", "clear"] # After each light that is found.
 
 var found := 0
 var _places: Array[Vector3] = []
@@ -10,6 +11,7 @@ var _lights: Array[Node3D] = []
 var _best := INF
 var _reward := 0.0
 
+@onready var sky: BcSky = $Sky
 @onready var ground: BcTerrain = $Ground
 @onready var trees: BcScatter = $Trees
 @onready var stones: BcScatter = $Stones
@@ -25,6 +27,8 @@ func _ready() -> void:
 	for world: BcWorld in [trees, stones, lights]:
 		world.follow = [player]
 	ground.follow = [player]
+	# These get wet in rain, and white in snow.
+	sky.outside = [ground.material, trees.mesh.surface_get_material(0), trees.far_mesh.surface_get_material(0), stones.mesh.surface_get_material(0)]
 	# No trees where the player begins.
 	trees.only = func(place: Vector3, _up: Vector3) -> bool: return Vector2(place.x, place.z).distance_to(START) > 12.0
 	_places.resize(LIGHTS)
@@ -35,6 +39,8 @@ func _ready() -> void:
 func start() -> void:
 	found = 0
 	_reward = 0.0
+	sky.hour = 9.0
+	sky.weather = WEATHER[0]
 	player.position = ground.on_ground(Vector3(START.x, 0, START.y)) + Vector3.UP
 	player.velocity = Vector3.ZERO
 	# Each light is further along a winding way, the first one in front of the camera.
@@ -61,6 +67,7 @@ func _physics_process(_delta: float) -> void:
 	if found < LIGHTS and distance() < 2.5:
 		_lights[found].queue_free()
 		found += 1
+		sky.change_weather(WEATHER[found], 20.0)
 		_reward += 10.0
 		_best = distance()
 	if distance() < _best:

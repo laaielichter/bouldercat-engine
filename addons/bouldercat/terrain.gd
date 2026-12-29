@@ -65,6 +65,12 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	if not material:
+		var plain := StandardMaterial3D.new()
+		plain.vertex_color_use_as_albedo = true
+		plain.vertex_color_is_srgb = true
+		plain.roughness = 1.0
+		material = plain
 	_always_wait = BcWorld.must_be_the_same()
 
 
@@ -172,12 +178,6 @@ func _prepare() -> void:
 		image.convert(Image.FORMAT_RF)
 		_pixels_size = image.get_size()
 		_pixels = image.get_data().slice(0, _pixels_size.x * _pixels_size.y * 4).to_float32_array()
-	if not material:
-		var plain := StandardMaterial3D.new()
-		plain.vertex_color_use_as_albedo = true
-		plain.vertex_color_is_srgb = true
-		plain.roughness = 1.0
-		material = plain
 	_triangles = _make_triangles()
 	_prepared = true
 

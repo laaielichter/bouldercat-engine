@@ -185,6 +185,8 @@ explanation, only their parameters. It doesn't know the classes of your own proj
 - A `CollisionShape` without a `shape`, or a body without a collision shape, never touches anything.
 - A `Control` that covers the screen catches the mouse. Set `mouse_filter = 2` on backgrounds.
 - 3D needs a current camera, a light, and something in front of the camera. `shot` warns about a picture of one color.
+- In a sky shader `COLOR` is linear in Forward+ and Mobile, but sRGB in Compatibility. Convert it there, or the sky is too dark:
+  `#if CURRENT_RENDERER == RENDERER_COMPATIBILITY`, as in `addons/bouldercat/sky.gdshader`.
 - `queue_free()` works at the end of the frame. The node still exists until then.
 - Add a `class_name` and use it elsewhere: the next command refreshes the list of class names. New pictures and sounds are imported by it too.
 

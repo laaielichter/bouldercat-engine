@@ -2,7 +2,7 @@
 
 Nodes that make a world without an end, with only what is near in the game. They are in `addons/bouldercat`, so a game
 made with `new` has them, and they work in the official Godot too. `./bouldercat new my_world --template world` is a small
-game with ground, trees, water and lights in cells.
+game with ground, trees, water, weather and lights in cells.
 
 | Node | What it does |
 |---|---|
@@ -13,6 +13,7 @@ game with ground, trees, water and lights in cells.
 | `BcWater` | a sea or a lake with waves, on which things float |
 | `BcFlow` | water that flows down hills, fills hollows and breaks through dams |
 | `BcCrowd` | thousands of figures that walk around walls and each other |
+| `BcSky` | sun, moon, clouds, fog, rain, snow and lightning, and the time of day |
 
 They follow what is in `follow`, usually the player. When that is empty they follow the current camera. Work is done on
 other threads. What the player stands on is waited for, the rest arrives when it is ready.
@@ -183,6 +184,42 @@ func brook(ground: BcTerrain) -> BcFlow:
 - It is one layer that lies on the highest ground: no splashes, no falling drops, and no water in a tunnel under a roof.
 - `square` is the width of a column of water. Measured on a 2.1 GHz server processor, all threads together: 4 ms for each frame
   with 64 x 64 columns and 23 ms with 128 x 128, all of them wet. Parts where nothing changes cost next to nothing.
+
+## Sky, light and weather
+
+One `BcSky` takes the place of a `WorldEnvironment` and a `DirectionalLight3D`. It works out the colors of the sky, the light and
+the fog together, so they always fit.
+
+```gdscript
+extends Node3D
+
+@onready var ground: BcTerrain = $Ground
+
+
+func _ready() -> void:
+	var sky := BcSky.new()
+	sky.hour = 17.5
+	sky.day_minutes = 20.0 # A whole day takes 20 minutes. 0: time stands still.
+	sky.weather = "fair"
+	sky.outside = [ground.material] # Gets wet in rain and white in snow.
+	add_child(sky)
+	sky.lightning.connect(func(meters: float) -> void: print("Thunder in %.1f seconds" % (meters / 340.0)))
+	sky.change_weather("storm", 30.0) # Gradually, in 30 seconds.
+```
+
+- The weather is one of `clear`, `fair`, `cloudy`, `fog`, `rain`, `storm` and `snow`. `now("rain")` tells how much of it there
+  is, from 0 to 1: `clouds`, `heavy`, `fog`, `rain`, `snow`, and `wind` in m/s. `wind()` is the wind as a vector.
+- `outside` takes materials of any kind. Snow is a second layer over them, first on what lies flat. `wet` and `white` say how
+  far it is, for slippery roads or footprints. For puddles that flow, give `now("rain") * 0.00001` to `rain` of a `BcFlow`.
+- Rain and snow fall around the camera, and not below a roof or a tree. `dry_under_roofs = false` saves that work.
+- `latitude` and `season` decide how high the sun comes and how long the day is. The sun rises at `+x`, north is `-z`.
+- `night_light` is how bright a night is. The exposure follows the light there is, as eyes do.
+- `environment`, `sun` and `moon` can be reached after it was added, for example to turn off `environment.ssao_enabled` on a slow
+  computer. `BcSky` keeps setting the fog, the exposure and the lights itself.
+- `sun_rays` gives rays of light between trees, only in Forward+, and costs time on the graphics card.
+- It plays no sounds. For a saved game keep `save_state()`, and give it to `load_state()`.
+- To see a whole day in one picture: set `day_minutes = 0.1`, then `./bouldercat shot my_world --at 1,2,3,4,5,6 --strip`.
+- Clouds are a flat layer: a camera can't fly through them, and they throw no shadow on the ground.
 
 ## Thousands of figures
 

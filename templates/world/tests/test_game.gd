@@ -27,3 +27,6 @@ func test_a_light_counts_when_reached(t) -> void:
 	main.get_node("Player").position = main._places[0] + Vector3.UP
 	await t.frames(3)
 	t.eq(main.found, 1)
+	t.ok(main.sky.outside.all(func(material: Material) -> bool: return material != null), "everything outside gets wet")
+	await t.frames(600)
+	t.near(main.get_node("Sky").now("clouds"), 0.635, 0.02, "the weather changes, and is halfway")

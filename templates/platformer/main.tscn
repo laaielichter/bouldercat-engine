@@ -1,0 +1,183 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="Script" path="res://level.gd" id="2"]
+[ext_resource type="Script" path="res://player.gd" id="3"]
+[ext_resource type="PackedScene" path="res://coin.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://enemy.tscn" id="5"]
+[ext_resource type="Script" path="res://hills.gd" id="6"]
+[ext_resource type="Script" path="res://sounds.gd" id="7"]
+
+[sub_resource type="Gradient" id="evening"]
+offsets = PackedFloat32Array(0, 0.45, 0.75, 1)
+colors = PackedColorArray(0.22, 0.16, 0.38, 1, 0.68, 0.32, 0.47, 1, 0.96, 0.6, 0.45, 1, 1, 0.82, 0.58, 1)
+
+[sub_resource type="GradientTexture2D" id="sky"]
+gradient = SubResource("evening")
+width = 4
+height = 256
+fill_to = Vector2(0, 1)
+
+[sub_resource type="Gradient" id="sunlight"]
+offsets = PackedFloat32Array(0, 0.3, 0.32, 1)
+colors = PackedColorArray(1, 0.95, 0.8, 1, 1, 0.93, 0.75, 1, 1, 0.85, 0.6, 0.35, 1, 0.75, 0.5, 0)
+
+[sub_resource type="GradientTexture2D" id="sun"]
+gradient = SubResource("sunlight")
+width = 256
+height = 256
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[sub_resource type="Gradient" id="glass"]
+offsets = PackedFloat32Array(0, 0.92, 1)
+colors = PackedColorArray(1, 1, 1, 0.16, 1, 1, 1, 0.22, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="round"]
+gradient = SubResource("glass")
+width = 72
+height = 72
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[sub_resource type="RectangleShape2D" id="shape"]
+size = Vector2(12, 20)
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1")
+coin_scene = ExtResource("4")
+enemy_scene = ExtResource("5")
+
+[node name="Back" type="CanvasLayer" parent="."]
+layer = -10
+
+[node name="Sky" type="TextureRect" parent="Back"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+texture = SubResource("sky")
+expand_mode = 1
+
+[node name="Sun" type="Sprite2D" parent="Back"]
+position = Vector2(470, 175)
+texture = SubResource("sun")
+
+[node name="Far" type="Parallax2D" parent="."]
+scroll_scale = Vector2(0.15, 0.045)
+scroll_offset = Vector2(0, 250)
+script = ExtResource("6")
+color = Color(0.71, 0.38, 0.47, 1)
+height = 120.0
+trees = false
+hills_seed = 2
+
+[node name="Middle" type="Parallax2D" parent="."]
+scroll_scale = Vector2(0.3, 0.09)
+scroll_offset = Vector2(0, 290)
+script = ExtResource("6")
+color = Color(0.48, 0.28, 0.45, 1)
+height = 105.0
+trees = false
+hills_seed = 5
+
+[node name="Near" type="Parallax2D" parent="."]
+scroll_scale = Vector2(0.5, 0.15)
+scroll_offset = Vector2(0, 325)
+script = ExtResource("6")
+color = Color(0.3, 0.19, 0.36, 1)
+height = 80.0
+trees = true
+hills_seed = 9
+
+[node name="Level" type="Node2D" parent="."]
+script = ExtResource("2")
+
+[node name="Signs" type="Node2D" parent="."]
+
+[node name="Things" type="Node2D" parent="."]
+
+[node name="Player" type="CharacterBody2D" parent="."]
+collision_layer = 4
+collision_mask = 3
+floor_snap_length = 4.0
+script = ExtResource("3")
+
+[node name="Shape" type="CollisionShape2D" parent="Player"]
+shape = SubResource("shape")
+
+[node name="Look" type="Node2D" parent="Player"]
+position = Vector2(0, 10)
+
+[node name="Camera" type="Camera2D" parent="Player"]
+process_callback = 0
+position_smoothing_enabled = true
+position_smoothing_speed = 8.0
+
+[node name="Sounds" type="Node" parent="."]
+script = ExtResource("7")
+
+[node name="Hud" type="CanvasLayer" parent="."]
+
+[node name="Score" type="Label" parent="Hud"]
+offset_left = 12.0
+offset_top = 8.0
+offset_right = 260.0
+offset_bottom = 34.0
+text = "Coins"
+
+[node name="Message" type="Label" parent="Hud"]
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 70.0
+offset_bottom = 120.0
+theme_override_colors/font_outline_color = Color(0.165, 0.122, 0.239, 1)
+theme_override_constants/outline_size = 6
+text = "Arrows or A and D to run, space to jump"
+horizontal_alignment = 1
+
+[node name="Left" type="Control" parent="Hud"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Right" type="Control" parent="Hud"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Back" type="TouchScreenButton" parent="Hud/Left"]
+position = Vector2(16, -92)
+texture_normal = SubResource("round")
+passby_press = true
+action = "move_left"
+
+[node name="Sign" type="Polygon2D" parent="Hud/Left/Back"]
+color = Color(1, 1, 1, 0.8)
+polygon = PackedVector2Array(44, 24, 24, 36, 44, 48)
+
+[node name="On" type="TouchScreenButton" parent="Hud/Left"]
+position = Vector2(96, -92)
+texture_normal = SubResource("round")
+passby_press = true
+action = "move_right"
+
+[node name="Sign" type="Polygon2D" parent="Hud/Left/On"]
+color = Color(1, 1, 1, 0.8)
+polygon = PackedVector2Array(28, 24, 48, 36, 28, 48)
+
+[node name="Jump" type="TouchScreenButton" parent="Hud/Right"]
+position = Vector2(-92, -92)
+texture_normal = SubResource("round")
+passby_press = false
+action = "jump"
+
+[node name="Sign" type="Polygon2D" parent="Hud/Right/Jump"]
+color = Color(1, 1, 1, 0.8)
+polygon = PackedVector2Array(24, 44, 36, 24, 48, 44)

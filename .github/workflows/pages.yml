@@ -4,7 +4,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: [site/**, examples/**, .github/workflows/pages.yml]
+    paths: [site/**, examples/**, templates/platformer/**, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -30,11 +30,14 @@ jobs:
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
         with:
           enablement: true
-      - name: Export the example game
+      - name: Export the games
         run: |
           ./bouldercat setup
           ./bouldercat export examples/downhill --platform web --output site/downhill
+          ./bouldercat new "$RUNNER_TEMP/platformer" --template platformer
+          ./bouldercat export "$RUNNER_TEMP/platformer" --platform web --output site/platformer
           cp licenses/godot.txt site/downhill/
+          cp licenses/godot.txt site/platformer/
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
