@@ -9,7 +9,7 @@ Your games can be anywhere. The commands here are written as from this folder; f
 ```sh
 ./bouldercat doctor                          # what is there, what is missing
 ./bouldercat setup                           # downloads the official Godot 4.8 (checked by checksum)
-./bouldercat new my_game --template 2d       # or platformer, racing, 3d, world, balance (to learn in)
+./bouldercat new my_game --template 2d       # or platformer, racing, shooter, 3d, world, balance (to learn in)
 ./bouldercat check my_game                   # loads every script, scene and resource
 ./bouldercat test my_game                    # runs test_* functions
 ./bouldercat shot my_game --at 1,3           # makes pictures; look at them
@@ -53,6 +53,7 @@ For people there is `--text`.
 | A finished game for Windows, Linux or the web | `docs/export.md` |
 | A game from the side with running and jumping | `docs/platform-games.md` |
 | A race with cars and rivals | `docs/racing-games.md` |
+| A shooter in the first person | `docs/shooters.md` |
 | Large open worlds: ground, roads, caves, forests, water, crowds, sky and weather, loading in cells | `docs/open-worlds.md` |
 | A style for the whole game: film, cartoon, comic, ink, paint, pixels | `docs/looks.md` |
 | Things that break, abilities, behavior of enemies, finding cover or a seat, natural movement, conversations, cameras, saving a game | `docs/gameplay.md` |

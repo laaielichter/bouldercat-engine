@@ -7,7 +7,7 @@ First version, experimental.
 - Engine: Godot 4.8 with changes for shadows, MultiMesh, shaders, motion, processors and NVIDIA RTX. See
   `docs/engine/overview.md`.
 - `./bouldercat`: doctor, setup, build, new, check, run, test, shot, bench, play, train, features, docs and mcp.
-- Templates: 2d, platformer, racing, 3d, world and balance.
+- Templates: 2d, platformer, racing, shooter, 3d, world and balance.
 - A game made with `new` starts with the logo of Bouldercat, also on the official Godot. See `docs/writing-games.md`.
 
 - An example, `examples/downhill`: a finished game made by an agent, with a script that plays it. It can be played on the website.
@@ -17,6 +17,8 @@ First version, experimental.
   text in a script, and `agent_state()` gives the part around the player as text too: `docs/platform-games.md`.
 - Template `racing`: three laps around an island against five rivals, with slides that give a boost, from the afternoon into the
   night. Its track is a list of places: `docs/racing-games.md`.
+- Template `shooter`: five waves of robots on the roofs of a city, seen through your own eyes, with three weapons. Its map is
+  letters in a script, and a test wins it with the numbers of `agent_state()` alone: `docs/shooters.md`.
 
 Added for finding mistakes:
 
@@ -81,7 +83,7 @@ Added for large games:
 - `BcSky` no longer uses ambient occlusion in the Compatibility renderer, where it drew stripes at a lower resolution.
 - `BcTerrain` begins faster when it follows many things.
 - `BcLook`: draws the whole game in one style, in 2D and 3D: film, black and white, cartoon, comic, ink, paint, pixels or an old
-  television, with lines around things and a palette of your own: `docs/looks.md`. Under L in the `racing` template.
+  television, with lines around things and a palette of your own: `docs/looks.md`. Under L in the templates `racing` and `shooter`.
 - What to use for each function of Unreal Engine 5, and what is missing: `docs/unreal.md`.
 
 Working on Bouldercat itself:

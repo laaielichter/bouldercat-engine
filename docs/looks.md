@@ -39,7 +39,7 @@ Or in a scene: a `CanvasLayer` with the script `res://addons/bouldercat/look.gd`
 | `lines` | how dark the lines around things are, from 0 to 1. Below 0 the style decides. In 3D they follow the shapes, in 2D the colors |
 | `line_color`, `line_reach` | the color, and in 3D how many meters away they fade |
 
-`look.next()` goes to the next style, for a key while you choose. The template `racing` has it under L.
+`look.next()` goes to the next style, for a key while you choose. The templates `racing` and `shooter` have it under L.
 
 ## What stays sharp
 

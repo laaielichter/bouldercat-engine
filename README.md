@@ -25,7 +25,7 @@ You need Python 3.10 or newer. With Node.js:
 
 ```sh
 npx bouldercat setup                        # the official Godot 4.8, checked by checksum
-npx bouldercat new my_game --template 3d    # or 2d, platformer, racing, world, balance
+npx bouldercat new my_game --template 3d    # or 2d, platformer, racing, shooter, world, balance
 npx bouldercat test my_game
 ```
 
@@ -84,7 +84,7 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
 |---|---|
 | `doctor` | what is there and what is missing |
 | `setup` | download the official Godot 4.8 |
-| `new` | make a project: `2d`, `platformer`, `racing`, `3d`, `world` with endless ground and forests, or `balance` to learn in |
+| `new` | make a project: `2d`, `platformer`, `racing`, `shooter`, `3d`, `world` with endless ground and forests, or `balance` to learn in |
 | `check` | load every script, scene, shader and resource, and find what Godot leaves out of a scene in silence |
 | `tree` | show the nodes of a scene in a few lines, or everything of one node |
 | `scene` | add, change, move, remove and connect nodes: all changes happen or none |
@@ -146,6 +146,11 @@ written as text. In the picture a test plays it to the end, from text alone. [Pl
 
 `new my_game --template racing` gives a [race](docs/racing-games.md): three laps around an island against five rivals, from the afternoon
 into the night. Its track is a list of places, and there is no model, picture or sound file in it. [Drive it yourself](https://laaielichter.github.io/bouldercat-engine/racing/).
+
+<a href="https://laaielichter.github.io/bouldercat-engine/shooter/"><img src="site/img/shooter.webp" alt="Seen through the eyes of the player: robots are shot on the roofs of a city, in the evening and at night" width="560"></a>
+
+`new my_game --template shooter` gives a [shooter](docs/shooters.md): five waves of robots on the roofs of a city, with three weapons.
+Its map is letters in a script. In the picture a script plays, with numbers alone. [Play it yourself](https://laaielichter.github.io/bouldercat-engine/shooter/).
 The other templates are `2d`, `3d`, `world` and `balance`.
 
 ## Large worlds, and what Unreal has
