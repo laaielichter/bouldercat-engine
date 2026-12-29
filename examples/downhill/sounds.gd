@@ -2,7 +2,7 @@ extends Node
 ## Short sounds, made here from sine waves, so the game needs no sound files.
 
 const RATE := 22050
-const NOTES := {"fish": [880.0, 1320.0], "smooth": [523.0, 659.0, 784.0, 1047.0], "land": [95.0], "caught": [330.0, 262.0, 196.0, 131.0]}
+const NOTES := {"jump": [392.0, 587.0], "fish": [880.0, 1320.0], "smooth": [523.0, 659.0, 784.0, 1047.0], "land": [95.0], "caught": [330.0, 262.0, 196.0, 131.0]}
 
 var _players := {}
 

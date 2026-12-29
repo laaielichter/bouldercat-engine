@@ -9,6 +9,18 @@ func test_waits_for_the_player(t) -> void:
 	t.ok(main.at.x > 50.0, "the boulder rolls after it")
 
 
+func test_letting_go_jumps(t) -> void:
+	var main: Node = await t.scene("res://main.tscn")
+	await t.frames(60, ["dive"])
+	t.ok(main.on_ground, "it rolls while the button is held")
+	await t.frames(20)
+	t.ok(main.agent_state().height > 60.0, "letting go gives a jump that can be seen")
+	await t.frames(4, ["dive"])
+	var fall: float = main.speed.y
+	await t.frames(1)
+	t.ok(main.speed.y > fall, "no second jump in the air")
+
+
 func test_never_under_the_ground(t) -> void:
 	var main: Node = await t.scene("res://main.tscn")
 	var deepest := 0.0

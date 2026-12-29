@@ -1,5 +1,5 @@
 extends Node2D
-## A cat on a boulder, chased downhill by an avalanche. One button: hold it to be heavy, let go to fly.
+## A cat on a boulder, chased downhill by an avalanche. One button: hold it to be heavy, let go to jump.
 
 enum { WAITING, ROLLING, CAUGHT }
 
@@ -7,6 +7,9 @@ const SIZE := 26.0
 const LIGHT := 620.0
 const HEAVY := 2100.0
 const SLOWEST := 150.0
+const JUMP := 380.0
+## A jump still counts this long after leaving the ground, in seconds. Fingers are never exactly on time.
+const LATE := 0.12
 const METER := 50.0
 
 var state := WAITING
@@ -24,6 +27,8 @@ var time := 0.0
 var rolled := 0.0
 
 var _air := 0.0
+var _held := false
+var _jumped := false
 var _reward := 0.0
 var _fish_until := 0.0
 var _random := RandomNumberGenerator.new()
@@ -70,9 +75,11 @@ func start(course: int) -> void:
 	time = 0.0
 	rolled = 0.0
 	_air = 0.0
+	_held = false
+	_jumped = false
 	_reward = 0.0
 	title.text = "Boulder, cat, downhill"
-	hint.text = "Hold to roll down. Let go to fly.\nSpace, mouse or finger"
+	hint.text = "Hold to roll down. Let go to jump.\nSpace, mouse or finger"
 	view.begin()
 	_show()
 
@@ -101,6 +108,9 @@ func _physics_process(delta: float) -> void:
 
 func _roll(delta: float, heavy: bool) -> void:
 	var before := at.x
+	if _held and not heavy and _air <= LATE and not _jumped:
+		_jump()
+	_held = heavy
 	speed.y += (HEAVY if heavy else LIGHT) * delta
 	speed *= 1.0 - (0.05 if on_ground else 0.02) * delta
 	at += speed * delta
@@ -111,9 +121,13 @@ func _roll(delta: float, heavy: bool) -> void:
 		var kept := speed.dot(along)
 		if _air > 0.35:
 			_land(kept / maxf(speed.length(), 1.0), along.y > 0.15)
+		if _jumped:
+			# A jump costs some speed when it lands badly, but not all of it: jumping has to stay fun.
+			kept = lerpf(kept, speed.length(), 0.5)
 		at.y = ground
 		speed = along * maxf(kept, SLOWEST)
 		on_ground = true
+		_jumped = false
 		_air = 0.0
 	else:
 		on_ground = false
@@ -138,6 +152,13 @@ func _roll(delta: float, heavy: bool) -> void:
 	if snow >= at.x:
 		_caught()
 	_show()
+
+
+func _jump() -> void:
+	_jumped = true
+	speed.y = minf(speed.y, 0.0) - JUMP
+	view.crumbs(at + Vector2(0.0, SIZE), Color("f2f0eb"), 5)
+	sounds.play("jump")
 
 
 func _land(straight: float, downhill: bool) -> void:
