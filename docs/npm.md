@@ -1,8 +1,5 @@
 # The npm package
 
-**Not published yet.** Until it is, don't run the commands on this page: the name `bouldercat` on npm isn't ours yet, so
-they could start a program of somebody else.
-
 For who has Node.js: the same tools, without Git. Python 3.10 or newer is still needed.
 
 ```sh
