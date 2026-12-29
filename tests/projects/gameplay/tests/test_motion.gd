@@ -71,6 +71,21 @@ func test_it_does_what_is_wished(t) -> void:
 	t.ok(motion.describe().clip != &"wave" and not motion.describe().acting, "and on by itself")
 
 
+func test_feet_stay_where_they_stand(t) -> void:
+	# Turning by turn_help and playing faster both make feet slide, unless they are planted.
+	var slid: Array[float] = []
+	for plant in [false, true]:
+		await character(t, Walker.clips(), func(one: BcMotion) -> void: one.plant_feet = plant)
+		motion.wish = Vector3(0, 0, 2.1)
+		await go(t, 180)
+		t.near(motion.velocity.z, 2.1, 0.1, "faster than the fastest clip")
+		motion.wish = Vector3(0.7, 0, 0.7)
+		var walked := await go(t, 180)
+		t.ok(walked.y < 0.4, "no bone jumps: %.2f" % walked.y)
+		slid.append(walked.x)
+	t.ok(slid[1] < slid[0] * 0.6, "the feet slid %.2f m, and %.2f planted" % [slid[0], slid[1]])
+
+
 func test_clips_on_the_spot(t) -> void:
 	# The same walk, but the hips stay above the origin.
 	var walk: Animation = Walker.clip(2.0, func(_t: float) -> float: return 1.0, 0.0, true)

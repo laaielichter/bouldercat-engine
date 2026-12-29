@@ -33,6 +33,8 @@ Added for large games:
 - `BcCrowd.dress()`: a crowd of models with a skeleton, simpler far away. Its colors are now right in the Compatibility renderer.
 - `BcFlow`: water that runs down hills, fills hollows and breaks through dams: `docs/open-worlds.md`.
 - `BcMotion`: characters that move with recorded clips, without a state machine: `docs/gameplay.md`.
+- `BcBvh` reads recorded movements from `.bvh` files. `BcMotion`, tried with 11 minutes of them: feet that stand stay in their
+  place, no more jolts between clips, clips play up to 1.2 times as fast to reach a speed, and looking for a moment is faster.
 - What to use for each function of Unreal Engine 5, and what is missing: `docs/unreal.md`.
 
 Playing and testing:

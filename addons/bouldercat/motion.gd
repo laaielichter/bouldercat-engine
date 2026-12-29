@@ -32,6 +32,10 @@ const PARTS: Array[Vector3] = [Vector3(0, 6, 1.0), Vector3(6, 6, 1.5), Vector3(1
 @export_range(0.0, 20.0) var turn_help := 3.0
 ## Seconds in which the difference disappears when it goes on in another place.
 @export_range(0.01, 1.0) var blend := 0.2
+## How much faster or slower a clip may play to reach the speed that is wished. 1: never. More than 1.3 looks hurried.
+@export_range(1.0, 2.0) var hurry := 1.2
+## Keeps feet that stand in their place, by bending the legs. The two bones above each foot must be the leg.
+@export var plant_feet := true
 
 ## Where the character should go, in the world, in m/s. Set by the game.
 var wish := Vector3.ZERO
@@ -48,8 +52,20 @@ var _clip := 0
 var _time := 0.0
 var _next_look := 0.0
 var _acting := false
-var _off_turns: Array[Quaternion] = [] # What is left of the difference, for each bone.
+var _rate := 1.0 # How fast the clip plays now, and how fast it should.
+var _rate_goal := 1.0
+var _off_turns := PackedVector3Array() # What is left of the difference, for each bone, as axis * angle, and how fast it changes.
 var _off_places := PackedVector3Array()
+var _off_turn_speeds := PackedVector3Array()
+var _off_place_speeds := PackedVector3Array()
+var _turns: Array[Quaternion] = [] # The pose, before the feet are planted.
+var _places := PackedVector3Array()
+var _last_turns: Array[Quaternion] = [] # The pose of one frame ago, and how long that frame was.
+var _last_places := PackedVector3Array()
+var _foot_off := PackedVector3Array([Vector3.ZERO, Vector3.ZERO]) # How far each foot is put from where the pose has it.
+var _foot_was := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]) # Each foot, and then its toes.
+var _stepped := false
+var _last_delta := 1.0 / 60.0
 var _cost := 0.0
 
 static var _shared: Dictionary = {} # Characters with the same clips share what was computed.
@@ -66,14 +82,18 @@ class Clip:
 	var loop := false
 
 
-## All moments of all clips.
+## All moments of all clips, in a tree: moments that look like each other stand together, so most can be passed over.
 class Data:
 	extends RefCounted
 	var numbers := PackedFloat32Array()
 	var scales := PackedFloat32Array()
 	var clips := PackedInt32Array()
 	var times := PackedFloat32Array()
-	# The least and the most of each number in every BLOCK moments. Most blocks can be passed over by looking at these.
+	# The branches: which moments are in them, the first of the two branches in it or -1, and the least and the most of each number.
+	var firsts := PackedInt32Array()
+	var ends := PackedInt32Array()
+	var calm := 0 # The moment that stands still the most, to begin with.
+	var inside := PackedInt32Array()
 	var least := PackedFloat32Array()
 	var greatest := PackedFloat32Array()
 
@@ -129,16 +149,22 @@ func _prepare() -> String:
 		_clips.append(clip)
 		if clip.loop:
 			clip.cycle = _ground(clip, clip.animation.length, false) * _ground(clip, 0.0, false).affine_inverse()
-	_off_turns.resize(skeleton.get_bone_count())
-	_off_turns.fill(Quaternion.IDENTITY)
-	_off_places.resize(skeleton.get_bone_count())
+	for list in [_off_turns, _off_places, _off_turn_speeds, _off_place_speeds]:
+		list.resize(skeleton.get_bone_count())
+	for bone in skeleton.get_bone_count():
+		_turns.append(skeleton.get_bone_pose_rotation(bone))
+		_places.append(skeleton.get_bone_pose_position(bone))
+	_last_turns = _turns.duplicate()
+	_last_places = _places.duplicate()
+	_next_look = randf() * 0.1 # Not all characters in the same frame.
 	var key := hash([library.get_instance_id(), root_bone, left_foot, right_foot, forward, on_the_spot, actions, skeleton.get_concatenated_bone_names()])
 	var known: Data = _shared[key].get_ref() if _shared.has(key) else null
 	_data = known if known else _measure()
 	_shared[key] = weakref(_data)
 	if _data.clips.is_empty():
 		return "no clip is long enough: one that doesn't loop needs more than %s seconds." % SOON[-1]
-	_clip = _data.clips[0]
+	_clip = _data.clips[_data.calm]
+	_time = _data.times[_data.calm]
 	return ""
 
 
@@ -249,16 +275,85 @@ func _measure() -> Data:
 			data.scales[f] = part.z / maxf(sqrt(spread), 0.01)
 	for i in data.numbers.size():
 		data.numbers[i] *= data.scales[i % FEATURES]
-	for first in range(0, count, BLOCK):
+	_plant(data)
+	return data
+
+
+## Puts the moments in a tree: every branch is split in two halves by the number that differs most in it.
+func _plant(data: Data) -> void:
+	var count := data.clips.size()
+	var order := PackedInt32Array(range(count))
+	data.firsts = [0]
+	data.ends = [count]
+	data.inside = [-1]
+	var branch := 0
+	while branch < data.firsts.size():
+		var first := data.firsts[branch]
+		var end := data.ends[branch]
+		if end - first > BLOCK:
+			# A sample is enough to see which number differs most.
+			var widest := 0
+			var most := -1.0
+			@warning_ignore("integer_division")
+			var stride := maxi((end - first) / 32, 1)
+			for f in FEATURES:
+				var low := INF
+				var high := -INF
+				for k in range(first, end, stride):
+					var number := data.numbers[order[k] * FEATURES + f]
+					low = minf(low, number)
+					high = maxf(high, number)
+				if high - low > most:
+					most = high - low
+					widest = f
+			var sorted := PackedVector2Array()
+			for k in range(first, end):
+				sorted.append(Vector2(data.numbers[order[k] * FEATURES + widest], order[k]))
+			sorted.sort()
+			for k in sorted.size():
+				order[first + k] = int(sorted[k].y)
+			@warning_ignore("integer_division")
+			var middle := (first + end) / 2
+			data.inside[branch] = data.firsts.size()
+			data.firsts.append_array([first, middle])
+			data.ends.append_array([middle, end])
+			data.inside.append_array([-1, -1])
+		branch += 1
+	var numbers := PackedFloat32Array()
+	var clips := PackedInt32Array()
+	var times := PackedFloat32Array()
+	for m in order:
+		numbers.append_array(data.numbers.slice(m * FEATURES, (m + 1) * FEATURES))
+		clips.append(data.clips[m])
+		times.append(data.times[m])
+	data.numbers = numbers
+	data.clips = clips
+	data.times = times
+	var calmest := INF
+	for m in count:
+		var moves := 0.0
+		for f in [0, 1, 2, 3, 4, 5, 18, 19, 20, 21, 22, 23]:
+			moves += absf(numbers[m * FEATURES + f])
+		if moves < calmest:
+			calmest = moves
+			data.calm = m
+	data.least.resize(data.firsts.size() * FEATURES)
+	data.greatest.resize(data.firsts.size() * FEATURES)
+	for at in range(data.firsts.size() - 1, -1, -1): # The smallest branches come last.
+		var box := at * FEATURES
+		var half := data.inside[at] * FEATURES
 		for f in FEATURES:
 			var low := INF
 			var high := -INF
-			for m in range(first, mini(first + BLOCK, count)):
-				low = minf(low, data.numbers[m * FEATURES + f])
-				high = maxf(high, data.numbers[m * FEATURES + f])
-			data.least.append(low)
-			data.greatest.append(high)
-	return data
+			if half >= 0:
+				low = minf(data.least[half + f], data.least[half + FEATURES + f])
+				high = maxf(data.greatest[half + f], data.greatest[half + FEATURES + f])
+			else:
+				for m in range(data.firsts[at], data.ends[at]):
+					low = minf(low, numbers[m * FEATURES + f])
+					high = maxf(high, numbers[m * FEATURES + f])
+			data.least[box + f] = low
+			data.greatest[box + f] = high
 
 
 ## What the best moment would look like: the way that is wanted, and the body as it is.
@@ -296,23 +391,24 @@ func _choose() -> void:
 			best += (own[f] * _data.scales[f] - goal[f]) ** 2
 		_cost = best
 		best = best * 0.9 - 0.01
-	var least := _data.least
-	var greatest := _data.greatest
-	for first in range(0, _data.clips.size(), BLOCK):
-		@warning_ignore("integer_division")
-		var box := first / BLOCK * FEATURES
-		var at_least := 0.0
-		var f := 0
-		while f < FEATURES and at_least < best:
-			var off := maxf(maxf(least[box + f] - goal[f], goal[f] - greatest[box + f]), 0.0)
-			at_least += off * off
-			f += 1
-		if at_least >= best:
+	# The most promising branch first; what lies further away than the best so far is passed over.
+	var open: Array[Vector2] = [Vector2.ZERO] # The least a branch can cost, and its number.
+	while not open.is_empty():
+		var next: Vector2 = open.pop_back()
+		if next.x >= best:
 			continue
-		for m in range(first, mini(first + BLOCK, _data.clips.size())):
+		var branch := int(next.y)
+		var half := _data.inside[branch]
+		if half >= 0:
+			var a := Vector2(_at_least(half, goal, best), half)
+			var b := Vector2(_at_least(half + 1, goal, best), half + 1)
+			open.append(a if a.x > b.x else b)
+			open.append(b if a.x > b.x else a)
+			continue
+		for m in range(_data.firsts[branch], _data.ends[branch]):
 			var at := m * FEATURES
 			var cost := 0.0
-			f = 0
+			var f := 0
 			while f < FEATURES and cost < best:
 				var a := numbers[at + f] - goal[f]
 				var b := numbers[at + f + 1] - goal[f + 1]
@@ -328,14 +424,46 @@ func _choose() -> void:
 			_jump(_data.clips[chosen], _data.times[chosen])
 
 
+## The least that a moment in this branch can cost. Stops counting at limit.
+func _at_least(branch: int, goal: PackedFloat32Array, limit: float) -> float:
+	var least := _data.least
+	var greatest := _data.greatest
+	var box := branch * FEATURES
+	var sum := 0.0
+	for f in FEATURES:
+		var number := goal[f]
+		var off := least[box + f] - number
+		if off <= 0.0:
+			off = number - greatest[box + f]
+			if off <= 0.0:
+				continue
+		sum += off * off
+		if sum >= limit:
+			break
+	return sum
+
+
 ## Goes on in another place, and remembers how the body differs from there, so that nothing is seen of it.
 func _jump(clip: int, time: float) -> void:
 	for bone in skeleton.get_bone_count():
 		var then := _pose(_clips[clip], bone, time)
-		_off_turns[bone] = (skeleton.get_bone_pose_rotation(bone) * then.basis.get_rotation_quaternion().inverse()).normalized()
-		_off_places[bone] = skeleton.get_bone_pose_position(bone) - then.origin
+		var before := _pose(_clips[clip], bone, time - _last_delta)
+		_off_turns[bone] = _axis(_turns[bone] * then.basis.get_rotation_quaternion().inverse())
+		_off_places[bone] = _places[bone] - then.origin
+		# Also how fast the bones move, or a leg that swings would stand still at once.
+		var was := _axis(_last_turns[bone] * before.basis.get_rotation_quaternion().inverse())
+		_off_turn_speeds[bone] = ((_off_turns[bone] - was) / _last_delta).limit_length(20.0)
+		_off_place_speeds[bone] = (_off_places[bone] - (_last_places[bone] - before.origin)) / _last_delta
 	_clip = clip
 	_time = time
+
+
+## A turn as axis * angle, by the short way.
+func _axis(of: Quaternion) -> Vector3:
+	of = of.normalized()
+	if of.w < 0.0:
+		of = -of
+	return of.get_axis() * of.get_angle() if of.w < 0.9999999 else Vector3.ZERO
 
 
 func _pose(clip: Clip, bone: int, time: float) -> Transform3D:
@@ -357,20 +485,108 @@ func _physics_process(delta: float) -> void:
 		_next_look = 0.1
 		_choose()
 		clip = _clips[_clip]
-	var moved := _ground(clip, _time).affine_inverse() * _ground(clip, _time + delta)
+		_rate_goal = _hurry()
+	if _acting:
+		_rate_goal = 1.0
+	_rate = move_toward(_rate, _rate_goal, delta)
+	var ran := delta * _rate
+	var moved := _ground(clip, _time).affine_inverse() * _ground(clip, _time + ran)
 	velocity = skeleton.global_basis * moved.origin / delta
 	turn = moved.basis.get_euler().y / delta
 	var ahead := look if look != Vector3.ZERO else wish
 	ahead.y = 0.0
 	if ahead.length_squared() > 0.01 and not _acting:
 		turn += (skeleton.global_basis * forward).signed_angle_to(ahead, Vector3.UP) * turn_help
-	_time += delta
+	_time += ran
 	if clip.loop:
 		_time = fposmod(_time, clip.animation.length)
-	var left := exp(-delta * 4.0 / blend)
+	# The difference goes away like a door with a good spring: without a jolt at the beginning or the end.
+	var stiff := 5.0 / blend
+	var left := exp(-stiff * delta)
 	for bone in skeleton.get_bone_count():
-		_off_turns[bone] = Quaternion.IDENTITY.slerp(_off_turns[bone], left)
-		_off_places[bone] *= left
+		_last_turns[bone] = _turns[bone]
+		_last_places[bone] = _places[bone]
+		var turn_push := _off_turn_speeds[bone] + _off_turns[bone] * stiff
+		_off_turns[bone] = (_off_turns[bone] + turn_push * delta) * left
+		_off_turn_speeds[bone] = (_off_turn_speeds[bone] - turn_push * stiff * delta) * left
+		var place_push := _off_place_speeds[bone] + _off_places[bone] * stiff
+		_off_places[bone] = (_off_places[bone] + place_push * delta) * left
+		_off_place_speeds[bone] = (_off_place_speeds[bone] - place_push * stiff * delta) * left
 		var pose := _pose(clip, bone, _time)
-		skeleton.set_bone_pose_rotation(bone, _off_turns[bone] * pose.basis.get_rotation_quaternion())
-		skeleton.set_bone_pose_position(bone, pose.origin + _off_places[bone])
+		var off := _off_turns[bone]
+		var angle := off.length()
+		var turned := pose.basis.get_rotation_quaternion()
+		_turns[bone] = Quaternion(off / angle, angle) * turned if angle > 0.00001 else turned
+		_places[bone] = pose.origin + _off_places[bone]
+		skeleton.set_bone_pose_rotation(bone, _turns[bone])
+		skeleton.set_bone_pose_position(bone, _places[bone])
+	if plant_feet:
+		_plant_feet(clip, moved, ran, delta)
+	_last_delta = delta
+
+
+## A foot has to go over the ground as it does in the clip. Blending, turn_help and hurry make it go otherwise. That difference
+## is collected here, and given back while the foot is in the air, where nobody sees it.
+func _plant_feet(clip: Clip, moved: Transform3D, ran: float, delta: float) -> void:
+	var into := skeleton.global_basis.inverse()
+	var back := Transform3D(Basis(Vector3.UP, turn * delta), into * velocity * delta).affine_inverse()
+	for side in 2:
+		var foot := skeleton.find_bone(left_foot if side == 0 else right_foot)
+		var toes := skeleton.get_bone_children(foot)
+		# What stands is the heel or the toes: the one that moves least in the clip.
+		var least := INF
+		var should := Vector3.ZERO
+		var goes := Vector3.ZERO
+		for part in 1 if toes.is_empty() else 2:
+			var bone := foot if part == 0 else toes[0]
+			var here := skeleton.get_bone_global_pose(bone).origin
+			var step := _seen(clip, bone, _time) - moved.affine_inverse() * _seen(clip, bone, _time - ran)
+			step.y = 0.0
+			if step.length() < least:
+				least = step.length()
+				should = step
+				goes = here - back * _foot_was[side + part * 2]
+			_foot_was[side + part * 2] = here
+		if not _stepped:
+			continue
+		var off := back.basis * _foot_off[side] * exp(-8.0 * least) + should - goes
+		off.y = 0.0
+		_foot_off[side] = off.limit_length(0.25)
+		_reach(foot, skeleton.get_bone_global_pose(foot).origin + _foot_off[side])
+	_stepped = true
+
+
+## Bends the leg so that the foot comes at a place, and keeps the foot flat as it was.
+func _reach(foot: int, to: Vector3) -> void:
+	var shin := skeleton.get_bone_parent(foot)
+	var thigh := skeleton.get_bone_parent(shin) if shin >= 0 else -1
+	if thigh < 0:
+		return
+	var a := skeleton.get_bone_global_pose(thigh)
+	var b := skeleton.get_bone_global_pose(shin)
+	var c := skeleton.get_bone_global_pose(foot)
+	var upper := a.origin.distance_to(b.origin)
+	var lower := b.origin.distance_to(c.origin)
+	var far := clampf(a.origin.distance_to(to), absf(upper - lower) + 0.001, maxf((upper + lower) * 0.999, a.origin.distance_to(c.origin)))
+	var axis := (b.origin - a.origin).cross(c.origin - b.origin)
+	axis = axis.normalized() if axis.length() > upper * lower * 0.01 else Vector3.UP.cross(forward)
+	var knee := (a.origin - b.origin).angle_to(c.origin - b.origin)
+	var wanted := acos(clampf((upper * upper + lower * lower - far * far) / (2.0 * upper * lower), -1.0, 1.0))
+	var bend := Quaternion(axis, knee - wanted)
+	var end := b.origin + bend * (c.origin - b.origin)
+	var aim := Quaternion((end - a.origin).normalized(), (to - a.origin).normalized())
+	var parent := skeleton.get_bone_parent(thigh)
+	var above := skeleton.get_bone_global_pose(parent).basis.get_rotation_quaternion() if parent >= 0 else Quaternion.IDENTITY
+	var thigh_turn := aim * a.basis.get_rotation_quaternion()
+	var shin_turn := aim * bend * b.basis.get_rotation_quaternion()
+	skeleton.set_bone_pose_rotation(thigh, above.inverse() * thigh_turn)
+	skeleton.set_bone_pose_rotation(shin, thigh_turn.inverse() * shin_turn)
+	skeleton.set_bone_pose_rotation(foot, shin_turn.inverse() * c.basis.get_rotation_quaternion())
+
+
+## How fast the clip should play to come nearer to the speed that is wished.
+func _hurry() -> float:
+	var wished := Vector2(wish.x, wish.z).length()
+	var clip := _clips[_clip]
+	var way := (_ground(clip, _time).affine_inverse() * _ground(clip, _time + SOON[-1])).origin.length() / SOON[-1]
+	return clampf(wished / way, 1.0 / hurry, hurry) if wished > 0.1 and way > 0.1 else 1.0

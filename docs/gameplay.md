@@ -218,13 +218,52 @@ The clip moves the character, so the feet don't slide. What you give it:
 
 - `skeleton` and `library`, an `AnimationLibrary` with standing, walking, running, starting, stopping and turning. The more clips,
   the better it obeys. Clips that don't loop need more than a second, because it compares where the body will be then.
-- `root_bone`, `left_foot` and `right_foot`: the names of the bones. `forward`: where the skeleton looks to at rest, usually `+z`.
+- `root_bone`, `left_foot` and `right_foot`: the names of the bones. A foot is the ankle: the two bones above it have to be the
+  leg. `forward`: where the skeleton looks to at rest, usually `+z`.
 - `on_the_spot`: the speed of clips in which the body stays above one point.
 - `actions`: clips that are only played by `act("strike")`.
 
 `look` lets it look elsewhere than it goes. When it answers too slowly, raise `quickness` or `turn_help`. `describe()` gives the
 clip and `cost`: when that stays high, a clip for that movement is missing.
 
-Characters with the same library share the table of moments. For 4,740 moments, 2.6 minutes of clips, making it took 0.3
-seconds and looking in it 0.4 ms, on a 2.1 GHz server processor. It was tested with made up clips, not with recorded ones yet.
+It can't go faster than its clips. `hurry` lets them play up to 1.2 times as fast, no more, so look at `velocity` when you
+wish for 4 m/s: people who are recorded in a small room run at 2. `plant_feet` bends the legs a little, so that a foot that
+stands stays in its place while clips blend, turn and hurry.
+
+### Recorded movements
+
+`BcBvh` reads `.bvh` files, the format of most free recordings. Make clips of them once and keep those: that loads faster, and
+an exported game has no `.bvh` files in it.
+
+```gdscript
+extends SceneTree
+# Run with: <engine> --headless --path my_game -s res://make_clips.gd
+
+
+func _init() -> void:
+	var library := AnimationLibrary.new()
+	# The frames to use. Recordings often begin and end with a pose with the arms wide, which you don't want.
+	for part: Array in [["Neutral_ID", 655, 1555], ["Neutral_FW", 327, 7445], ["Neutral_FR", 357, 4227]]:
+		var file := BcBvh.open("res://recorded/%s.bvh" % part[0])
+		if file:
+			library.add_animation(part[0], file.clip(part[1], part[2]))
+	ResourceSaver.save(library, "res://people.res", ResourceSaver.FLAG_COMPRESS)
+	quit()
+```
+
+`file.skeleton()` gives a `Skeleton3D` that fits these clips. For a model with other bones, retarget them. Files that are not in
+centimeters need another `scale` in `open()`.
+
+A good set to begin with is [100STYLE](https://zenodo.org/records/8127870): people who walk, run, step aside and go back in 100
+styles, by Ian Mason, Sebastian Starke and Taku Komura, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). With
+that license you may use it in a game that is sold, as long as you name the makers and say what you changed. `Frame_Cuts.csv`
+tells which frames to use. The ankles are called `LeftAnkle` and `RightAnkle`. It is not in this repository.
+
+`BcMotion` was tested with the eight recordings of its style "Neutral", 11 minutes, through standing, walking, running, turning
+around, stepping aside, going back and stopping, 51 seconds in all. Over the ground, toes that should stand slid 1.9 m, of
+which 1.3 m is in the recordings themselves; without `plant_feet` that was 7.2 m. The character went 58 m.
+
+Characters with the same library share the table of moments. For those 19,496 moments, making it took 1.2 seconds, once, so do
+that while loading. Looking in it, ten times per second for each character, took 0.6 ms in the middle case and 4.5 ms at worst;
+any other frame 0.1 ms. That was on one thread of a 2.3 GHz server processor. Characters don't all look in the same frame.
 It doesn't put feet on stairs or slopes; add a `TwoBoneIK3D` for that.
