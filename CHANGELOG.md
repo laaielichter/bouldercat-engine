@@ -2,12 +2,24 @@
 
 ## Unreleased
 
+Added for games with several players:
+
+- Template `multiplayer`: up to eight cats, players or bots, on an island that sinks piece by piece: `docs/multiplayer.md`.
+- `play --players 3 --ping 80 --loss 1`: several games of one project play together over a network that is made by the command,
+  the same way each time. A step tells what each player does, who comes or leaves, and what must be the same for all. `fuzz
+  --players 3` looks for what differs by itself. Such games can be kept as a test: `docs/multiplayer.md`.
+- `BcNet` hosts and joins, also with browsers, and gives all players the same time. `BcSync` keeps things the same: your own game
+  moves you at once, the server corrects without a jolt, others move evenly on a bad line, a shot that hit on the screen hits,
+  and a changed game can't run faster: `docs/multiplayer.md`.
+
+## 0.2.0 (2026-12-29)
+
 First version, experimental.
 
 - Engine: Godot 4.8 with changes for shadows, MultiMesh, shaders, motion, processors and NVIDIA RTX. See
   `docs/engine/overview.md`.
 - `./bouldercat`: doctor, setup, build, new, check, run, test, shot, bench, play, train, features, docs and mcp.
-- Templates: 2d, platformer, racing, shooter, multiplayer, 3d, world and balance.
+- Templates: 2d, platformer, racing, shooter, 3d, world and balance.
 - A game made with `new` starts with the logo of Bouldercat, also on the official Godot. See `docs/writing-games.md`.
 
 - An example, `examples/downhill`: a finished game made by an agent, with a script that plays it. It can be played on the website.
@@ -19,14 +31,10 @@ First version, experimental.
   night. Its track is a list of places: `docs/racing-games.md`.
 - Template `shooter`: five waves of robots on the roofs of a city, seen through your own eyes, with three weapons. Its map is
   letters in a script, and a test wins it with the numbers of `agent_state()` alone: `docs/shooters.md`.
-- Template `multiplayer`: up to eight cats, players or bots, on an island that sinks piece by piece: `docs/multiplayer.md`.
 
 Added for finding mistakes:
 
 - `agent_rules()`: what must hold in every frame of a game, checked by `run`, `test`, `shot`, `play` and `fuzz`: `docs/testing.md`.
-- `play --players 3 --ping 80 --loss 1`: several games of one project play together over a network that is made by the command,
-  the same way each time. A step tells what each player does, who comes or leaves, and what must be the same for all. `fuzz
-  --players 3` looks for what differs by itself. Such games can be kept as a test: `docs/multiplayer.md`.
 - `fuzz` plays a game at random, makes the way to each mistake as short as possible, and keeps it as a test.
 - `test --seeds 20` runs every test with that many seeds and tells which ones fail. `test --junit report.xml` writes a report
   that GitHub and other CI programs can read. A problem names the test it belongs to, and every test begins with the seed
@@ -65,12 +73,6 @@ Added for seeing:
 - `--shapes` draws the collision shapes in pictures, with a color for what moves, stands still or only notices.
 - An observation of `play` lists the animations that run, and how far they are.
 - MCP: `timeout`, `size`, `image_width` and `shapes`.
-
-Added for games over a network:
-
-- `BcNet` hosts and joins, also with browsers, and gives all players the same time. `BcSync` keeps things the same: your own game
-  moves you at once, the server corrects without a jolt, others move evenly on a bad line, a shot that hit on the screen hits,
-  and a changed game can't run faster: `docs/multiplayer.md`.
 
 Added for every computer:
 
