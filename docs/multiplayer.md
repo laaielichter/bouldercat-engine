@@ -5,45 +5,97 @@ hit that counts twice, a player who comes later and finds an empty world. `play 
 play together over a network with delay and loss, and tells what each of them sees. It works with any game that uses the
 multiplayer of Godot.
 
-## A game that hosts and joins
+## Hosting and joining
 
-`play --players 3` starts the game three times. The first gets `--host` and the others `--join=127.0.0.1`, which a game reads
-with `OS.get_cmdline_user_args()`. This is all it takes:
+`BcNet`, in the add-on that every game made with `new` has, makes the connection. This is a game that others can join:
 
 ```gdscript
 extends Node
 
-const PORT := 7777
-
 
 func _ready() -> void:
-	multiplayer.server_disconnected.connect(leave)
-	multiplayer.connection_failed.connect(leave)
-	for argument in OS.get_cmdline_user_args():
-		if argument in ["--host", "--server"]:
-			host()
-		elif argument.begins_with("--join="):
-			join(argument.trim_prefix("--join="))
+	BcNet.it.ended.connect(func(why: String) -> void: print(why, ", so you go on alone"))
+	BcNet.it.from_command_line() # --host, --server or --join=192.168.1.20
 
 
-func host() -> void:
-	var peer := ENetMultiplayerPeer.new()
-	if peer.create_server(PORT, 8) == OK:
-		multiplayer.multiplayer_peer = peer
+func _on_host_pressed() -> void:
+	if BcNet.it.host() == OK:
+		print("Others at home can join at ", BcNet.addresses())
 
 
-func join(address: String) -> void:
-	var peer := ENetMultiplayerPeer.new()
-	if peer.create_client(address, PORT) == OK:
-		multiplayer.multiplayer_peer = peer
-
-
-func leave() -> void: # Without this, is_server() and the like give an error in every frame.
-	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+func _on_join_pressed(address: String) -> void:
+	BcNet.it.join(address)
 ```
 
-A person uses the same words: `godot --path my_game -- --join=192.168.1.20`. A game with buttons to host and join works too:
-let one player press the one, and the others the other.
+- It is the ordinary multiplayer of Godot, so `@rpc`, `MultiplayerSpawner` and signals such as `multiplayer.peer_connected` work
+  with it. The game keeps the connection in `multiplayer.multiplayer_peer`.
+- Without a connection `multiplayer.is_server()` is true. So a game that lets the server decide works for one player as well,
+  with the same code.
+- When the host leaves, `ended` comes after the nodes that the server had spawned are gone, and the game goes on alone.
+  `BcNet.it.leave()` is for who wants to go.
+- People at home reach each other as it is. Over the internet the host has to open UDP port 7777 in the router. That is free, and
+  so is everything else here: there is no service in between.
+- A browser can join but not host, and only reaches WebSockets: `BcNet.it.host(7777, 8, true)`, and `--join=ws://address:7777`.
+
+`play --players 3` starts the game three times. The first gets `--host` and the others `--join=127.0.0.1`. A game with a
+connection of its own reads those with `OS.get_cmdline_user_args()`. A person uses the same words:
+`godot --path my_game -- --join=192.168.1.20`. Buttons work too: let one player press the one, and the others the other.
+
+## Moving without waiting
+
+If a key goes to the server first, a player only moves after the ping. If each game moves its own player, everybody can cheat,
+and two games disagree about who fell. `BcSync` does what the big shooters do: your own game moves you at once, the server does
+the same step a moment later, and when they differ the server is right.
+
+It is a child of what it keeps the same. The player moves in one function, by what is in `input` alone:
+
+```gdscript
+extends CharacterBody3D
+
+@onready var sync: BcSync = $Sync # Its values: position, velocity. Its looks: the mesh.
+
+
+func _enter_tree() -> void:
+	$Sync.player = str(name).to_int() # The server names each player after its id.
+
+
+func net_input() -> Dictionary: # Only in the game of this player.
+	return {"way": Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down"), "jump": Input.is_action_pressed("ui_accept")}
+
+
+func net_step(input: Dictionary, delta: float) -> void: # Here, on the server, and once more after a correction.
+	var way: Vector2 = input.way.limit_length(1.0) # What comes from somebody else can be anything.
+	velocity.x = way.x * 6.0
+	velocity.z = way.y * 6.0
+	velocity.y -= 25.0 * delta
+	if input.jump and is_on_floor():
+		velocity.y = 9.0
+	move_and_slide()
+```
+
+| Of `BcSync` | Meaning |
+|---|---|
+| `player` | whose input moves it: the id of a player, 1 for the host. 0: the server moves it in its own way, such as a door, a crate or a robot |
+| `values` | the properties that are the same everywhere. All that `net_step()` changes and needs again has to be here, such as the time until the next jump |
+| `looks` | the child that is drawn. After a correction it goes to its place smoothly |
+| `margin` | how far the two may be apart before it is corrected |
+| `corrections` | how often that was. Put it in `agent_state()`: when it grows while nobody is pushed, `net_step()` uses something that differs |
+| `on_floor` | as `is_on_floor()`, and it is right for the others too |
+| `leap()` | call it on the server after putting it somewhere else, such as for a new round. Then nobody sees it slide there |
+| `seen_by(player)` | where it was on the screen of that player when it did this, so a shot that hit there is a hit |
+
+- Don't read `Input` in `net_step()`, use no random numbers there and nothing that only one game knows. `BcNet.it.again` is true
+  while it is done once more: play no sound then.
+- What only the server may decide stands behind `if multiplayer.is_server()`, such as pushing somebody else.
+- For something that happens at a moment, such as a bridge that falls, tell the tick beforehand:
+  `BcNet.it.tick + 40`. Each game does it when its own `BcNet.it.tick` gets there, which is the same moment of the game for all.
+- A `RigidBody` only falls and rolls on the server. The others see it move.
+- The server uses each input once, in order, and not faster than time goes. So a changed game can't run faster. Input of other
+  types than `net_input()` gives is thrown away.
+- Others are shown a little in the past, the ping and about 50 ms, or it would be a guess. More when their line is bad.
+- Each moving thing costs about 2 kB per second for each player. It is made for tens of them, not for thousands.
+
+Tried with `play --players 3`: with a ping of 250 ms, 40 ms of jitter and 5% loss, running and jumping gave no correction at all.
 
 ## Playing with several at once
 

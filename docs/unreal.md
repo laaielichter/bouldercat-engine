@@ -75,7 +75,7 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 | Mass, for tens of thousands of characters | `BcCrowd`: `docs/open-worlds.md`. Thousands, not tens of thousands. `dress()` gives them a model with a skeleton | Partly |
 | Learning Agents | `train` and `Env`: `docs/neural-networks.md` | There |
 | Enhanced Input | input actions in `project.godot`. No chords or combos | Partly |
-| Replication | `MultiplayerSpawner`, `MultiplayerSynchronizer`, RPC. No prediction, no Iris | Partly |
+| Replication, Character Movement over a network | `BcSync`: moves at once, the server corrects, others move evenly, lag compensation: `docs/multiplayer.md`. RPC and spawning from Godot. For tens of moving things, no Iris | There |
 | Play as Client, Network Emulation | `play --players 3 --ping 200 --loss 5`: `docs/multiplayer.md` | There |
 | MetaSounds, Quartz | `AudioStreamInteractive`, `AudioStreamSynchronized`, `AudioStreamGenerator`; no graph | Partly |
 | UMG, Slate | `Control` nodes and themes | There |

@@ -219,5 +219,59 @@ class Together(unittest.TestCase):
         server.tool("play_stop", {"session": session})
 
 
+@unittest.skipUnless(HAS_ENGINE, "no engine: run ./bouldercat setup")
+class Moving(unittest.TestCase):
+    """BcNet and BcSync: who moves doesn't wait for the server, and the server still decides."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.path = Path(temporary.name).resolve() / "moving"
+        shutil.copytree(REPO / "tests" / "projects" / "moving", self.path)
+        shutil.copytree(REPO / "addons", self.path / "addons")
+
+    def play(self, *steps: dict, players: int = 3, more: tuple[str, ...] = ()) -> list[dict[str, dict]]:
+        """What each player knows after each step."""
+        answer = run("play", str(self.path), "--players", str(players), *more, "--steps", json.dumps(steps))
+        self.assertEqual(answer["problems"], [])
+        return [{name: player["state"] for name, player in o["players"].items() if "state" in player} for o in answer["data"]["observations"]]
+
+    def test_who_moves_does_not_wait(self) -> None:
+        for more in (), ("--ping", "250", "--jitter", "40", "--loss", "5"):
+            begin, first, _, _, still = self.play({"frames": 120}, {"frames": 8, "players": {"2": {"actions": ["right"]}}}, {"frames": 60, "players": {"2": {"actions": ["right", "jump"]}}},
+                                                  {"frames": 60, "players": {"2": {"actions": ["left"]}, "3": {"actions": ["jump"]}}}, {"frames": 90, "same": True}, more=more)[1:]
+            gone = [first[p]["places"]["2"][0] - begin[p]["places"]["2"][0] for p in "123"]
+            self.assertGreater(gone[1], 15)
+            self.assertLess(max(gone[0], gone[2]), gone[1] / 2)
+            self.assertEqual([p["corrections"] for p in still.values()], [0, 0, 0])
+            self.assertLess(max(p["jolt"]["2"] for p in still.values()), 21)  # As in a game for one: a jump begins with 10, and with 20 where the runner lands.
+
+    def test_the_server_is_right_and_nobody_sees_a_jolt(self) -> None:
+        for more, most in ((), 20), (("--ping", "200", "--jitter", "40", "--loss", "10"), 30):  # The push itself is 13.
+            pushed = self.play({"frames": 120}, {"frames": 60, "players": {"2": {"actions": ["push"]}}}, {"frames": 60, "same": True}, more=more)[-1]
+            self.assertLess(pushed["1"]["places"]["1"][0], 0)
+            self.assertGreater(pushed["1"]["places"]["3"][0], 360)
+            self.assertIn(pushed["3"]["corrections"], (1, 2))
+            self.assertLess(pushed["3"]["jolt"]["3"], most)
+
+    def test_a_shot_that_hits_on_the_screen_hits(self) -> None:
+        seen = self.play({"frames": 120}, {"frames": 20, "players": {"3": {"actions": ["right"]}}}, {"frames": 30, "players": {"3": {"actions": ["right"]}, "2": {"actions": ["push"]}}})[-1]
+        self.assertAlmostEqual(seen["1"]["saw"]["2"]["3"][0], seen["2"]["saw"]["2"]["3"][0], delta=0.5)
+        self.assertGreater(seen["3"]["places"]["3"][0], seen["1"]["saw"]["2"]["3"][0] + 50)
+
+    def test_the_line_is_out_for_a_moment(self) -> None:
+        out, _, back = self.play({"frames": 120}, {"frames": 60, "net": {"loss": 100}, "players": {"3": {"actions": ["right"]}}}, {"frames": 40, "net": {"loss": 1}}, {"frames": 40, "same": True})[2:]
+        self.assertEqual((out["1"]["places"]["3"][0], out["3"]["places"]["3"][0] > 380), (260, True))
+        self.assertLess(back["3"]["tick"] - back["1"]["tick"], 8)  # Not slower from now on because of what piled up.
+
+    def test_the_host_leaves(self) -> None:
+        alone = self.play({"frames": 60}, {"frames": 30, "leave": ["server"]}, {"frames": 40, "actions": ["right"]}, players=2, more=("--server",))[-1]
+        self.assertEqual([(p["over"], p["places"]["1"][0] > 200) for p in alone.values()], [("the server left", True)] * 2)
+
+    def test_what_comes_in_is_not_trusted(self) -> None:
+        answer = run("test", str(self.path))
+        self.assertEqual((answer["problems"], answer["data"]["passed"]), ([], 5))
+
+
 if __name__ == "__main__":
     unittest.main()

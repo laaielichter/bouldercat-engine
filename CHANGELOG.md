@@ -48,6 +48,12 @@ Added for seeing:
 - An observation of `play` lists the animations that run, and how far they are.
 - MCP: `timeout`, `size`, `image_width` and `shapes`.
 
+Added for games over a network:
+
+- `BcNet` hosts and joins, also with browsers, and gives all players the same time. `BcSync` keeps things the same: your own game
+  moves you at once, the server corrects without a jolt, others move evenly on a bad line, a shot that hit on the screen hits,
+  and a changed game can't run faster: `docs/multiplayer.md`.
+
 Added for every computer:
 
 - `addons/bouldercat/adapt.gd` fits a 3D game to the processor and graphics card of the player: `docs/every-computer.md`.
