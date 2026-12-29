@@ -1,0 +1,12 @@
+{
+ "players": 2,
+ "ping": 250.0,
+ "jitter": 40.0,
+ "loss": 5.0,
+ "steps": [
+  {"until": {"players": [1, 2, 0, 0, 0, 0, 0, 0], "begun": true}, "frames": 336},
+  {"frames": 60, "players": {"2": {"actions": ["move_left"]}}},
+  {"frames": 20, "players": {"2": {"actions": ["jump"]}}},
+  {"frames": 60, "players": {"2": {"actions": ["move_right"], "expect": {"you:corrections": 0}}}}
+ ]
+}

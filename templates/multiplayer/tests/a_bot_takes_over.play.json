@@ -1,0 +1,15 @@
+{
+ "players": 3,
+ "ping": 80.0,
+ "jitter": 10.0,
+ "loss": 1.0,
+ "steps": [
+  {"until": {"players": [1, 2, 3, 0, 0, 0, 0, 0], "begun": true}, "frames": 336},
+  {"frames": 40, "players": {"2": {"actions": ["move_left"]}, "3": {"actions": ["move_forward", "jump"]}}},
+  {"frames": 30, "players": {"2": {"actions": ["move_forward", "pounce"]}}},
+  {"frames": 60, "same": true},
+  {"leave": [3], "until": {"players": [1, 2, 0, 0, 0, 0, 0, 0]}, "frames": 36},
+  {"join": [3], "until": {"players": {"has": 4}}, "frames": 48},
+  {"frames": 60, "same": true}
+ ]
+}

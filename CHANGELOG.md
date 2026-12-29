@@ -7,7 +7,7 @@ First version, experimental.
 - Engine: Godot 4.8 with changes for shadows, MultiMesh, shaders, motion, processors and NVIDIA RTX. See
   `docs/engine/overview.md`.
 - `./bouldercat`: doctor, setup, build, new, check, run, test, shot, bench, play, train, features, docs and mcp.
-- Templates: 2d, platformer, racing, shooter, 3d, world and balance.
+- Templates: 2d, platformer, racing, shooter, multiplayer, 3d, world and balance.
 - A game made with `new` starts with the logo of Bouldercat, also on the official Godot. See `docs/writing-games.md`.
 
 - An example, `examples/downhill`: a finished game made by an agent, with a script that plays it. It can be played on the website.
@@ -19,6 +19,7 @@ First version, experimental.
   night. Its track is a list of places: `docs/racing-games.md`.
 - Template `shooter`: five waves of robots on the roofs of a city, seen through your own eyes, with three weapons. Its map is
   letters in a script, and a test wins it with the numbers of `agent_state()` alone: `docs/shooters.md`.
+- Template `multiplayer`: up to eight cats, players or bots, on an island that sinks piece by piece: `docs/multiplayer.md`.
 
 Added for finding mistakes:
 

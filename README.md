@@ -25,7 +25,7 @@ You need Python 3.10 or newer. With Node.js:
 
 ```sh
 npx bouldercat setup                        # the official Godot 4.8, checked by checksum
-npx bouldercat new my_game --template 3d    # or 2d, platformer, racing, shooter, world, balance
+npx bouldercat new my_game --template 3d    # or 2d, platformer, racing, shooter, multiplayer, world, balance
 npx bouldercat test my_game
 ```
 
@@ -89,7 +89,7 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
 |---|---|
 | `doctor` | what is there and what is missing |
 | `setup` | download the official Godot 4.8 |
-| `new` | make a project: `2d`, `platformer`, `racing`, `shooter`, `3d`, `world` with endless ground and forests, or `balance` to learn in |
+| `new` | make a project: `2d`, `platformer`, `racing`, `shooter`, `multiplayer`, `3d`, `world` with endless ground and forests, or `balance` to learn in |
 | `check` | load every script, scene, shader and resource, and find what Godot leaves out of a scene in silence |
 | `tree` | show the nodes of a scene in a few lines, or everything of one node |
 | `scene` | add, change, move, remove and connect nodes: all changes happen or none |
@@ -156,6 +156,12 @@ into the night. Its track is a list of places, and there is no model, picture or
 
 `new my_game --template shooter` gives a [shooter](docs/shooters.md): five waves of robots on the roofs of a city, with three weapons.
 Its map is letters in a script. In the picture a script plays, with numbers alone. [Play it yourself](https://laaielichter.github.io/bouldercat-engine/shooter/).
+
+<a href="https://laaielichter.github.io/bouldercat-engine/multiplayer/"><img src="site/img/multiplayer.webp" alt="Eight cats push each other off a green island that sinks into the sea piece by piece, until one dry cat is left" width="560"></a>
+
+`new my_game --template multiplayer` gives a [game for up to eight players](docs/multiplayer.md): an island sinks, and the last dry cat wins.
+Your own cat moves at once, also when the server is far away, and `play --players 3` plays it with three players over a bad line.
+[Play it yourself](https://laaielichter.github.io/bouldercat-engine/multiplayer/) against bots.
 The other templates are `2d`, `3d`, `world` and `balance`.
 
 ## Large worlds, and what Unreal has

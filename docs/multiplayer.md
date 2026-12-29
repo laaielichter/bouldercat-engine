@@ -97,6 +97,23 @@ func net_step(input: Dictionary, delta: float) -> void: # Here, on the server, a
 
 Tried with `play --players 3`: with a ping of 250 ms, 40 ms of jitter and 5% loss, running and jumping gave no correction at all.
 
+## A finished one: Last Dry Cat
+
+`./bouldercat new my_game --template multiplayer` is a small game to look at, or to go on from: up to eight cats on an island that
+sinks piece by piece. Push the others into the sea, and stay dry yourself. One player presses "Play with others", and the rest
+type the address that it shows. Who is alone plays against bots. It works with keys, a gamepad and fingers, and has no model,
+picture or sound file in it.
+
+| File | What to look at |
+|---|---|
+| `main.gd` | All that the server decides goes to everybody in one piece, `_tell()`, each time that something changes. So who comes later knows as much as the rest, and nothing can be missed |
+| `cat.gd` | `net_step()` moves a cat for its player at once. Who is pushed is for the server to say. It asks `seen_by()`, so a push that hits on your screen is a hit |
+| `island.gd` | The server tells 80 ticks beforehand when a tile sinks. All else follows from that tick, so it is sent once and not 60 times per second |
+| `bot.gd` | Gives the same input as a player, on the server only. A bot takes the place of who leaves, and makes room for who comes |
+| `tests/` | Three games with several players, made by `play`: somebody leaves and comes back, the host stops, and a line with a ping of 250 ms on which nothing needs correcting |
+
+`agent_state()` tells where the other cats and the tiles around you are, and how long each tile still stands.
+
 ## Playing with several at once
 
 ```sh

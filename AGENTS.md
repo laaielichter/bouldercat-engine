@@ -9,7 +9,7 @@ Your games can be anywhere. The commands here are written as from this folder; f
 ```sh
 ./bouldercat doctor                          # what is there, what is missing
 ./bouldercat setup                           # downloads the official Godot 4.8 (checked by checksum)
-./bouldercat new my_game --template 2d       # or platformer, racing, shooter, 3d, world, balance (to learn in)
+./bouldercat new my_game --template 2d       # or platformer, racing, shooter, multiplayer, 3d, world, balance
 ./bouldercat check my_game                   # loads every script, scene and resource
 ./bouldercat test my_game                    # runs test_* functions
 ./bouldercat shot my_game --at 1,3           # makes pictures; look at them
