@@ -24,7 +24,7 @@ You need Python 3.10 or newer. With Node.js:
 
 ```sh
 npx bouldercat setup                        # the official Godot 4.8, checked by checksum
-npx bouldercat new my_game --template 3d    # or 2d, platformer, racing, shooter, world, balance
+npx bouldercat new my_game --template 3d    # or 2d, platformer, racing, shooter, multiplayer, world, balance
 npx bouldercat test my_game
 ```
 
@@ -62,6 +62,8 @@ npx bouldercat connect my_game claude codex # writes the file that each of them 
   `agent_rules()` says what must hold in every frame.
 - **"Why is it null?" needs more than a log.** `debug` stops at any line, tells what every variable is and who called it, and
   shows what each next line changes. In one answer, without an editor. [See it below](#why-does-this-enemy-never-die).
+- **An agent can't be two players at once.** `play --players 3` runs three games that play together over a network with delay
+  and loss, and tells what each player sees and where they differ.
 - **You are not tied to anyone.** A plain command line, plain text files and open standards. No account, and nothing is sent
   anywhere.
 
@@ -120,7 +122,7 @@ switch on and off, and a script can choose the mode of DLSS, FSR or XeSS.
 |---|---|
 | `doctor` | what is there and what is missing |
 | `setup` | download the official Godot 4.8 |
-| `new` | make a project: `2d`, `platformer`, `racing`, `shooter`, `3d`, `world` with endless ground and forests, or `balance` to learn in |
+| `new` | make a project: `2d`, `platformer`, `racing`, `shooter`, `multiplayer`, `3d`, `world` with endless ground and forests, or `balance` to learn in |
 | `check` | load every script, scene, shader and resource, and find what Godot leaves out of a scene in silence |
 | `tree` | show the nodes of a scene in a few lines, or everything of one node |
 | `scene` | add, change, move, remove and connect nodes: all changes happen or none |
@@ -183,6 +185,12 @@ into the night. Its track is a list of places, and there is no model, picture or
 
 `new my_game --template shooter` gives a [shooter](docs/shooters.md): five waves of robots on the roofs of a city, with three weapons.
 Its map is letters in a script. In the picture a script plays, with numbers alone. [Play it yourself](https://laaielichter.github.io/bouldercat-engine/shooter/).
+
+<a href="https://laaielichter.github.io/bouldercat-engine/multiplayer/"><img src="site/img/multiplayer.webp" alt="Eight cats push each other off a green island that sinks into the sea piece by piece, until one dry cat is left" width="560"></a>
+
+`new my_game --template multiplayer` gives a [game for up to eight players](docs/multiplayer.md): an island sinks, and the last dry cat wins.
+Your own cat moves at once, also when the server is far away, and `play --players 3` plays it with three players over a bad line.
+[Play it yourself](https://laaielichter.github.io/bouldercat-engine/multiplayer/) against bots.
 The other templates are `2d`, `3d`, `world` and `balance`.
 
 [Boulder, cat, downhill](https://laaielichter.github.io/bouldercat-engine/downhill/) is a whole game that Claude made with the commands on this page: every line, shape and

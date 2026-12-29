@@ -58,6 +58,10 @@ About a file of `BcTalk`: `docs/gameplay.md`.
 | `not_reached` | `until` didn't hold within the frames of the step |
 | `not_as_expected` | `expect` doesn't hold after the step |
 | `unknown_action`, `unknown_key`, `unknown_button` | there is no such input action, key, or button of a gamepad |
+| `not_the_same` | something in `same` or `agent_same()` differs between the players: `docs/multiplayer.md` |
+| `net_ended` | the game still uses a connection that is over. After `server_disconnected`, `connection_failed` and `close()`: `multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()` |
+| `net_large` | more than 1392 bytes at once that may get lost. In pieces it gets lost more often: send less, or reliably |
+| `net_two_servers` | two games host. Only the one with `--host` may |
 | `no_focus` | `type` was used while no field had the focus. Click on it first in the same step |
 | `state_twice` | two nodes of the group `agent` give the same name in `agent_state()`. Only the first counts |
 | `layout_outside`, `layout_cut_off`, `layout_overlap`, `layout_button_covered` | a text or button is off the screen, doesn't fit, lies over another, or can't be clicked |

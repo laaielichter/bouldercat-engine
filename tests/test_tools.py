@@ -48,7 +48,7 @@ def codes(answer: dict) -> list[str]:
 class WithoutEngine(unittest.TestCase):
     def test_new_games_start_with_our_logo(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            for template in ("2d", "platformer", "racing", "shooter", "3d", "world", "balance"):
+            for template in ("2d", "platformer", "racing", "shooter", "multiplayer", "3d", "world", "balance"):
                 game = Path(folder) / template
                 self.assertTrue(run("new", str(game), "--template", template)["ok"])
                 picture = re.search(r'^boot_splash/image="res://(.+)"$', (game / "project.godot").read_text(encoding="utf-8"), re.M)
@@ -263,7 +263,7 @@ class WithoutEngine(unittest.TestCase):
             ("shot", {"at": 3}, "at is a list, not 3."), ("shot", {"at": [1, "2"]}, 'at[1] is a number, not "2".'), ("shot", {"at": [1] * 9}, "at has at most 8 items, not 9."),
             ("shot", {"at": [-1]}, "at[0] is at least 0, not -1."), ("shot", {"strip": "yes"}, 'strip is true or false, not "yes".'), ("run", {"seconds": 0}, "seconds is more than 0, not 0."),
             ("run", {"seconds": 601}, "seconds is at most 600, not 601."), ("run", {"seed": True}, "seed is a whole number, not true."), ("api", {"words": ["Node"]}, 'words is a text, not ["Node"].'),
-            ("new", {"folder": "x", "template": "4d"}, "template is one of: 2d, platformer, racing, shooter, 3d, world, balance."), ("play_step", {"session": "game1", "actions": "jump"}, 'actions is a list or an object, not "jump".'),
+            ("new", {"folder": "x", "template": "4d"}, "template is one of: 2d, platformer, racing, shooter, multiplayer, 3d, world, balance."), ("play_step", {"session": "game1", "actions": "jump"}, 'actions is a list or an object, not "jump".'),
             ("play_step", {"session": "game1", "actions": {"jump": "hard"}}, 'actions.jump is a number, not "hard".'), ("play_step", {"session": "game1", "mouse": {"click": "up"}}, "mouse.click is one of: left, right, middle."),
         ]
         for tool, arguments, message in wrong:
@@ -350,7 +350,7 @@ class WithEngine(unittest.TestCase):
         return path
 
     def test_templates(self) -> None:
-        for template in ("2d", "platformer", "racing", "shooter", "3d", "world", "balance"):
+        for template in ("2d", "platformer", "racing", "shooter", "multiplayer", "3d", "world", "balance"):
             path = self.new(template)
             for command in ("check", "run", "test"):
                 answer = run(command, path)
@@ -1829,7 +1829,7 @@ func test_a_level_that_was_too_heavy_waits(t) -> void:
         self.assertIn("no_adapt", codes(run("bench", self.new("2d"), *options, "--adapt")))
 
     def test_building_blocks_of_the_add_on(self) -> None:
-        for name, count in (("open_world", 32), ("gameplay", 27)):
+        for name, count in (("open_world", 32), ("gameplay", 28)):
             path = self.folder / name
             shutil.copytree(REPO / "tests" / "projects" / name, path)
             shutil.copytree(REPO / "addons", path / "addons")
@@ -2040,6 +2040,23 @@ func test_loading_one_file_many_times_at_once(t) -> void:
 """})
         answer = run("test", path, "--timeout", "30")
         self.assertEqual((answer["problems"], answer["data"].get("passed")), ([], 7))
+
+    @unittest.skipUnless(os.environ.get("BOULDERCAT_TEMPLATE"), "needs a release template of this engine, see docs/engine/changing.md")
+    def test_a_release_build_survives_wrong_objects(self) -> None:
+        path = self.folder / "guards"
+        shutil.copytree(REPO / "tests" / "projects" / "release_guards", path)
+        self.assertTrue(run("check", str(path))["ok"])
+
+        def case(name: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run([os.environ["BOULDERCAT_TEMPLATE"], "--headless", "--path", str(path)], env={**os.environ, "CASE": name}, capture_output=True, text=True, timeout=60)
+
+        names = re.search(r"^CASES (.*)$", case("").stdout, re.M)[1].split()
+        self.assertGreater(len(names), 20)
+        for name in names:
+            done = case(name)
+            self.assertEqual(done.returncode, 0, name)
+            self.assertIn(f"RESULT {name} GOOD", done.stdout)
+            self.assertEqual("ERROR" in done.stderr, name not in ("all_exists", "right_class", "freed_returned", "freed_cast"), name)
 
     @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
     def test_quitting_while_scripts_run_on_other_threads(self) -> None:

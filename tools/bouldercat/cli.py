@@ -162,6 +162,13 @@ def parser() -> Parser:
     p.add_argument("--output", default="", help="default: <project>/policy.json. Written after every generation")
     p.add_argument("--continue", dest="go_on", action="store_true", help="go on from what is in that file, with the same --axes, --observe, --hidden and --frames")
     p.add_argument("--limit", type=float, default=0.0, help="seconds after which it stops and keeps what it has (default: none)")
+    for name in ("play", "fuzz"):
+        p = commands.choices[name]
+        p.add_argument("--players", type=count, default=0, help="so many games at once that play together, over a network made by this command")
+        p.add_argument("--server", action="store_true", help="with --players: one more, which is only the server")
+        p.add_argument("--ping", type=float, default=None, help="with --players: milliseconds to the server and back (default 80)")
+        p.add_argument("--jitter", type=float, default=None, help="with --players: milliseconds that something is later at most (default 10)")
+        p.add_argument("--loss", type=float, default=None, help="with --players: percent that gets lost (default 1)")
     for name in ("run", "shot", "bench", "play", "debug", "fuzz", "train"):
         commands.choices[name].add_argument("--scene", default="", help="res:// path (default: the main scene)")
     for name in ("run", "test", "shot", "bench", "play", "debug", "fuzz", "train"):
@@ -288,7 +295,7 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         elif a.command == "bench":
             project.bench(result, path, folder, rounds=a.rounds, compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, most=a.most, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, counts=a.counts, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":
-            project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, timeout=a.timeout)
+            project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, timeout=a.timeout, **of_players(a))
         elif a.command == "debug":
             from .debug import debug
 
@@ -296,7 +303,7 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         elif a.command == "fuzz":
             from .fuzz import fuzz
 
-            fuzz(result, path, folder, minutes=a.minutes, seed=a.seed, scene=a.scene, size=a.size, keep=not a.no_keep, timeout=min(a.timeout, 30.0))
+            fuzz(result, path, folder, minutes=a.minutes, seed=a.seed, scene=a.scene, size=a.size, keep=not a.no_keep, timeout=min(a.timeout, 30.0), **of_players(a))
         elif a.command == "export":
             platform_name = a.platform or engine.host()
             if platform_name not in export.PLATFORMS:
@@ -306,6 +313,10 @@ def execute(a: argparse.Namespace, result: Result) -> None:
             from .train import train
 
             train(result, path, str(folder), axes=words(a.axes), observe=words(a.observe), hidden=[int(n) for n in numbers(a.hidden, ordered=False)], population=max(5, a.population), generations=max(1, a.generations), episodes=max(1, a.episodes), goal=a.goal, frames=a.frames, max_steps=a.max_steps, workers=a.workers, seed=a.seed, scene=a.scene, output=a.output, timeout=a.timeout, go_on=a.go_on, limit=a.limit)
+
+
+def of_players(a: argparse.Namespace) -> dict[str, Any]:
+    return {name: getattr(a, name) for name in ("players", "server", "ping", "jitter", "loss")}
 
 
 def words(text: str) -> list[str]:
@@ -345,7 +356,9 @@ def steps(text: str) -> list[dict[str, Any]]:
 
 
 def stdio(a: argparse.Namespace) -> int:
-    session = project.Session(engine.find(a.engine)["path"], project.locate(a.project), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, timeout=a.timeout)
+    from .network import begin
+
+    session = begin(engine.find(a.engine)["path"], project.locate(a.project), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, timeout=a.timeout, **of_players(a))
     try:
         print(json.dumps(session.first), flush=True)
         for line in sys.stdin:

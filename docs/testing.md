@@ -65,7 +65,8 @@ fails when a script gives an error, when `until` isn't reached, or when `expect`
 - Without `until` or `expect` it only notices errors in scripts, and you get the warning `test_checks_nothing`.
 - Ask for what matters, such as a score or a place that is reached. An exact position breaks at every small change.
 
-The file is plain JSON with one step on each line, so a step can be changed by hand.
+The file is plain JSON with one step on each line, so a step can be changed by hand. A game for several players is kept with
+all of them: `docs/multiplayer.md`.
 
 ## Rules that always hold
 

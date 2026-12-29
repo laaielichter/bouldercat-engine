@@ -83,7 +83,7 @@ td { padding: 0.6rem 0.6rem; vertical-align: top; border-top: 1px solid #2b2e35;
 td:first-child { width: 2.6rem; font-family: var(--mono); font-size: 0.9rem; }
 .here { background: var(--clay); color: var(--night); }
 
-.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3rem clamp(2rem, 5vw, 5rem); margin-top: 2rem; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); gap: 3rem 2.5rem; margin-top: 2rem; }
 .cards img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 1rem; margin-bottom: 1rem; }
 
 .kinds { background: #fff; }
@@ -112,7 +112,7 @@ footer { background: var(--night); color: #c3c2bd; font-size: 0.95rem; }
 footer.band { padding-top: 2.5rem; padding-bottom: 2.5rem; }
 footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 @media (max-width: 52rem) {
-  .open, .screen, .halves, .cards, dl { grid-template-columns: minmax(0, 1fr); }
+  .open, .screen, .halves, dl { grid-template-columns: minmax(0, 1fr); }
   .words { padding-bottom: 0; }
   .ground { x: -2000px; }
   .talk { min-height: 19rem; }
@@ -243,6 +243,7 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 <div><dt>Writes code</dt><dd>Checks, runs and tests after each change. That includes mistakes in scenes that Godot passes over in silence. Scenes and scripts are plain text, so nothing needs a click, and <code>scene</code> changes a scene without writing its text.</dd></div>
 <div><dt>Finishes a game</dt><dd><code>export</code> makes a game for Windows, Linux or a web page that runs on its own.</dd></div>
 <div><dt>Sees and controls</dt><dd>Steps through a game with keys, mouse or actions, and gets back state, reward and a picture. A game that went well can be kept as a test.</dd></div>
+<div><dt>Tests with several players</dt><dd><code>play --players 3 --ping 250 --loss 5</code> runs three games that play together over a bad line, and tells what each player sees and where they differ.</dd></div>
 <div><dt>Learns</dt><dd>An environment with <code>reset</code> and <code>step</code>, and a trainer that needs no packages.</dd></div>
 <div><dt>Has a small context window</dt><dd><code>docs</code> with a few words returns only the sections that fit the question, and <code>api</code> looks up one function of Godot, offline.</dd></div>
 </dl>
@@ -301,7 +302,7 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 
 <section class="band" id="examples">
 <h2>Examples to begin with</h2>
-<p>Three templates and a whole game, made with nothing but scripts. They run in your browser, on Godot (<a href="https://github.com/laaielichter/bouldercat-engine/blob/main/licenses/godot.txt">MIT license</a>), and load about 10 MB each.</p>
+<p>Four templates and a whole game, made with nothing but scripts. They run in your browser, on Godot (<a href="https://github.com/laaielichter/bouldercat-engine/blob/main/licenses/godot.txt">MIT license</a>), and load about 10 MB each.</p>
 <div class="cards">
 <div>
 <a href="platformer/"><picture><source srcset="img/platformer-still.webp" media="(prefers-reduced-motion: reduce)"><img src="img/platformer.webp" width="560" height="315" loading="lazy" alt="An orange cat runs and jumps over gaps, spikes and purple creatures to a flag, before hills in the evening sun"></picture></a>
@@ -320,6 +321,12 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 <h3>A shooter</h3>
 <p><code>--template shooter</code>. The map is letters in a script. A test tells whether everything can be reached and the last wave can be won.</p>
 <div class="row"><a class="button" href="shooter/">Play</a><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/shooters.md">How it works</a></div>
+</div>
+<div>
+<a href="multiplayer/"><picture><source srcset="img/multiplayer-still.webp" media="(prefers-reduced-motion: reduce)"><img src="img/multiplayer.webp" width="560" height="315" loading="lazy" alt="Eight cats push each other off a green island that sinks into the sea piece by piece, until one dry cat is left"></picture></a>
+<h3>A game for eight players</h3>
+<p><code>--template multiplayer</code>, at home or over the internet. The last dry cat wins. An agent plays it alone as three players, over a bad line.</p>
+<div class="row"><a class="button" href="multiplayer/">Play</a><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/multiplayer.md">How it works</a></div>
 </div>
 <div>
 <a href="downhill/"><img src="img/downhill.webp" width="960" height="540" loading="lazy" alt="A white cat stands on a boulder that rolls over striped orange hills"></a>

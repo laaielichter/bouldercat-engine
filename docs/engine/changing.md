@@ -13,6 +13,9 @@
 2. `./bouldercat build` and try it: `./bouldercat test`, `shot`, `bench --compare`.
 3. After a change to `core/` or `modules/gdscript/`, run the tests of Godot itself: `./bouldercat build -- tests=yes`, then
    start the engine in `.bouldercat/source/bin` with `--headless --test`. They find what no game shows.
+   After a change to `modules/gdscript/`, also build the release template, because games run on that:
+   `./bouldercat build --target template_release -- disable_path_overrides=no`. With its path in `BOULDERCAT_TEMPLATE`, the
+   tests of this repository try it too.
 4. `./bouldercat engine-save` writes your changes back to `engine/`. Look at `git diff engine/`.
 
 `build --reset` throws away what you changed in `.bouldercat/source`.
