@@ -461,7 +461,9 @@ func test_near(t) -> void:
 	t.near(Vector2i(1, 2), Vector2(1, 2))
 	t.near(Color(1, 0.5, 0), Color(1, 0.5004, 0))
 	t.near(100.0, 110.0, 12.0)
-	t.eq(Sprite2D.new().texture, null)
+	var picture := Sprite2D.new()
+	t.eq(picture.texture, null)
+	picture.free()
 """, "tests/test_bad.gd": """extends RefCounted
 
 
