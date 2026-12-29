@@ -12,7 +12,8 @@ from .result import EXIT_USAGE, Result, Stop
 from .scenes import _walk, near
 
 _TEXTS = {".tscn", ".tres", ".gd", ".gdshader", ".gdshaderinc", ".godot", ".cfg", ".json", ".import", ".csv", ".txt", ".md", ".talk", ".gltf", ".obj", ".mtl"}
-_BINARY = {".res", ".scn"}
+# Resources of Godot that aren't text, whatever their name ends with: .res, .scn, .mesh, .material and more.
+_BINARY, _COMPRESSED = b"RSRC", b"RSCC"
 _ALONG = (".import", ".uid")  # What the engine keeps next to a file.
 # In load() and the like a path without res:// counts from the folder of the project.
 _LOADS = re.compile(r"""(\b(?:load|load_threaded_request|change_scene_to_file)\s*\(\s*)(["'])([^"'\n]+)\2""")
@@ -117,11 +118,16 @@ def move(result: Result, project: Path, source: str, target: str, *, dry_run: bo
     old, new = _plan(project, source, target)
     paths = Paths(project, old, new)
     changed: dict[Path, tuple[str, list[int]]] = {}
+    not_read: list[str] = []
     for file in _walk(project):
         name = "res://" + file.relative_to(project).as_posix()
-        if file.suffix in _BINARY and paths.old.encode() in file.read_bytes():
-            result.problem("path_in_binary", f"{name} leads to {paths.old} and can't be changed as text.", file=name, hint="Save it as .tscn or .tres in Godot, or repair it there.", severity="warning")
         if file.suffix not in _TEXTS:
+            with file.open("rb") as f:
+                kind = f.read(4)
+                if kind == _BINARY and paths.old.encode() in f.read():
+                    result.problem("path_in_binary", f"{name} leads to {paths.old} and can't be changed as text.", file=name, hint="Save it as .tscn or .tres in Godot, or repair it there.", severity="warning")
+                elif kind == _COMPRESSED:
+                    not_read.append(name)
             continue
         try:
             text = file.read_bytes().decode("utf-8")
@@ -136,6 +142,8 @@ def move(result: Result, project: Path, source: str, target: str, *, dry_run: bo
             changed[file] = (better, lines)
     along = [] if old.is_dir() else [(old.with_name(old.name + end), new.with_name(new.name + end)) for end in _ALONG if old.with_name(old.name + end).is_file()]
     result.data.update({"from": paths.old, "to": paths.new, "dry_run": dry_run, "changed": [{"file": paths.of("res://" + f.relative_to(project).as_posix()), "lines": lines} for f, (_, lines) in changed.items() if f.suffix != ".import"]})
+    if not_read:
+        result.problem("path_not_seen", f"These are compressed, so a path to {paths.old} in them can't be seen: {', '.join(not_read)}.", hint="check tells after moving whether one of them leads nowhere now.", severity="warning")
     if dry_run:
         result.next.append("Nothing was changed yet. Do it without --dry-run.")
         return
