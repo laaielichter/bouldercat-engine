@@ -12,6 +12,16 @@ Added for games with several players:
   moves you at once, the server corrects without a jolt, others move evenly on a bad line, a shot that hit on the screen hits,
   and a changed game can't run faster: `docs/multiplayer.md`.
 
+Repaired in the engine:
+
+- Release template: a script that uses an object that is null, freed or of the wrong class no longer crashes the game or changes
+  another object. The same goes for a value that can't be converted, and a place outside a typed array. The step is skipped,
+  the script gets an empty value of the right type, and each place gives one error with the function. The variable
+  `BOULDERCAT_SCRIPT_CHECK` is gone, because freed objects are now always recognized.
+- Loading: a file that a task loaded could be read a second time after `load()` had returned. If the game wrote to that file then,
+  this gave an error, and now and then a crash while quitting.
+- Release template: `while x: await get_tree().process_frame` in a node that has left the tree stops the script. It froze the game.
+
 ## 0.2.0 (2026-12-29)
 
 First version, experimental.
