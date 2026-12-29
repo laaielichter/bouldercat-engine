@@ -2,7 +2,7 @@
 
 <h1 align="center">Bouldercat Engine</h1>
 
-<p align="center">The free game engine made for AI coding agents. One command, answers in JSON, no editor to click in.<br>Based on Godot 4.8, for every kind of game and every model.</p>
+<p align="center">The free game engine made for AI and coding agents. One command, answers in JSON, no editor to click in.<br>Based on Godot 4.8, with support for DLSS, FSR and XeSS built in. For every model.</p>
 
 <p align="center">
 <a href="https://github.com/laaielichter/bouldercat-engine/actions/workflows/ci.yml"><img src="https://github.com/laaielichter/bouldercat-engine/actions/workflows/ci.yml/badge.svg?branch=main" alt="Tests"></a>
@@ -12,12 +12,11 @@
 <a href="docs/engine/overview.md"><img src="https://img.shields.io/badge/based%20on-Godot%204.8-d9572b" alt="Based on Godot 4.8"></a>
 </p>
 
-<p align="center"><a href="https://laaielichter.github.io/bouldercat-engine/downhill/"><b>Play a game an agent made</b></a> · <a href="https://laaielichter.github.io/bouldercat-engine/">Website</a> · <a href="AGENTS.md">For agents</a> · <a href="#try-it">Try it</a> · <a href="#join-in">Join in</a></p>
+<p align="center"><a href="#try-it"><b>Try it</b></a> · <a href="#why-an-engine-for-agents">What an agent can do</a> · <a href="#the-engine">The engine</a> · <a href="AGENTS.md">For agents</a> · <a href="https://laaielichter.github.io/bouldercat-engine/">Website</a> · <a href="#join-in">Join in</a></p>
 
-<p align="center"><a href="https://laaielichter.github.io/bouldercat-engine/downhill/"><img src="https://laaielichter.github.io/bouldercat-engine/img/downhill.gif" alt="A white cat on a boulder rolls over orange hills, flies from the tops and catches fish" width="640"></a></p>
+![An agent walks to the light in seven pictures. Each shows the step it sent and the state the game answered.](https://laaielichter.github.io/bouldercat-engine/img/play.gif)
 
-*Claude made this game with the commands below: every line, shape and sound, without opening an editor. In the picture
-[a short script](examples/downhill/agent.py) plays it through `play`. [The source](examples/downhill)*
+*A real session: the agent sends a step, the game answers with its state, a reward and a picture, and then waits.*
 
 ## Try it
 
@@ -28,9 +27,6 @@ npx bouldercat setup                        # the official Godot 4.8, checked by
 npx bouldercat new my_game --template 3d    # or 2d, platformer, racing, shooter, multiplayer, world, balance
 npx bouldercat test my_game
 ```
-
-This page describes the newest version. `npx bouldercat --version` tells which one you have: 0.1.0 has only the templates `2d`, `3d`,
-`world` and `balance`, and not the newest commands.
 
 Or with Git, and `./bouldercat` instead of `npx bouldercat` (on Windows `py bouldercat`):
 
@@ -71,10 +67,6 @@ npx bouldercat connect my_game claude codex # writes the file that each of them 
 - **You are not tied to anyone.** A plain command line, plain text files and open standards. No account, and nothing is sent
   anywhere.
 
-![An agent walks to the light in seven pictures. Each shows the step it sent and the state the game answered.](https://laaielichter.github.io/bouldercat-engine/img/play.gif)
-
-*A real session with `play`: the agent sends a step, the game answers with its state, a reward and a picture.*
-
 ## Why does this enemy never die?
 
 Every script loads and there is no error. So the agent stops the game at the moment that matters:
@@ -90,6 +82,30 @@ Every script loads and there is no error. So the agent stops the game at the mom
 | 14 | `if health == 0:` | not true, so the function is done |
 
 Line 13 never lets the health drop below 1. The answer also has every variable and who called the function. [More](docs/debugging.md)
+
+## The engine
+
+Bouldercat Engine is Godot 4.8 with changes that official Godot doesn't have. Projects of Godot 4.8 open unchanged. `build` makes it from
+source; the commands on this page also work with the official Godot, which `setup` downloads.
+
+| | What is built in |
+|---|---|
+| NVIDIA RTX, on Windows | DLSS, DLAA, Frame Generation and Reflex. [How](docs/engine/nvidia.md) |
+| AMD, on Windows | FSR 4.1, which falls back to FSR 3.1 on a card that can't run it, with its frame generation. [How](docs/engine/upscalers.md) |
+| Intel, on Windows | XeSS 3. [How](docs/engine/upscalers.md) |
+| Every card with Vulkan | What is hidden behind something else is skipped by the graphics card. Of large groups only what is on screen is drawn |
+| Off until you turn it on | [Ray tracing](docs/engine/rays.md), DLSS Ray Reconstruction, [groups of triangles](docs/engine/clusters.md) as in Nanite, and Anti-Lag 2 of AMD. None has been tried on a real card yet |
+| Every computer | Cheaper shadows of the sun, shaders that are built beside the game and remembered, shorter calls between scripts |
+| Repairs | Errors of Godot 4.8, such as a hang when all worker threads wait |
+
+The engine picks DLSS, FSR or XeSS by the card of the player. Their files have licenses of their own, so you download them yourself. None
+of the three has been tried on a real card in this version yet.
+
+**An agent can control all of it.** `features` lists every switch, with what it does to the picture. `bench --compare hidden` measures one
+switch on and off, and `graphics` turns on DLSS, FSR, XeSS or ray tracing in a game and tells [what really runs](docs/graphics.md).
+
+[What is different](docs/engine/overview.md) · [Building](docs/engine/building.md) · [Changing it](docs/engine/changing.md)
+· [Measuring](docs/measuring.md) · [Roadmap](docs/ROADMAP.md)
 
 ## For which agents
 
@@ -132,6 +148,15 @@ Line 13 never lets the health drop below 1. The answer also has every variable a
 | `build` | build Bouldercat Engine from source |
 | `engine-save` | keep changes made to the engine |
 
+## Building blocks, so an agent doesn't start from nothing
+
+Every game made with `new` has building blocks that official Godot lacks: endless ground, roads over hills, caves you can dig in, forests by rules, a sea and flowing water,
+crowds, a sky with weather and a time of day, and a world that is loaded in cells ([more](docs/open-worlds.md)); things that break, abilities, behavior, natural movement, conversations, cameras, and saving a whole game ([more](docs/gameplay.md)).
+
+[Coming from Unreal Engine 5](docs/unreal.md) lists its functions, with what to use here and what is still missing.
+
+![The same valley with pines and a lake at sunset, in a storm, in snow and at night, made by the world template](site/img/world.webp)
+
 ## A look of its own
 
 <img src="site/img/looks-film.webp" alt="The same race goes on while it changes from a comic into pixels, ink, a cartoon, a painting, a black and white film, an old television and a color film" width="560">
@@ -139,33 +164,14 @@ Line 13 never lets the health drop below 1. The answer also has every variable a
 One node, `BcLook`, draws a whole game in one style, in 2D and 3D: film, black and white, cartoon, comic, ink, paint, pixels or an old
 television. With a palette of your own even parts from different places fit together. [More](docs/looks.md)
 
-## The engine
-
-`setup` gives you the official Godot, which is enough for everything above. `build` makes Bouldercat Engine: Godot 4.8 with
-changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
-
-- Shadows of the sun, large groups of objects, and shaders cost less work, mostly with exactly the same image.
-- What is completely hidden behind something else is skipped by the graphics card.
-- Heavy meshes are split into [groups of triangles](docs/engine/clusters.md). The graphics card skips the hidden ones and draws
-  far ones coarser. Off by default, and not yet tried on a real card.
-- Calls between scripts take a shorter way.
-- Shaders are built beside the game and remembered, against stutter.
-- On Windows with an NVIDIA RTX card: DLSS, DLAA, Frame Generation and Reflex, with
-  [files you download yourself](docs/engine/nvidia.md). On other cards FSR 4.1 of AMD, with its
-  frame generation, or XeSS 3 of Intel, [chosen by the card](docs/engine/upscalers.md).
-- With a graphics card that has ray tracing: [reflections and bounced light from rays](docs/engine/rays.md), off by default and
-  not yet tried on a real card.
-- Repairs of errors in Godot 4.8, such as a hang when all worker threads wait.
-
-[What is different](docs/engine/overview.md) · [Building](docs/engine/building.md) · [Changing it](docs/engine/changing.md)
-· [Measuring](docs/measuring.md) · [Roadmap](docs/ROADMAP.md)
-
 ## Games for every computer
 
 A 3D game made with `new` measures the processor and the graphics card of the player while it runs, and fits resolution and
 shadows to the refresh rate of the screen. It works in the official Godot too. [More](docs/every-computer.md)
 
 ## Games to start from
+
+These are examples, to begin with or to learn from. `new` makes each of them, with its tests.
 
 <a href="https://laaielichter.github.io/bouldercat-engine/platformer/"><img src="site/img/platformer.webp" alt="An orange cat runs and jumps over gaps, spikes and purple creatures to a flag, before hills in the evening sun" width="560"></a>
 
@@ -189,14 +195,8 @@ Your own cat moves at once, also when the server is far away, and `play --player
 [Play it yourself](https://laaielichter.github.io/bouldercat-engine/multiplayer/) against bots.
 The other templates are `2d`, `3d`, `world` and `balance`.
 
-## Large worlds, and what Unreal has
-
-Every game made with `new` has building blocks that official Godot lacks: endless ground, roads over hills, caves you can dig in, forests by rules, a sea and flowing water,
-crowds, a sky with weather and a time of day, and a world that is loaded in cells ([more](docs/open-worlds.md)); things that break, abilities, behavior, natural movement, conversations, cameras, and saving a whole game ([more](docs/gameplay.md)).
-
-[Coming from Unreal Engine 5](docs/unreal.md) lists its functions, with what to use here and what is still missing.
-
-![The same valley with pines and a lake at sunset, in a storm, in snow and at night, made by the world template](site/img/world.webp)
+[Boulder, cat, downhill](https://laaielichter.github.io/bouldercat-engine/downhill/) is a whole game that Claude made with the commands on this page: every line, shape and
+sound, without opening an editor. [The source](examples/downhill), with [a short script](examples/downhill/agent.py) that plays it.
 
 ## What was tested
 
