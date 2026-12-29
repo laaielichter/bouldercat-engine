@@ -129,3 +129,19 @@ func test_a_wall_behind_the_player(t) -> void:
 		player.position.z -= 0.1
 		await t.frames(1)
 	t.near(camera.yaw, 0.0, 1.0)
+
+
+# With physics interpolation Godot would draw a camera that is moved in every frame at a place between two old ones.
+func test_what_moves_in_every_frame_is_not_interpolated(t) -> void:
+	var main: Node3D = await t.scene("res://main.tscn")
+	for kind: Array in [[Node3D.new(), CharacterBody3D.new(), BcCamera3D.new()], [Node2D.new(), CharacterBody2D.new(), BcCamera2D.new()]]:
+		var camera: Node = kind[2]
+		for i in 2:
+			main.add_child(kind[i])
+		main.add_child(camera)
+		camera.target = kind[0]
+		await t.frames(2)
+		t.eq(camera.is_physics_interpolated(), false)
+		camera.target = kind[1]
+		await t.frames(2)
+		t.eq(camera.physics_interpolation_mode, Node.PHYSICS_INTERPOLATION_MODE_INHERIT)
