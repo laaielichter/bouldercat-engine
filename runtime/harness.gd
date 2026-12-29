@@ -61,6 +61,12 @@ func _start() -> void:
 	if mode == "check":
 		_check()
 		return
+	if mode == "facts": # For changing a scene.
+		var path := str(job.get("load", ""))
+		if path and ResourceLoader.load(path, "PackedScene") == null:
+			_send({"event": "problem", "code": "not_loaded", "message": "The engine can't load the scene with these changes (%s)." % path})
+		_finish({} if path else {"facts": _facts()})
+		return
 	await process_frame
 	if DisplayServer.get_name() == "headless":
 		# Without a window the size would be 64 x 64, and everything that is placed by the size of the screen ends up wrong.
@@ -216,6 +222,20 @@ func _facts() -> Dictionary:
 	var classes := {}
 	var names := []
 	var types: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(str(job.types)))
+	var scripts := {}
+	var files := PackedStringArray()
+	_files("res://", ["gd"], files)
+	for path in files:
+		var script := load(path) as GDScript
+		if script == null or not script.can_instantiate() and not script.is_abstract():
+			continue
+		var methods := _names(script.get_script_method_list())
+		scripts[path] = {
+			"name": script.get_global_name(), "base": script.get_instance_base_type(), "properties": _property_types(script.get_script_property_list()), "parent": script.get_base_script().resource_path if script.get_base_script() else "",
+			"signals": _names(script.get_script_signal_list()), "methods": methods, "own_set": methods.has("_set") or methods.has("_get_property_list"),
+		}
+		if mode == "facts" and script.get_instance_base_type() not in types:
+			types[str(script.get_instance_base_type())] = [] # A script can be named instead of a class.
 	for type: String in types:
 		if not ClassDB.class_exists(type) or not ClassDB.can_instantiate(type):
 			names = Array(ClassDB.get_class_list()) # To say what was meant.
@@ -234,19 +254,7 @@ func _facts() -> Dictionary:
 		classes[type] = {"parents": parents, "properties": properties, "signals": _names(object.get_signal_list()), "methods": _names(object.get_method_list())}
 		if not object is RefCounted:
 			object.free()
-	var scripts := {}
-	var files := PackedStringArray()
-	_files("res://", ["gd"], files)
-	for path in files:
-		var script := load(path) as GDScript
-		if script == null or not script.can_instantiate() and not script.is_abstract():
-			continue
-		var methods := _names(script.get_script_method_list())
-		scripts[path] = {
-			"name": script.get_global_name(), "base": script.get_instance_base_type(), "properties": _property_types(script.get_script_property_list()),
-			"signals": _names(script.get_script_signal_list()), "methods": methods, "own_set": methods.has("_set") or methods.has("_get_property_list"),
-		}
-	return {"classes": classes, "scripts": scripts, "names": names}
+	return {"classes": classes, "scripts": scripts, "names": names, "files": files, "actions": InputMap.get_actions()}
 
 
 func _names(list: Array[Dictionary]) -> Dictionary:

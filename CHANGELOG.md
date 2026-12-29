@@ -38,6 +38,12 @@ Added for large games:
   place, no more jolts between clips, clips play up to 1.2 times as fast to reach a speed, and looking for a moment is faster.
 - What to use for each function of Unreal Engine 5, and what is missing: `docs/unreal.md`.
 
+Making games:
+
+- `tree` shows the nodes of a scene in a few lines, and `scene` changes a scene: add, set, move, remove and connect, all or
+  nothing. `input` lists and writes input actions. See `docs/writing-games.md`.
+- `check` warns about paths of nodes and names of input actions in scripts that lead nowhere.
+
 Playing and testing:
 
 - A step of `play` can last `until` something holds, and `expect` checks the game.
