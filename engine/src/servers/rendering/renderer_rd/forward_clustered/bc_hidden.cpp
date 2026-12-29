@@ -18,7 +18,7 @@ using namespace RendererRD;
 
 static BcSwitch hidden_switch("hidden", true);
 static BcSwitch depth_switch("hidden_depth", true);
-static BcSwitch clusters_switch("clusters", true);
+static BcSwitch clusters_switch("clusters", false);
 static BcSwitch cluster_detail_switch("cluster_detail", true);
 static BcSwitch cluster_test_switch("cluster_test", true); // Off: draw in clusters, but leave nothing out. To look for faults.
 

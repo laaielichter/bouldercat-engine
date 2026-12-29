@@ -14,10 +14,10 @@ Engine:
 - DLSS Ray Reconstruction: NVIDIA smooths the rays. Off by default, and not yet tried on a real graphics card:
   `docs/engine/nvidia.md`.
 - Triangle clusters, the idea of Nanite: heavy meshes are split into groups of triangles, and the graphics card skips the hidden
-  ones and draws far ones coarser. Not yet tried on a real graphics card: `docs/engine/clusters.md`.
+  ones and draws far ones coarser. Off by default, and not yet tried on a real graphics card: `docs/engine/clusters.md`.
 - Repaired: a changed mesh or buffer could be read before it was written, when Godot changed the order of its commands.
 - On NVIDIA cards SSAO, SSIL, SSR and contact shadows can be worked out while the sun shadows are drawn, with the same picture.
-  Switch `compute_queue`: `docs/engine/overview.md`.
+  Off by default, and not yet tried on a real graphics card. Switch `compute_queue`: `docs/engine/overview.md`.
 - Anti-Lag 2 of AMD, for a shorter time between the mouse and the picture. Off by default, needs no files, and not yet tried on
   a real graphics card: `docs/engine/upscalers.md`.
 - `graphics` turns on DLSS, FSR, XeSS, extra frames, Reflex, Anti-Lag 2 and ray tracing by command, and tells what really runs on this

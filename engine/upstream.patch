@@ -8725,7 +8725,7 @@ index 088edc830d25336447d5c66b6cda73d1e425a0bf..94403ba58678187dd0a256101118fa6c
  		}
  	}
 diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
-index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..c9b670752785cdd15a0e1c7f810d50bb69082c8f 100644
+index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..7caa093071f90b0df49e967cc76f8f41071d7496 100644
 --- a/servers/rendering/rendering_device.cpp
 +++ b/servers/rendering/rendering_device.cpp
 @@ -32,6 +32,7 @@
@@ -9532,7 +9532,7 @@ index eceb8b7ab6746bab452cf902dd053fed9d5bf97b..c9b670752785cdd15a0e1c7f810d50bb
  	frames[frame].timestamp_count++;
  }
  
-+static BcSwitch alongside_switch("compute_queue", true);
++static BcSwitch alongside_switch("compute_queue", false);
 +
 +void RenderingDevice::_make_alongside_queue() {
 +	// Only for the device that draws the game. A separate queue only pays off, and is only tried, on NVIDIA. BOULDERCAT_COMPUTE_QUEUE_TEST=1 is for

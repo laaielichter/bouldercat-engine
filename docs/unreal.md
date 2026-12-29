@@ -11,7 +11,7 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 
 | Unreal | Here | State |
 |---|---|---|
-| Nanite | meshes get coarser with distance by themselves on import; Bouldercat Engine splits heavy meshes into clusters, and picks and skips them on the graphics card: `docs/engine/clusters.md`. No streaming from disk, not for shadows, and not yet tried on a real card | Partly |
+| Nanite | meshes get coarser with distance by themselves on import; Bouldercat Engine splits heavy meshes into clusters, and picks and skips them on the graphics card: `docs/engine/clusters.md`. No streaming from disk, not for shadows, off by default, and not yet tried on a real card | Partly |
 | Lumen | `Environment.sdfgi_enabled` for large worlds, `VoxelGI` for rooms, `LightmapGI` baked; `ssr_enabled`, `ssil_enabled`. Coarser, and slower to follow changes | Partly |
 | MegaLights | clustered lights in Forward+: many lamps, but few with shadows | Partly |
 | Virtual Shadow Maps | cascades; Bouldercat Engine leaves out what casts no visible shadow | Partly |

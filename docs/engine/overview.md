@@ -11,10 +11,10 @@ game depends on what it draws, so measure it (`docs/measuring.md`).
 - **Shadows of the sun**: objects that can't cast a shadow on anything visible are left out, soft shadows read less.
 - **MultiMesh**: only instances on screen are drawn, when the shader allows it. See `docs/engine/instance-culling.md`.
 - **Hidden objects**: the GPU skips what is completely behind something else. See `docs/engine/hidden-objects.md`.
-- **Compute queue**: on NVIDIA cards SSAO, SSIL, SSR and contact shadows are worked out while the sun shadows are drawn, on a
-  second queue of the graphics card. Switch `compute_queue`. It starts at 1.5 million pixels. To test it on any card, set
-  `BOULDERCAT_COMPUTE_QUEUE_TEST=1`; with `--gpu-profile` the engine tells how the frame was split.
-- **Triangle clusters**: of a heavy mesh the GPU draws only the groups of triangles that can be seen, and far ones coarser. See
+- **Compute queue**, off by default: on NVIDIA cards SSAO, SSIL, SSR and contact shadows are worked out while the sun shadows are drawn, on a
+  second queue of the graphics card. Switch `compute_queue`, not yet tried on a real graphics card. It starts at 1.5 million pixels. To test it on any card, set
+  `BOULDERCAT_COMPUTE_QUEUE=1` and `BOULDERCAT_COMPUTE_QUEUE_TEST=1`; with `--gpu-profile` the engine tells how the frame was split.
+- **Triangle clusters**, off by default: of a heavy mesh the GPU draws only the groups of triangles that can be seen, and far ones coarser. See
   `docs/engine/clusters.md`.
 - **Large worlds on the processor**: objects outside the camera and the sun shadow are skipped 8 planes at a time, and lamps
   without a shadow no longer look for the objects around them.

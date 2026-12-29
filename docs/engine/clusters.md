@@ -6,7 +6,8 @@ graphics card choose per group: skip it, or draw it as coarse as nobody can see.
 
 ## What you have to do
 
-Nothing. It works on every mesh of 2000 triangles or more that is drawn often enough, also on meshes that a script made.
+Turn it on: `BOULDERCAT_CLUSTERS=1` in the environment, or a line `clusters=on` in `bouldercat.cfg` next to the engine. It is off
+by default, because it never ran on a real graphics card. Then it works on every mesh of 2000 triangles or more that is drawn often enough, also on meshes that a script made.
 Nothing is baked and no files are added. Until the groups of a mesh are ready, a few frames later, it is drawn as usual.
 
 How coarse it may get follows `Viewport.mesh_lod_threshold`, the same setting as for Godot's own levels of detail. A lower
@@ -38,7 +39,7 @@ drawn, where it was 2.6 million, in software and without a claim about speed. A 
 
 ```sh
 ./bouldercat bench my_game --compare clusters
-./bouldercat bench my_game --compare cluster_detail
+BOULDERCAT_CLUSTERS=1 ./bouldercat bench my_game --compare cluster_detail
 ```
 
 `--gpu-profile` prints how many triangles were left.
@@ -50,5 +51,5 @@ skipped, so a missing part that comes back was skipped wrongly), `clusters` (eve
 
 - The picture is not exactly the same with `cluster_detail`: edges of round things can differ by a pixel, as with Godot's own
   levels of detail.
-- On a graphics card in software, such as lavapipe in a container, clusters are off. The version we tried counts draws wrongly.
-  `BOULDERCAT_CLUSTERS=1` turns them on anyway.
+- On a graphics card in software, such as lavapipe in a container, the version we tried counts draws wrongly. There only
+  `BOULDERCAT_CLUSTERS=1` turns clusters on, not `bouldercat.cfg`.

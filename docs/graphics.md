@@ -34,7 +34,7 @@ The files of NVIDIA, AMD and Intel are not part of the engine. Those two pages t
 ```
 
 - `on` is what happened in the game, not what was asked. `why` tells more, also when it is on.
-- `clusters` is there too: heavy meshes in groups of triangles, on by itself. See `docs/engine/clusters.md`.
+- `clusters` is there too: heavy meshes in groups of triangles, off by default. See `docs/engine/clusters.md`.
 - `not_running` is a warning: you chose something that this computer can't do. On another computer it may work, so the choice stays.
 - `nothing_for_rays`: ray tracing replaces the effects of the `Environment`, so turn on at least one of those.
 - NVIDIA makes no extra frames while the window is not in front.

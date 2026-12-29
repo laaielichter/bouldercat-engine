@@ -147,7 +147,7 @@ changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
 - Shadows of the sun, large groups of objects, and shaders cost less work, mostly with exactly the same image.
 - What is completely hidden behind something else is skipped by the graphics card.
 - Heavy meshes are split into [groups of triangles](docs/engine/clusters.md). The graphics card skips the hidden ones and draws
-  far ones coarser. Not yet tried on a real card.
+  far ones coarser. Off by default, and not yet tried on a real card.
 - Calls between scripts take a shorter way.
 - Shaders are built beside the game and remembered, against stutter.
 - On Windows with an NVIDIA RTX card: DLSS, DLAA, Frame Generation and Reflex, with

@@ -264,12 +264,12 @@
   },
   {
    "name": "clusters",
-   "default": true,
+   "default": false,
    "group": "triangles",
    "platform": "vulkan",
    "startup_only": true,
    "image": "same",
-   "what": "Splits heavy meshes into groups of at most 128 triangles, so the graphics card can skip the hidden and turned away parts of a mesh. Only in Forward+. See docs/engine/clusters.md."
+   "what": "Off until it is measured on real graphics cards. Splits heavy meshes into groups of at most 128 triangles, so the graphics card can skip the hidden and turned away parts of a mesh. Only in Forward+. See docs/engine/clusters.md."
   },
   {
    "name": "cluster_detail",
@@ -318,12 +318,12 @@
   },
   {
    "name": "compute_queue",
-   "default": true,
+   "default": false,
    "group": "light",
    "platform": "vulkan",
    "startup_only": false,
    "image": "same",
-   "what": "On NVIDIA cards, works out SSAO, SSIL, SSR and contact shadows on the compute queue while the sun shadows are drawn. Only in Forward+, from 1.5 million pixels, and not together with ray tracing."
+   "what": "Off until it is measured on real graphics cards. On NVIDIA cards, works out SSAO, SSIL, SSR and contact shadows on the compute queue while the sun shadows are drawn. Only in Forward+, from 1.5 million pixels, and not together with ray tracing."
   },
   {
    "name": "low_latency",
