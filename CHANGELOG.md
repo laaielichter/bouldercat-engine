@@ -10,6 +10,7 @@ First version, experimental.
 - Templates: 2d, 3d, world and balance.
 - A game made with `new` starts with the logo of Bouldercat, also on the official Godot. See `docs/writing-games.md`.
 
+- An example, `examples/downhill`: a finished game made by an agent, with a script that plays it. It can be played on the website.
 - An npm package, version 0.1.0: `npx bouldercat <command>`. See `docs/npm.md`.
 
 Added for every computer:
@@ -33,6 +34,8 @@ Added for large games:
 - `BcCrowd.dress()`: a crowd of models with a skeleton, simpler far away. Its colors are now right in the Compatibility renderer.
 - `BcFlow`: water that runs down hills, fills hollows and breaks through dams: `docs/open-worlds.md`.
 - `BcMotion`: characters that move with recorded clips, without a state machine: `docs/gameplay.md`.
+- `BcBvh` reads recorded movements from `.bvh` files. `BcMotion`, tried with 11 minutes of them: feet that stand stay in their
+  place, no more jolts between clips, clips play up to 1.2 times as fast to reach a speed, and looking for a moment is faster.
 - What to use for each function of Unreal Engine 5, and what is missing: `docs/unreal.md`.
 
 Playing and testing:

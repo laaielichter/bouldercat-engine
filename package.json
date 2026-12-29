@@ -9,6 +9,7 @@
     "type": "git",
     "url": "git+https://github.com/laaielichter/bouldercat-engine.git"
   },
+  "mcpName": "io.github.laaielichter/bouldercat",
   "license": "MIT",
   "author": "laaielichter (https://github.com/laaielichter)",
   "bin": {

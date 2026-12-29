@@ -11,7 +11,7 @@ What works is in `README.md`. This is what comes next, in this order. Nothing he
 - [x] Movement in one picture, and finding texts and buttons that can't be read or clicked
 - [x] Mistakes in scenes that Godot passes over in silence are errors, with file and line
 - [ ] A fresh agent of each kind builds a small game with only this repository; whatever it gets stuck on is repaired.
-      Done with Claude, on Linux without a graphics card.
+      Done with Claude, on Linux without a graphics card. gpt-6-astra did the tasks, not yet a game of its own.
 - [x] Exporting a finished game with one command, for Windows, Linux and the web
 - [ ] The same for macOS and Android
 - [ ] Changing scenes through commands, for models that make mistakes in `.tscn` files

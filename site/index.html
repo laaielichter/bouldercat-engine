@@ -8,8 +8,8 @@
 <link rel="canonical" href="https://laaielichter.github.io/bouldercat-engine/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://laaielichter.github.io/bouldercat-engine/">
-<meta property="og:title" content="Bouldercat Engine">
-<meta property="og:description" content="A game engine made for AI agents. Based on Godot 4.8, MIT licensed.">
+<meta property="og:title" content="Bouldercat Engine: a game engine made for AI agents">
+<meta property="og:description" content="Make, test and play games through one command, with answers in JSON. Free, MIT licensed, based on Godot 4.8. Play a game an agent made.">
 <meta property="og:image" content="https://laaielichter.github.io/bouldercat-engine/img/social.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
@@ -109,14 +109,14 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 <header class="band hero">
 <nav aria-label="Main">
 <a class="brand" href="#top" id="top">Bouldercat Engine</a>
-<a href="#play">Play</a><a href="#errors">Errors</a><a href="#engine">Engine</a><a href="#start">Start</a><a href="#join">Join in</a>
+<a href="#game">Game</a><a href="#play">Play</a><a href="#errors">Errors</a><a href="#engine">Engine</a><a href="#start">Start</a><a href="#join">Join in</a>
 <a class="keep" href="https://github.com/laaielichter/bouldercat-engine">GitHub</a>
 </nav>
 <div class="open">
 <div class="words">
 <h1>A game engine made for AI agents</h1>
 <p>Make, test, play and measure games through one command. Every answer is JSON that says what went wrong, and where. Based on Godot 4.8.</p>
-<div class="row"><a class="button full" href="#start">Make a game</a><a class="button" href="https://github.com/laaielichter/bouldercat-engine/blob/main/AGENTS.md">The page for agents</a></div>
+<div class="row"><a class="button full" href="#start">Make a game</a><a class="button" href="#game">Play one an agent made</a></div>
 </div>
 <div class="stage">
 <svg viewBox="0 0 640 500" role="img" aria-label="A cat's head slides left and right to keep a pole upright on top of it">
@@ -132,6 +132,18 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 </div>
 </header>
 <main>
+<section class="band" id="game">
+<div class="halves">
+<a id="cover" href="downhill/"><img src="img/downhill.webp" width="960" height="540" style="display:block;width:100%;height:auto;border-radius:1rem" alt="A white cat stands on a boulder that rolls over striped orange hills"></a>
+<div>
+<h2>An agent made this game</h2>
+<p>A cat, a boulder and an avalanche. Claude wrote every line, shape and sound with the commands on this page, and played it to see whether it was right. No editor was opened.</p>
+<div class="row"><a class="button full" href="downhill/">Play it here</a><a class="button" href="https://github.com/laaielichter/bouldercat-engine/tree/main/examples/downhill">See the source</a></div>
+<p class="small" style="margin-top:1rem">One button: space, mouse or finger. It loads about 10 MB. It runs on Godot (<a href="https://github.com/laaielichter/bouldercat-engine/blob/main/licenses/godot.txt">MIT license</a>).</p>
+</div>
+</div>
+</section>
+
 <section class="band replay" id="play">
 <h2>The game waits for the agent</h2>
 <p>Between two steps the game stands still. Thinking for a minute costs the game no time, so a slow model can play a fast game. This is a real session in the 3D template: walk to the light.</p>
@@ -181,7 +193,7 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 <div><dt>Learns</dt><dd>An environment with <code>reset</code> and <code>step</code>, and a trainer that needs no packages.</dd></div>
 <div><dt>Has a small context window</dt><dd><code>docs</code> with a few words returns only the sections that fit the question, and <code>api</code> looks up one function of Godot, offline.</dd></div>
 </dl>
-<p class="after small">So far it was built and tried with Claude only. A new agent with nothing but this repository made a small game and taught a network to play it.</p>
+<p class="after small">Claude, with nothing but this repository, made a small game and taught a network to play it. gpt-6-astra solved all eight <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/results/README.md">game tasks</a> in Codex, one try each. Small local models haven't been tried yet.</p>
 </section>
 
 <section class="band" id="computers">
@@ -237,18 +249,15 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 <div class="halves">
 <div>
 <h2>Make a game</h2>
-<p>You need Python 3.10 or newer, and Git. On Windows, write <code>py bouldercat</code> instead of <code>./bouldercat</code>.</p>
-<p>With Node.js you can skip Git, and write <code>npx bouldercat</code> instead. <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/npm.md">The npm package</a></p>
+<p>It is free. You need Python 3.10 or newer, and Node.js. <a href="https://github.com/laaielichter/bouldercat-engine#try-it">With Git instead of Node.js</a></p>
 <p>Or give your agent the repository and say: <strong>read AGENTS.md and make a game.</strong></p>
 <p>This is experimental. There are no ready-made downloads of the engine yet, and frame rates on ordinary computers haven't been measured. <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/ROADMAP.md">What comes next</a></p>
 </div>
 <div>
-<div class="paper"><pre id="commands">git clone https://github.com/laaielichter/bouldercat-engine
-cd bouldercat-engine
-./bouldercat setup
-./bouldercat new my_game --template 3d
-./bouldercat test my_game
-./bouldercat shot my_game</pre></div>
+<div class="paper"><pre id="commands">npx bouldercat setup
+npx bouldercat new my_game --template 3d
+npx bouldercat test my_game
+npx bouldercat shot my_game</pre></div>
 <button class="button" id="copy" type="button">Copy the commands</button>
 </div>
 </div>

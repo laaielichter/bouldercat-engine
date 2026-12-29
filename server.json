@@ -1,0 +1,34 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.laaielichter/bouldercat",
+  "title": "Bouldercat Engine",
+  "description": "Make, test, play and export games. A game engine for AI agents, based on Godot 4.8.",
+  "websiteUrl": "https://laaielichter.github.io/bouldercat-engine/",
+  "repository": {
+    "url": "https://github.com/laaielichter/bouldercat-engine",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "bouldercat",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        },
+        {
+          "type": "named",
+          "name": "--root",
+          "value": ".",
+          "description": "The folder with your games"
+        }
+      ]
+    }
+  ]
+}

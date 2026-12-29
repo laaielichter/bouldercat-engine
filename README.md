@@ -2,38 +2,67 @@
 
 <h1 align="center">Bouldercat Engine</h1>
 
-<p align="center">A game engine made for AI agents. Based on Godot 4.8, MIT licensed, for every kind of game.</p>
+<p align="center">The free game engine made for AI coding agents. One command, answers in JSON, no editor to click in.<br>Based on Godot 4.8, for every kind of game and every model.</p>
 
-<p align="center"><a href="https://laaielichter.github.io/bouldercat-engine/"><b>Website, with a neural network that plays live</b></a> · <a href="AGENTS.md">For agents</a> · <a href="#try-it">Try it</a> · <a href="#join-in">Join in</a></p>
+<p align="center">
+<a href="https://github.com/laaielichter/bouldercat-engine/actions/workflows/ci.yml"><img src="https://github.com/laaielichter/bouldercat-engine/actions/workflows/ci.yml/badge.svg?branch=main" alt="Tests"></a>
+<a href="https://www.npmjs.com/package/bouldercat"><img src="https://img.shields.io/npm/v/bouldercat?label=npm&color=d9572b" alt="Version on npm"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-d9572b" alt="MIT license"></a>
+<a href="docs/mcp.md"><img src="https://img.shields.io/badge/MCP-server-d9572b" alt="MCP server"></a>
+<a href="docs/engine/overview.md"><img src="https://img.shields.io/badge/based%20on-Godot%204.8-d9572b" alt="Based on Godot 4.8"></a>
+</p>
 
-An agent is the first user here, and people watch along. Everything works through one command, without a click, and every
-answer is JSON with the cause and the place of a problem. Nothing depends on one company or model: it is a plain command
-line, plain text files and open standards.
+<p align="center"><a href="https://laaielichter.github.io/bouldercat-engine/downhill/"><b>Play a game an agent made</b></a> · <a href="https://laaielichter.github.io/bouldercat-engine/">Website</a> · <a href="AGENTS.md">For agents</a> · <a href="#try-it">Try it</a> · <a href="#join-in">Join in</a></p>
 
-![An agent walks to the light in seven pictures. Each shows the step it sent and the state the game answered.](https://laaielichter.github.io/bouldercat-engine/img/play.gif)
+<p align="center"><a href="https://laaielichter.github.io/bouldercat-engine/downhill/"><img src="https://laaielichter.github.io/bouldercat-engine/img/downhill.gif" alt="A white cat on a boulder rolls over orange hills, flies from the tops and catches fish" width="640"></a></p>
 
-*A real session with `play`. The game stands still until the agent sends the next step, so a slow model can play a fast game.*
-
-> **Experimental.** There are no ready-made downloads of the engine yet, and speed hasn't been measured on ordinary
-> computers. What was tested, and how, is [below](#what-was-tested).
+*Claude made this game with the commands below: every line, shape and sound, without opening an editor. In the picture
+[a short script](examples/downhill/agent.py) plays it through `play`. [The source](examples/downhill)*
 
 ## Try it
 
-You need Python 3.10 or newer.
+You need Python 3.10 or newer. With Node.js:
+
+```sh
+npx bouldercat setup                        # the official Godot 4.8, checked by checksum
+npx bouldercat new my_game --template 3d    # or 2d, world, balance
+npx bouldercat test my_game
+```
+
+Or with Git, and `./bouldercat` instead of `npx bouldercat` (on Windows `py bouldercat`):
 
 ```sh
 git clone https://github.com/laaielichter/bouldercat-engine
 cd bouldercat-engine
-./bouldercat setup                          # the official Godot 4.8, checked by checksum
-./bouldercat new my_game --template 3d
-./bouldercat test my_game
-./bouldercat play my_game --steps '[{"frames": 60, "actions": ["move_forward"], "image": true}]'
+./bouldercat setup
 ```
 
-With Node.js you can skip Git, and write `npx bouldercat <command>` instead: [the npm package](docs/npm.md). You still need
-Python.
+Then tell your agent: *read AGENTS.md and make a game*. Or give it the tools through MCP:
 
-On Windows, write `py bouldercat` instead of `./bouldercat`. Giving this to an agent? Say: *read AGENTS.md and make a game*.
+```sh
+claude mcp add bouldercat -- npx -y bouldercat mcp --root .
+codex mcp add bouldercat -- npx -y bouldercat mcp --root .
+```
+
+[Other programs](docs/mcp.md) · [About the npm package](docs/npm.md)
+
+> **Experimental.** There are no ready-made downloads of the engine itself yet, and speed hasn't been measured on ordinary
+> computers. What was tested, and how, is [below](#what-was-tested).
+
+## Why an engine for agents
+
+- **An agent can't see a red line in an editor.** `check` gives every error with file, line and a hint, also the mistakes in
+  scenes that Godot passes over in silence.
+- **A model thinks slower than a game runs.** With `play` the game stands still until the next step, so a slow model can play
+  a fast game.
+- **"It should work now" is not a test.** The agent looks at pictures, plays its own game, and keeps a game that went well as
+  a test.
+- **You are not tied to anyone.** A plain command line, plain text files and open standards. No account, and nothing is sent
+  anywhere.
+
+![An agent walks to the light in seven pictures. Each shows the step it sent and the state the game answered.](https://laaielichter.github.io/bouldercat-engine/img/play.gif)
+
+*A real session with `play`: the agent sends a step, the game answers with its state, a reward and a picture.*
 
 ## For which agents
 
@@ -112,8 +141,7 @@ crowds, and a world that is loaded in cells ([more](docs/open-worlds.md)); thing
 | Bouldercat Engine on Windows | builds, draws the test scenes under Wine, and gives the same results for scripts as Godot; DLSS, Frame Generation and Reflex only against a stand-in for NVIDIA's files, FSR and XeSS with the real files; none of these on a real card |
 | Frame rate on real graphics cards | not published yet |
 | A new agent with only this repository | Claude wrote a small game by hand that passed `check`, `run` and its tests at the first attempt, and trained a network to play it; what it stumbled over is repaired |
-| Other models than Claude | gpt-6-astra solved all eight [tasks](docs/tasks.md), with one try for each: [results](results/README.md) |
-| Small local models | not tested yet; tell us how it goes |
+| Other models | gpt-6-astra solved all eight [tasks](docs/tasks.md), one try each, in Codex on Windows: [results](results/README.md). Small local models are not tested yet |
 
 ## Join in
 
@@ -121,8 +149,8 @@ Everything here is open source, and work done with any model, or by hand, is wel
 
 - Pick a [good first issue](https://github.com/laaielichter/bouldercat-engine/labels/good%20first%20issue).
 - Let your agent make a game with only this repository, and
-  [tell us where it got stuck](https://github.com/laaielichter/bouldercat-engine/issues/12). So far this was only done
-  with Claude, so a report about another model is new.
+  [tell us where it got stuck](https://github.com/laaielichter/bouldercat-engine/issues/12). Small local
+  models haven't been tried yet.
 - Measure on your own graphics card with `bench`. There are no published measurements yet.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) is one short page. Say which model did the work and what you tested.

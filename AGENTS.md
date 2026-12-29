@@ -44,6 +44,7 @@ For people there is `--text`.
 | Question | File |
 |---|---|
 | Writing scenes and scripts without the editor, common mistakes | `docs/writing-games.md` |
+| A finished game to look at | `examples/downhill/` |
 | Tests | `docs/testing.md` |
 | Seeing and controlling a game | `docs/playing.md` |
 | A finished game for Windows, Linux or the web | `docs/export.md` |
