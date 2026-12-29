@@ -25,7 +25,7 @@ You need Python 3.10 or newer. With Node.js:
 
 ```sh
 npx bouldercat setup                        # the official Godot 4.8, checked by checksum
-npx bouldercat new my_game --template 3d    # or 2d, world, balance
+npx bouldercat new my_game --template 3d    # or 2d, platformer, world, balance
 npx bouldercat test my_game
 ```
 
@@ -123,6 +123,14 @@ changes for speed, each with a switch. Projects of Godot 4.8 open unchanged.
 
 A 3D game made with `new` measures the processor and the graphics card of the player while it runs, and fits resolution and
 shadows to the refresh rate of the screen. It works in the official Godot too. [More](docs/every-computer.md)
+
+## Games to start from
+
+<a href="https://laaielichter.github.io/bouldercat-engine/platformer/"><img src="site/img/platformer.webp" alt="An orange cat runs and jumps over gaps, spikes and purple creatures to a flag, before hills in the evening sun" width="560"></a>
+
+`new my_game --template platformer` gives a [platform game](docs/platform-games.md) in which jumping already feels good, with a level that is
+written as text. In the picture a test plays it to the end, from text alone. [Play it yourself](https://laaielichter.github.io/bouldercat-engine/platformer/).
+The other templates are `2d`, `3d`, `world` and `balance`.
 
 ## Large worlds, and what Unreal has
 

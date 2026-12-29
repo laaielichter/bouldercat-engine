@@ -7,11 +7,14 @@ First version, experimental.
 - Engine: Godot 4.8 with changes for shadows, MultiMesh, shaders, motion, processors and NVIDIA RTX. See
   `docs/engine/overview.md`.
 - `./bouldercat`: doctor, setup, build, new, check, run, test, shot, bench, play, train, features, docs and mcp.
-- Templates: 2d, 3d, world and balance.
+- Templates: 2d, platformer, 3d, world and balance.
 - A game made with `new` starts with the logo of Bouldercat, also on the official Godot. See `docs/writing-games.md`.
 
 - An example, `examples/downhill`: a finished game made by an agent, with a script that plays it. It can be played on the website.
 - An npm package, version 0.1.0: `npx bouldercat <command>`. See `docs/npm.md`.
+
+- Template `platformer`: a game from the side with jumping that feels good, enemies, coins, lanterns and a finish. Its level is
+  text in a script, and `agent_state()` gives the part around the player as text too: `docs/platform-games.md`.
 
 Added for finding mistakes:
 
