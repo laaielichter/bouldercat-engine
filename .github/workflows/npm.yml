@@ -1,29 +1,98 @@
-name: npm
+name: Release
 
-# Publishes the version in package.json, started by hand. npm trusts this file ("trusted publisher" in the settings of the
-# package), so there is no password or token anywhere.
+# Once a day, or started by hand: what is new on main and passed every test becomes a version, on GitHub, on npm and in the MCP
+# Registry. tools/release.py chooses the number. What went wrong the day before is done again, and nothing is done twice.
+#
+# npm trusts this file by its name ("trusted publisher" in the settings of the package), and the registry trusts this repository,
+# so there is no password or token anywhere. Don't rename it.
 on:
+  schedule:
+    - cron: "23 4 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: npm
 
 jobs:
-  publish:
-    if: github.ref == 'refs/heads/main'
+  release:
+    if: github.ref == 'refs/heads/main' && github.repository == 'laaielichter/bouldercat-engine'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Find the newest commit on main that passed every test
+        id: tested
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ steps.tested.outputs.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - run: python3 -m unittest discover -s tests -k Repository -k WithoutEngine
-      - run: npm publish --access public
+      - name: Give what is new a number, on main and as a tag
+        run: |
+          version=$(python3 tools/release.py prepare)
+          [ -n "$version" ] || exit 0
+          python3 -m unittest discover -s tests -k Repository -k WithoutEngine
+          git config user.name laaielichter
+          git config user.email laaielichter@users.noreply.github.com
+          git commit --quiet --allow-empty --all --message "Version $version"
+          git tag "v$version"
+          remote="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          for try in 1 2 3; do # Somebody may have changed main meanwhile.
+            git fetch --quiet origin main
+            git checkout --quiet --detach origin/main
+            git merge --quiet --no-edit "v$version"
+            git push --quiet --atomic "$remote" HEAD:refs/heads/main "refs/tags/v$version" && exit 0
+          done
+          exit 1
+      - name: Go to the last version
+        id: last
+        run: |
+          tag=$(git tag --list 'v*' --sort=-version:refname | head -n 1)
+          [ -n "$tag" ]
+          git checkout --quiet --detach "$tag"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+      - name: GitHub
+        env:
+          VERSION: ${{ steps.last.outputs.version }}
+        run: |
+          gh release view "v$VERSION" > /dev/null 2>&1 && exit 0
+          python3 tools/release.py notes > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --verify-tag --title "Bouldercat $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+      - name: npm
+        env:
+          VERSION: ${{ steps.last.outputs.version }}
+        run: |
+          [ "$(npm view "bouldercat@$VERSION" version 2> /dev/null)" = "$VERSION" ] || npm publish --access public
+      - name: MCP Registry
+        env:
+          VERSION: ${{ steps.last.outputs.version }}
+        run: |
+          there="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.laaielichter%2Fbouldercat/versions/$VERSION"
+          curl -sf -o /dev/null "$there" && exit 0
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o publisher.tar.gz https://github.com/modelcontextprotocol/registry/releases/download/v1.8.53/mcp-publisher_linux_amd64.tar.gz
+          echo "b9517fc6841361743e14153002a62c0ffc1ec69e51579427cfcd7715bfa7edfa  publisher.tar.gz" | sha256sum --check
+          tar xzf publisher.tar.gz mcp-publisher
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          for try in 1 2 3 4 5; do # The registry looks on npm, where a new version takes a moment to appear.
+            "$RUNNER_TEMP/mcp-publisher" publish && exit 0
+            sleep 30
+          done
+          exit 1

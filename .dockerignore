@@ -1,0 +1,19 @@
+# The image holds only the tools. See Dockerfile.
+*
+!addons
+!bouldercat
+!docs
+!engine
+!examples
+!licenses
+!results
+!runtime
+!schemas
+!tasks
+!templates
+!tools
+!*.md
+!llms.txt
+**/.godot
+**/.bouldercat
+**/__pycache__

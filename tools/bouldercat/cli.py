@@ -14,7 +14,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from . import __version__, actions, api, docs, edit, engine, export, project, tasks
+from . import __version__, actions, api, connect, docs, edit, engine, export, project, tasks
 from .result import EXIT_USAGE, REPO, Result, Stop, usable_cores
 
 
@@ -131,6 +131,16 @@ def parser() -> Parser:
     p.add_argument("--shapes", action="store_true", help="draw the collision shapes in pictures")
     p.add_argument("--image-width", type=int, default=0, help="make pictures smaller")
     p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
+    p = add("debug", "Stop the game at a line: what every variable is there, who called it, and what the next lines change. Also stops at a script error.", True)
+    p.add_argument("--at", default="", metavar="PLACES", help="where to stop: player.gd:42, or player.gd:jump for the beginning of a function; several with commas (default: only at a script error)")
+    p.add_argument("--when", default="", metavar="CONDITION", help="only stop when this holds, such as 'health < 1 and state == \"run\"'")
+    p.add_argument("--watch", default="", metavar="NAMES", help="what else to tell, such as velocity.x,target.name")
+    p.add_argument("--hits", type=count, default=1, help="how many times to stop (default 1)")
+    p.add_argument("--trace", type=int, default=0, metavar="LINES", help="after each stop, go on line by line and tell what each line changed")
+    p.add_argument("--into", action="store_true", help="with --trace: also follow the functions that are called")
+    p.add_argument("--steps", default="", help="play the game like this meanwhile: a JSON list as for play")
+    p.add_argument("--test", default="", help="run the tests with this text in 'file:function' meanwhile, to see why one fails")
+    p.add_argument("--seconds", type=above_zero, default=5.0, help="game time without --steps or --test (default 5)")
     p = add("fuzz", "Play the game at random to find mistakes, and keep the shortest way to each one as a test.", True)
     p.add_argument("--minutes", type=above_zero, default=5.0, help="of game time, which passes faster than a clock (default 5)")
     p.add_argument("--no-keep", action="store_true", help="put what is found in .bouldercat/found instead of tests")
@@ -149,12 +159,14 @@ def parser() -> Parser:
     p.add_argument("--frames", type=count, default=1, help="frames of 1/60 s per decision (default 1)")
     p.add_argument("--max-steps", type=count, default=1000, help="decisions in one attempt (default 1000)")
     p.add_argument("--workers", type=int, default=0, help="games next to each other (default: one per processor thread that may be used)")
-    p.add_argument("--output", default="", help="default: <project>/policy.json")
-    for name in ("run", "shot", "bench", "play", "fuzz", "train"):
+    p.add_argument("--output", default="", help="default: <project>/policy.json. Written after every generation")
+    p.add_argument("--continue", dest="go_on", action="store_true", help="go on from what is in that file, with the same --axes, --observe, --hidden and --frames")
+    p.add_argument("--limit", type=float, default=0.0, help="seconds after which it stops and keeps what it has (default: none)")
+    for name in ("run", "shot", "bench", "play", "debug", "fuzz", "train"):
         commands.choices[name].add_argument("--scene", default="", help="res:// path (default: the main scene)")
-    for name in ("run", "test", "shot", "bench", "play", "fuzz", "train"):
+    for name in ("run", "test", "shot", "bench", "play", "debug", "fuzz", "train"):
         commands.choices[name].add_argument("--seed", type=int, default=1, help="seed of the random numbers (default 1)")
-    for name, size in (("shot", "1280x720"), ("bench", "1920x1080"), ("play", ""), ("fuzz", "")):
+    for name, size in (("shot", "1280x720"), ("bench", "1920x1080"), ("play", ""), ("debug", ""), ("fuzz", "")):
         commands.choices[name].add_argument("--size", default="" if name == "shot" else size, help=f"of the window (default {size or 'the size in project.godot'})" + ("; several, such as 1280x720,390x844, are looked at one by one" if name == "shot" else ""))
     p = add("task", "Small jobs of making a game, with a score, to compare agents, models and people.")
     p.add_argument("action", nargs="?", default="list", choices=["list", "start", "score", "run", "results"])
@@ -176,6 +188,10 @@ def parser() -> Parser:
     p.add_argument("words", nargs="+", help="CharacterBody2D, Node.add_child, move_and_slide, or words such as: play sound")
     p.add_argument("--limit", type=int, default=8)
     p.add_argument("--engine", help="path of the engine")
+    p = add("connect", "Make a game known to the program of an agent: AGENTS.md, and the MCP server in the file of that program.")
+    p.add_argument("project", nargs="?", default=".", help="folder with project.godot (default: this folder)")
+    p.add_argument("programs", nargs="*", help=f"one or more of: {', '.join(connect.PROGRAMS)}. Without a name: the list, and what to give another program")
+    p.add_argument("--engine", default="", help="path of the engine, when the server should use another than setup or build left behind")
     p = add("mcp", "Start the MCP server on stdin and stdout.")
     p.add_argument("--root", default=".", help="the only folder the server may touch (default: this folder)")
     p.add_argument("--engine", help="path of the engine")
@@ -246,6 +262,8 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         edit.tree(result, project.locate(a.project), a.scene, node=a.node, open_all=a.open)
     elif a.command == "scene":
         edit.scene(result, engine.find(a.engine)["path"], project.locate(a.project), a.scene, changes(a.edit), dry_run=a.dry_run, timeout=a.timeout)
+    elif a.command == "connect":
+        connect.connect(result, project.locate(a.project), a.programs, engine=a.engine)
     elif a.command == "move":
         from .move import move
 
@@ -271,6 +289,10 @@ def execute(a: argparse.Namespace, result: Result) -> None:
             project.bench(result, path, folder, rounds=a.rounds, compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, most=a.most, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, counts=a.counts, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":
             project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, timeout=a.timeout)
+        elif a.command == "debug":
+            from .debug import debug
+
+            debug(result, path, folder, at=words(a.at), when=a.when, watch=words(a.watch), hits=a.hits, trace=max(0, a.trace), into=a.into, steps=steps(a.steps), test=a.test, seconds=a.seconds, scene=a.scene, seed=a.seed, size=a.size, timeout=a.timeout)
         elif a.command == "fuzz":
             from .fuzz import fuzz
 
@@ -283,7 +305,7 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         elif a.command == "train":
             from .train import train
 
-            train(result, path, str(folder), axes=words(a.axes), observe=words(a.observe), hidden=[int(n) for n in numbers(a.hidden, ordered=False)], population=max(5, a.population), generations=max(1, a.generations), episodes=max(1, a.episodes), goal=a.goal, frames=a.frames, max_steps=a.max_steps, workers=a.workers, seed=a.seed, scene=a.scene, output=a.output, timeout=a.timeout)
+            train(result, path, str(folder), axes=words(a.axes), observe=words(a.observe), hidden=[int(n) for n in numbers(a.hidden, ordered=False)], population=max(5, a.population), generations=max(1, a.generations), episodes=max(1, a.episodes), goal=a.goal, frames=a.frames, max_steps=a.max_steps, workers=a.workers, seed=a.seed, scene=a.scene, output=a.output, timeout=a.timeout, go_on=a.go_on, limit=a.limit)
 
 
 def words(text: str) -> list[str]:
