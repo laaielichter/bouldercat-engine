@@ -453,7 +453,7 @@ def run(result: Result, engine: str, project: Path, *, seconds: float, scene: st
 def shot(result: Result, engine: str, project: Path, *, size: str, **options: Any) -> None:
     sizes = [s.strip() for s in size.split(",")]
     if len(sizes) == 1:
-        return _shot(result, engine, project, size=size, **options)
+        return _shot(result, engine, project, size=size or "1280x720", size_was_asked=bool(size), **options)
     if options.get("baseline"):
         raise Stop("usage", "--baseline goes together with one --size.", exit_code=2)
     answers = []
@@ -467,7 +467,7 @@ def shot(result: Result, engine: str, project: Path, *, size: str, **options: An
     result.problems += together(answers, "size")
 
 
-def _shot(result: Result, engine: str, project: Path, *, moments: list[float], strip: bool = False, describe: bool = False, baseline: str = "", tolerance: float = 0.1, output: str, size: str, name: str = "", shapes: bool = False, scene: str, seed: int, renderer: str, timeout: float) -> None:
+def _shot(result: Result, engine: str, project: Path, *, moments: list[float], strip: bool = False, describe: bool = False, baseline: str = "", tolerance: float = 0.1, output: str, size: str, size_was_asked: bool = True, name: str = "", shapes: bool = False, scene: str, seed: int, renderer: str, timeout: float) -> None:
     if strip and (describe or baseline):
         raise Stop("usage", "--strip doesn't go together with --describe or --baseline.", exit_code=2)
     if baseline:
@@ -480,7 +480,7 @@ def _shot(result: Result, engine: str, project: Path, *, moments: list[float], s
         path = path.with_name(f"{path.stem}_%d{path.suffix}")
     if name:
         path = path.with_name(f"{path.stem}_{name}{path.suffix}")
-    job = {"mode": "shot", "moments": moments, "strip": strip, "describe": describe or bool(baseline), "baseline": baseline, "output": str(path), "scene": scene, "seed": seed}
+    job = {"mode": "shot", "moments": moments, "strip": strip, "describe": describe or bool(baseline), "baseline": baseline, "output": str(path), "scene": scene, "seed": seed, "size_was_asked": size_was_asked}
     before = [Path(baseline.replace("%d", str(n))) for n in range(len(moments))] if baseline else []
     notes = [read_note(b) if b.is_file() else {} for b in before]  # Now: the new picture may take its place.
     answer = Game(engine, project, job, result, window=True, size=size, renderer=renderer, arguments=_SHAPES if shapes else None).finish(timeout)

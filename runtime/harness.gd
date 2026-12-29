@@ -711,7 +711,7 @@ func _shot() -> void:
 		picture["moments"] = job.moments
 		pictures.append(picture)
 	var asked := Vector2i(int(job.size[0]), int(job.size[1]))
-	if root.size != asked:
+	if root.size != asked and job.size_was_asked: # The usual size is too large for some screens, and nobody has to know.
 		_send({"event": "problem", "severity": "warning", "code": "other_window_size", "message": "The window became %d x %d, not %d x %d." % [root.size.x, root.size.y, asked.x, asked.y], "hint": "The screen may be smaller than that, or a script or setting of the project changes the size."})
 	_finish({"pictures": pictures, "renderer": RenderingServer.get_current_rendering_method(), "gpu": RenderingServer.get_video_adapter_name()})
 

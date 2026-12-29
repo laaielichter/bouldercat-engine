@@ -155,7 +155,7 @@ def parser() -> Parser:
     for name in ("run", "test", "shot", "bench", "play", "fuzz", "train"):
         commands.choices[name].add_argument("--seed", type=int, default=1, help="seed of the random numbers (default 1)")
     for name, size in (("shot", "1280x720"), ("bench", "1920x1080"), ("play", ""), ("fuzz", "")):
-        commands.choices[name].add_argument("--size", default=size, help=f"of the window (default {size or 'the size in project.godot'})" + ("; several, such as 1280x720,390x844, are looked at one by one" if name == "shot" else ""))
+        commands.choices[name].add_argument("--size", default="" if name == "shot" else size, help=f"of the window (default {size or 'the size in project.godot'})" + ("; several, such as 1280x720,390x844, are looked at one by one" if name == "shot" else ""))
     p = add("task", "Small jobs of making a game, with a score, to compare agents, models and people.")
     p.add_argument("action", nargs="?", default="list", choices=["list", "start", "score", "run", "results"])
     p.add_argument("name", nargs="?", default="", help="of the task; for run: one or more separated by commas, or none for all; for results: result.json files, or none for those in results/")

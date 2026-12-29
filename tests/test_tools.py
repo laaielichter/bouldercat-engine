@@ -1455,6 +1455,10 @@ func _ready() -> void:
         self.assertLess(run("shot", path, "--size", "640x360", "--at", "0.1")["data"]["pictures"][0]["lightest"], pictures[0]["lightest"])
         self.assertEqual(codes(run("shot", path, "--size", "640x360,300x400", "--baseline", "a.png")), ["usage"])
         self.assertEqual(codes(run("shot", path, "--size", "640x360,big")), ["usage"])
+        # As on a screen that is too small. The usual size was not asked for.
+        path = self.write({"main.gd": "extends Node2D\n\n\nfunc _ready() -> void:\n\tget_window().size = Vector2i(400, 300)\n\n\nfunc _draw() -> void:\n\tdraw_circle(Vector2(200, 100), 50, Color.RED)\n", "project.godot": settings})
+        self.assertNotIn("other_window_size", codes(run("shot", path, "--at", "0.1")))
+        self.assertIn("other_window_size", codes(run("shot", path, "--at", "0.1", "--size", "640x360")))
 
     def test_animations_in_an_observation(self) -> None:
         path = self.write({"main.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n\n[node name="Player" type="AnimationPlayer" parent="."]\n\n[node name="Tree" type="AnimationTree" parent="."]\n\n[node name="Sprite" type="AnimatedSprite2D" parent="."]\n', "main.gd": """extends Node2D
