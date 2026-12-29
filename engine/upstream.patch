@@ -181,7 +181,7 @@ index b4223bbd522f23ad960725441910065c6db72ecd..81f13a6611213cec536b3318e402c39d
  	Variant r = ret;
  	target_callable = Callable();
 diff --git a/core/io/resource_loader.cpp b/core/io/resource_loader.cpp
-index be050c9c78f575a01ebf25e7b14cd2890ffa3d39..13514ae030adae1415d091747a2d50f1661543a0 100644
+index be050c9c78f575a01ebf25e7b14cd2890ffa3d39..071dfce29449086c2ce6f7f344a7b54c45831af7 100644
 --- a/core/io/resource_loader.cpp
 +++ b/core/io/resource_loader.cpp
 @@ -45,6 +45,7 @@
@@ -192,7 +192,7 @@ index be050c9c78f575a01ebf25e7b14cd2890ffa3d39..13514ae030adae1415d091747a2d50f1
  #include "core/templates/rb_set.h"
  #include "core/variant/variant_parser.h"
  #include "servers/rendering/rendering_server.h"
-@@ -332,10 +333,23 @@ Ref<Resource> ResourceLoader::_load(const String &p_path, const String &p_origin
+@@ -332,14 +333,29 @@ Ref<Resource> ResourceLoader::_load(const String &p_path, const String &p_origin
  	ERR_FAIL_V_MSG(Ref<Resource>(), vformat("No loader found for resource: %s (expected type: %s)", p_path, !p_type_hint.is_empty() ? p_type_hint : "unknown"));
  }
  
@@ -216,7 +216,40 @@ index be050c9c78f575a01ebf25e7b14cd2890ffa3d39..13514ae030adae1415d091747a2d50f1
  	int thread_index = WorkerThreadPool::get_singleton()->get_thread_index();
  	String thread_waiting_on_backup;
  
-@@ -489,6 +503,7 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
+ 	bool wait = false;
++	bool already_done = false;
++	bool last_user = false;
+ 	{
+ 		MutexLock thread_load_lock(thread_load_mutex);
+ 		if (cleaning_tasks) {
+@@ -347,7 +363,12 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
+ 			return;
+ 		}
+ 
+-		if (load_task.started_load && load_task.thread_index != thread_index) {
++		if (load_task.status != THREAD_LOAD_IN_PROGRESS) {
++			// A thread that waited did this load itself, and now finds the same load in the queue of the pool. Without this it read the file
++			// a second time, when load() had long returned and the game could be writing to that file.
++			already_done = true;
++			last_user = _unreference_after_run(load_token);
++		} else if (load_task.started_load && load_task.thread_index != thread_index) {
+ 			// If we were already waiting for task completion in a previous
+ 			// step make sure we don't clobber the old wait.
+ 			if (thread_waiting_on.has(thread_index)) {
+@@ -361,6 +382,12 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
+ 			load_task.thread_index = thread_index;
+ 		}
+ 	}
++	if (already_done) {
++		if (last_user) {
++			memdelete(load_token);
++		}
++		return;
++	}
+ 
+ 	ThreadLoadTask *curr_load_task_backup = curr_load_task;
+ 	curr_load_task = &load_task;
+@@ -489,6 +516,7 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
  				// This is not the most optimal thing to do, but it is safe. Either the
  				// dependency will complete soon, or will block soon when we can safely
  				// yield.
@@ -224,7 +257,7 @@ index be050c9c78f575a01ebf25e7b14cd2890ffa3d39..13514ae030adae1415d091747a2d50f1
  				OS::get_singleton()->delay_usec(1000);
  			}
  		} while (wait && status == THREAD_LOAD_IN_PROGRESS && !cleaning_tasks);
-@@ -506,14 +521,17 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
+@@ -506,14 +534,17 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
  		}
  
  		if (status != THREAD_LOAD_IN_PROGRESS) {
@@ -243,7 +276,7 @@ index be050c9c78f575a01ebf25e7b14cd2890ffa3d39..13514ae030adae1415d091747a2d50f1
  			return;
  		}
  
-@@ -669,10 +687,12 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
+@@ -669,10 +700,12 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
  		WorkerThreadPool::get_singleton()->notify_yield_over(tid);
  	}
  
@@ -259,7 +292,7 @@ index be050c9c78f575a01ebf25e7b14cd2890ffa3d39..13514ae030adae1415d091747a2d50f1
  
  	if (load_nesting == 0) {
  		if (own_mq_override) {
-@@ -683,7 +703,7 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
+@@ -683,7 +716,7 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
  
  	curr_load_task = curr_load_task_backup;
  
@@ -268,7 +301,7 @@ index be050c9c78f575a01ebf25e7b14cd2890ffa3d39..13514ae030adae1415d091747a2d50f1
  }
  
  String ResourceLoader::_validate_local_path(const String &p_path) {
-@@ -766,9 +786,11 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
+@@ -766,9 +799,11 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
  			}
  		}
  
@@ -282,7 +315,7 @@ index be050c9c78f575a01ebf25e7b14cd2890ffa3d39..13514ae030adae1415d091747a2d50f1
  				if (p_for_user) {
  					// Load task exists, with no user tokens at the moment.
  					// Let's "attach" to it.
-@@ -1033,6 +1055,14 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
+@@ -1033,6 +1068,14 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
  	ThreadLoadTask *load_task_ptr = nullptr;
  	if (p_load_token.task_if_unregistered) {
  		load_task_ptr = p_load_token.task_if_unregistered;
@@ -297,7 +330,7 @@ index be050c9c78f575a01ebf25e7b14cd2890ffa3d39..13514ae030adae1415d091747a2d50f1
  	} else {
  		if (!thread_load_tasks.has(p_load_token.local_path)) {
  			if (r_error) {
-@@ -1133,15 +1163,18 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
+@@ -1133,15 +1176,18 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
  			} else {
  				// On non-main threads, we have to queue and call it done when processed.
  				if (!load_task_ptr->resource_changed_connections.is_empty()) {
