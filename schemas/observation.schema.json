@@ -39,6 +39,30 @@
    }
   },
   "image": {"type": "object", "properties": {"path": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "darkest": {"type": "number"}, "lightest": {"type": "number"}, "frames": {"type": "array", "items": {"type": "integer"}, "description": "Only for a strip: the frame of each picture in it."}}},
+  "seen": {
+   "type": "array",
+   "description": "Only with describe: what can be seen, the largest first.",
+   "items": {
+    "type": "object",
+    "required": ["path", "type", "part", "x", "y", "width", "height", "color"],
+    "properties": {
+     "path": {"type": "string"},
+     "type": {"type": "string"},
+     "part": {"type": "number", "description": "Of the screen, from 0 to 1."},
+     "x": {"type": "integer"}, "y": {"type": "integer"}, "width": {"type": "integer"}, "height": {"type": "integer"},
+     "color": {"type": "string", "description": "The mean, such as #e56b3d."},
+     "distance": {"type": "number", "description": "From the camera, in 3D."},
+     "text": {"type": "string"},
+     "count": {"type": "integer", "description": "This line stands for so many of the same."},
+     "at": {"type": "array", "items": {"$ref": "#/$defs/vector"}, "description": "The middle of each of those, 12 at most."}
+    }
+   }
+  },
+  "smaller": {"type": "integer", "description": "How many more can be seen than are listed."},
+  "empty": {"type": "number", "description": "The part of the screen without any node."},
+  "not_seen": {"type": "array", "items": {"type": "string"}, "description": "Characters of which nothing can be seen."},
+  "light": {"type": "object", "additionalProperties": {"type": "number"}},
+  "advice": {"type": "array", "items": {"type": "string"}},
   "actions": {"type": "array", "items": {"type": "string"}, "description": "Only in the first observation."},
   "size": {"type": "array", "items": {"type": "integer"}, "description": "Only in the first observation: width and height of the screen of the game. click and mouse count in these."},
   "problems": {"type": "array", "items": {"$ref": "result.schema.json#/$defs/problem"}},
