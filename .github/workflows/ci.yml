@@ -40,7 +40,12 @@ jobs:
           key: godot-${{ runner.os }}-${{ hashFiles('engine/upstream.json', 'engine/templates.json') }}
       - name: Virtual screen
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb mesa-vulkan-drivers
+        run: | # Now and then a server of Ubuntu stops answering, and then this would wait until the job ends.
+          for try in 1 2 3; do
+            sudo timeout --kill-after=10 180 sh -c 'apt-get update -qq && apt-get install -y -qq xvfb mesa-vulkan-drivers' && exit 0
+            sudo dpkg --configure -a
+          done
+          exit 1
       - run: python bouldercat setup --text
       - run: python -m unittest discover -s tests -v
 
