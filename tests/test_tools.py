@@ -303,7 +303,8 @@ func test_scene(t) -> void:
 func test_names(t) -> void:
 	var names: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://keys.json"))
 	for name: String in names:
-		t.eq(OS.get_keycode_string(int(names[name])).replace(" ", "").to_lower(), name.to_lower())
+		var called := OS.get_keycode_string(int(names[name])).replace(" ", "").to_lower()
+		t.eq({"windows": "meta", "command": "meta", "option": "alt"}.get(called, called), name.to_lower()) # Windows and macOS have their own names.
 	var events := InputMap.action_get_events("go")
 	t.eq(events.size(), 4)
 	t.eq([events[0].physical_keycode, events[1].button_index, events[2].button_index, events[3].axis, events[3].axis_value], [KEY_F5, MOUSE_BUTTON_WHEEL_UP, JOY_BUTTON_DPAD_RIGHT, JOY_AXIS_TRIGGER_RIGHT, 1.0])
