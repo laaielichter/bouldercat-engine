@@ -131,6 +131,14 @@ func _ready() -> void:
 		_roofs.size = Vector3(60, 80, 60)
 		_roofs.visible = false
 		add_child(_roofs, false, Node.INTERNAL_MODE_BACK)
+	_cover = ShaderMaterial.new()
+	_cover.shader = preload("res://addons/bouldercat/snow_cover.gdshader")
+	# A grain of snow that nobody sees. With it the shader is built now, and not at the first snow in the middle of the game.
+	var grain := MeshInstance3D.new()
+	grain.mesh = QuadMesh.new()
+	grain.scale = Vector3.ONE * 0.0001
+	grain.material_override = _cover
+	add_child(grain, false, Node.INTERNAL_MODE_BACK)
 	_apply()
 
 
@@ -438,9 +446,6 @@ func _strike(delta: float, storm: float) -> void:
 
 
 func _show_on_ground() -> void:
-	if _cover == null:
-		_cover = ShaderMaterial.new()
-		_cover.shader = preload("res://addons/bouldercat/snow_cover.gdshader")
 	_cover.set_shader_parameter(&"white", white)
 	for material in outside:
 		if material == null:
