@@ -28,6 +28,16 @@ during a collision or a name of Godot 3, the hint explains it in plain words.
 | `harness_failed` | the part of Bouldercat inside the game couldn't do its work. The message says why |
 | `no_graphics_card` | drawn with a simpler renderer, so 3D can look different: `docs/playing.md` |
 
+## Stopping at a line
+
+About `debug`: `docs/debugging.md`.
+
+| Code | What it means, and what to do |
+|---|---|
+| `line_not_reached` | the game never came to that line. The message says whether its function was called |
+| `condition_never_held` | it came there, but never with what `--when` asks |
+| `place_unknown` | there is no such script, function or line. The hint lists the right ones |
+
 ## Conversations
 
 About a file of `BcTalk`: `docs/gameplay.md`.
@@ -83,6 +93,7 @@ About a file of `BcTalk`: `docs/gameplay.md`.
 | `scene_not_found`, `scene_not_read`, `outside_project` | `tree` or `scene` can't use that file |
 | `path_broken` | a warning of `scene`: a path to a node still points to its old name or place |
 | `nothing_found`, `old_name` | `api` or `docs` has nothing by that name, or it is one of Godot 3 |
+| `program_unknown`, `config_unreadable`, `server_silent` | `connect` doesn't know that program, can't read its file, or got no answer from the server: `docs/mcp.md` |
 | `root_not_found`, `outside_root`, `no_session`, `too_many_sessions` | about the MCP server: `docs/mcp.md` |
 | `system_error` | the computer refused something, such as writing a file |
 | `internal_error` | a mistake in Bouldercat itself. Please report it with `data.traceback` |
@@ -111,4 +122,6 @@ About a file of `BcTalk`: `docs/gameplay.md`.
 | `no_adapt` | `bench --adapt` needs `adapt.gd` in the game: `docs/every-computer.md` |
 | `no_agent`, `state_unknown`, `state_not_numbers` | `train` and `Env` need `agent_state()` with numbers: `docs/neural-networks.md` |
 | `game_ended`, `worker_stopped` | a game stopped while learning. `run` shows why; when memory is short, use fewer `--workers` |
-| `goal_not_reached` | learning ended below `--goal` |
+| `goal_not_reached` | learning ended below `--goal`. `--continue` goes on |
+| `nothing_learned` | learning was stopped before its first generation was done: more time, or a smaller `--population` |
+| `nothing_to_continue`, `policy_differs` | `--continue` needs a file that `train` wrote, with the same `--axes`, `--observe`, `--hidden` and `--frames` |

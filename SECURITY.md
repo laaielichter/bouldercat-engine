@@ -10,9 +10,9 @@ A problem in Godot itself belongs with [Godot](https://godotengine.org/security/
 
 ## What the tools do on your computer
 
-- **They run games.** `check`, `run`, `test`, `shot`, `bench`, `play`, `train`, `task` and `export` run the scripts of a
-  project with your rights. Treat a project of somebody you don't trust like any other program: use a container or a
-  virtual machine.
+- **They run games.** `check`, `run`, `test`, `shot`, `bench`, `play`, `debug`, `train`, `task` and `export` run the scripts of a
+  project with your rights. Treat a project of somebody you don't trust like any other program: use
+  [the container](docs/container.md), which has no network, or a virtual machine.
 - **No shell.** The tools start only the engine, Git, SCons and xvfb, each with a list of arguments. Text from a project, a
   game or an agent never becomes part of a shell command.
 - **The network** is used by `setup` (Godot from GitHub), `build` (Godot, mimalloc, headers of Streamline) and the first
@@ -20,6 +20,7 @@ A problem in Godot itself belongs with [Godot](https://godotengine.org/security/
   tools connects to anything, and nothing listens on a port. No data about you or your project is sent.
 - **Downloads are pinned.** The official Godot and the engines for `export` are checked against a SHA-512 checksum,
   source code against a full commit.
+- **`debug` only looks.** `--when` and `--watch` take names, numbers and signs. A call of a function is refused.
 - **Files** are written in the project folder, in `.bouldercat/` of this repository (with the npm package: in
   [a folder of your own](docs/npm.md)), and where you say with `--output`.
 
@@ -29,7 +30,7 @@ A problem in Godot itself belongs with [Godot](https://godotengine.org/security/
 - It refuses every path outside `--root`, also through `..` and symbolic links.
 - It has no tool that runs a command or a piece of code. But an agent that can write files in a project and run that project
   can do anything you can. The limit is around the paths of the tools, not around the game. For agents you don't watch, use
-  a container.
+  [the container](docs/container.md).
 
 ## Text from a game is not an instruction
 

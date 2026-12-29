@@ -144,8 +144,9 @@ Positions relative to the player are easier for a small model than positions in 
 
 ## Without a graphics card
 
-Everything works in a container or on a server. `check`, `run`, `test`, `train` and `play` without pictures draw nothing.
-Pictures need a screen, or on Linux `xvfb`, which is used by itself: `apt-get install xvfb mesa-vulkan-drivers`.
+Everything works in a container or on a server, and `docs/container.md` has one with everything in it. `check`, `run`,
+`test`, `train` and `play` without pictures draw nothing. Pictures need a screen, or on Linux `xvfb`, which is used by
+itself: `apt-get install xvfb mesa-vulkan-drivers`.
 
 - With `mesa-vulkan-drivers` the processor imitates a graphics card with Vulkan. It is slow, but uses the
   real `forward_plus` renderer.

@@ -1,0 +1,8 @@
+{
+	"name": "Bouldercat Engine",
+	"build": {"dockerfile": "../Dockerfile", "context": ".."},
+	"remoteUser": "ubuntu",
+	"containerEnv": {"HOME": "/home/ubuntu", "BOULDERCAT_COMMAND": "./bouldercat"},
+	"capDrop": ["ALL"],
+	"securityOpt": ["no-new-privileges"]
+}

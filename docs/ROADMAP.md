@@ -5,7 +5,8 @@ What works is in `README.md`. This is what comes next, in this order. Nothing he
 ## 1. Agents: control everything without clicking
 
 - [x] One command line with answers in JSON, for making, checking, running, testing, looking at and measuring games
-- [x] MCP server
+- [x] MCP server, and setting it up in the most used programs
+- [x] Stopping at a line, with every variable and what the next lines change
 - [x] Playing step by step with input, state and pictures
 - [x] Keeping a game that was played as a test
 - [x] Movement in one picture, and finding texts and buttons that can't be read or clicked

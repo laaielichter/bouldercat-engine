@@ -23,6 +23,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 from bouldercat import actions, api, engine, hints, tasks  # noqa: E402
 from bouldercat.cli import call, parser  # noqa: E402
+from bouldercat.debug import Place, only_looks  # noqa: E402
 from bouldercat.env import Env  # noqa: E402
 from bouldercat.mcp import Server  # noqa: E402
 from bouldercat.project import Saves, has_screen, wrong_step  # noqa: E402
@@ -190,6 +191,63 @@ class WithoutEngine(unittest.TestCase):
             self.assertEqual((done.returncode, done.stdout), (2, ""))
             self.assertNotIn("Traceback", done.stderr)
 
+    def test_a_game_is_made_known_to_programs(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="bouldercat ") as folder:
+            game = (Path(folder) / "game").resolve()
+            run("new", str(game))
+            page = (game / "AGENTS.md").read_text(encoding="utf-8")
+            self.assertTrue(page.startswith("# game\n") and (game / "CLAUDE.md").is_file())
+            for line in re.findall(r"(?m)^\S*bouldercat\"? .*$", page):
+                parser().parse_args([w if w != "<class" else "Node" for w in shlex.split(line, comments=True)[1:]])  # Fails when an option doesn't exist.
+            listed = run("connect", str(game))["data"]
+            self.assertEqual({p["connected"] for p in listed["programs"].values()}, {False})
+            # What somebody else wrote stays, and what we wrote before is replaced.
+            (game / "AGENTS.md").write_text("# Mine\n\nThe cat is blue.\n\n" + page.partition("\n\n")[2].replace("api", "old") + "\nLast.\n", encoding="utf-8")
+            (game / "CLAUDE.md").write_text("Mine.\n", encoding="utf-8")
+            (game / ".codex").mkdir()
+            (game / ".codex" / "config.toml").write_text('model = "x"\n\n[mcp_servers.bouldercat]\ncommand = "old"\nargs = []\n\n[mcp_servers.other]\ncommand = "y"\n', encoding="utf-8")
+            (game / ".mcp.json").write_text('{"mcpServers": {"other": {"command": "y"}}}', encoding="utf-8")
+            (game / ".zed").mkdir()
+            (game / ".zed" / "settings.json").write_text("// Mine.\n{}", encoding="utf-8")
+            answer = run("connect", str(game), "claude", "codex", "vscode", "opencode")
+            self.assertEqual((answer["problems"], answer["data"]["written"]), ([], ["AGENTS.md", ".mcp.json", ".codex/config.toml", ".vscode/mcp.json", "opencode.json"]))
+            self.assertGreater(answer["data"]["tools"], 15)
+            page = (game / "AGENTS.md").read_text(encoding="utf-8")
+            self.assertTrue(page.startswith("# Mine\n\nThe cat is blue.\n") and page.endswith("\nLast.\n") and " api " in page and " old " not in page)
+            self.assertEqual((game / "CLAUDE.md").read_text(encoding="utf-8"), "Mine.\n")
+            servers = json.loads((game / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+            command = [servers["bouldercat"]["command"], *servers["bouldercat"]["args"]]
+            self.assertEqual((command[-2:], servers["other"]), (["--root", str(game)], {"command": "y"}))
+            self.assertEqual(json.loads((game / "opencode.json").read_text(encoding="utf-8"))["mcp"]["bouldercat"]["command"], command)
+            toml = (game / ".codex" / "config.toml").read_text(encoding="utf-8")
+            self.assertTrue(toml.startswith('model = "x"\n\n[mcp_servers.bouldercat]\n') and toml.endswith('\n\n[mcp_servers.other]\ncommand = "y"\n') and '"old"' not in toml, toml)
+            if sys.version_info >= (3, 11):
+                import tomllib
+
+                known = tomllib.loads(toml)["mcp_servers"]["bouldercat"]
+                self.assertEqual([known["command"], *known["args"]], command)
+            self.assertEqual(run("connect", str(game), "claude", "codex", "vscode", "opencode")["data"]["written"], [])
+            self.assertTrue(run("connect", str(game))["data"]["programs"]["codex"]["connected"])
+            answer = run("connect", str(game), "zed")
+            self.assertEqual(codes(answer), ["config_unreadable"])
+            self.assertIn("context_servers", answer["problems"][0]["hint"])
+            self.assertEqual((game / ".zed" / "settings.json").read_text(encoding="utf-8"), "// Mine.\n{}")
+            self.assertEqual(codes(run("connect", str(game), "nonsense")), ["program_unknown"])
+
+    def test_places_and_conditions_of_debug(self) -> None:
+        for good in ("health", "health < 1", "velocity.x", "target.position.y > 3.5", 'state == "run" and not (a or b)', "items[0].name", "-x * 2 != y"):
+            self.assertTrue(only_looks(good), good)
+        for wrong in ("", "queue_free()", "a.free ()", "a[0]()", "(a)(b)", "x = 3 ; y", "a\nq", "$Player", '"\n"', "f(1)"):
+            self.assertFalse(only_looks(wrong), wrong)
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder).resolve() / "a.gd"
+            script.write_text("extends Node\n\nvar a := 1\n\n\nfunc one(\n\t\tb := \"(\",\n) -> void:\n\t# A remark.\n\n\ta = 2\n\tif a:\n\t\ta = 3\n\telse:\n\t\ta = 4\n\n\nstatic func two() -> int: return 2\n", encoding="utf-8")
+            found = {where: Place(script.parent, f"a.gd:{where}") for where in ("one", "two", "6", "9", "13", "14", "18")}
+            self.assertEqual({w: (p.line, p.function, p.begin) for w, p in found.items()}, {"one": (11, "one", 11), "two": (18, "two", 18), "6": (11, "one", 11), "9": (11, "one", 11), "13": (13, "one", 11), "14": (15, "one", 11), "18": (18, "two", 18)})
+            for where in ("3", "99", "0", "three"):
+                with self.assertRaises(Stop):
+                    Place(script.parent, f"a.gd:{where}")
+
     def test_mcp_versions(self) -> None:
         server = Server(REPO, None)
         old = server.answer({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
@@ -228,8 +286,9 @@ class WithoutEngine(unittest.TestCase):
             except OSError:
                 pass  # Windows without the right to make links.
             for path in outside:
-                for tool, name in (("check", "project"), ("new", "folder"), ("play_start", "project")):
-                    answer = server.answer({"id": 1, "method": "tools/call", "params": {"name": tool, "arguments": {name: path}}})
+                for tool, name in (("check", "project"), ("new", "folder"), ("play_start", "project"), ("train", "project"), ("task", "folder")):
+                    more = {"train": {"axes": "jump"}, "task": {"action": "start", "name": "inventory"}}.get(tool, {})
+                    answer = server.answer({"id": 1, "method": "tools/call", "params": {"name": tool, "arguments": {**more, name: path}}})
                     self.assertEqual(answer["result"]["structuredContent"]["problems"][0]["code"], "outside_root", (tool, path))
             for value in ("--output=/tmp/x", "; ls", "$(ls)"):
                 answer = server.answer({"id": 1, "method": "tools/call", "params": {"name": "docs", "arguments": {"words": value}}})
@@ -259,7 +318,7 @@ class NpmPackage(unittest.TestCase):
 
     def test_everything_needed_is_in_it(self) -> None:
         listed = subprocess.run(["git", "ls-files", "-z"], cwd=REPO, capture_output=True, encoding="utf-8", check=True).stdout.split("\0")
-        wanted = {n for n in listed if n.startswith(("addons/", "docs/", "engine/", "licenses/", "runtime/", "schemas/", "tasks/", "templates/", "tools/")) and (REPO / n).is_file()}
+        wanted = {n for n in listed if n.startswith(("addons/", "docs/", "engine/", "licenses/", "runtime/", "schemas/", "tasks/", "templates/", "tools/bouldercat/")) and (REPO / n).is_file()}
         self.assertEqual(wanted - self.names, set())
         self.assertEqual([n for n in self.names if n.startswith(("site/", "tests/", ".")) or "__pycache__" in n], [])
 
@@ -1109,6 +1168,101 @@ unique_name_in_owner = true
         self.assertEqual(tool.wait(20), 143)
         with self.assertRaises(ProcessLookupError):
             os.kill(int(pid.read_text()), 0)
+
+    DEBUGGED = {"main.gd": """extends Node2D
+
+var health := 5
+var target: Node2D = null
+var note := "a: b\\nc:"
+
+
+func _ready() -> void:
+	for amount in 3:
+		hurt(amount,
+			"x")
+
+
+func _process(_delta: float) -> void:
+	if health < 0:
+		print("never")
+	if Input.is_key_pressed(KEY_A):
+		aim()
+
+
+func hurt(amount: int, why := "") -> int:
+	var left := health - amount
+	health = left
+	return twice(left)
+
+
+func twice(n: int) -> int:
+	return n * 2
+
+
+func aim() -> void:
+	var far := 10.0
+	look_at(target.position * far)
+""", "tests/test_main.gd": """extends RefCounted
+
+
+func test_hurt(t) -> void:
+	var main: Node = await t.scene("res://main.tscn")
+	main.hurt(1)
+	t.eq(main.health, 1)
+"""}
+
+    def test_stopping_at_a_line(self) -> None:
+        path = self.write(self.DEBUGGED)
+        answer = run("debug", path, "--at", "main.gd:hurt", "--when", "amount == 2", "--watch", "health - amount,position.x,nonsense")
+        self.assertEqual((answer["problems"], len(answer["data"]["stops"]), answer["data"]["reached"]), ([], 1, {"res://main.gd:22": 3}))
+        stop = answer["data"]["stops"][0]
+        inner, outer = stop["calls"]
+        self.assertEqual((inner["function"], inner["line"], inner["variables"], inner["members"]), ("hurt", 22, {"amount": "2", "why": "x", "left": "null"}, {"health": "4", "target": "null", "note": "a: b\nc:"}))
+        self.assertEqual((outer["function"], outer["line"], outer["variables"], outer["self"]), ("_ready", 10, {"amount": "2"}, inner["self"]))
+        self.assertEqual((stop["watch"]["health - amount"], stop["watch"]["position.x"]), ("2", "0.0"))
+        self.assertIn("can't be read", stop["watch"]["nonsense"])
+
+    def test_what_the_next_lines_change(self) -> None:
+        path = self.write(self.DEBUGGED)
+        stop = run("debug", path, "--at", "main.gd:hurt", "--when", "amount == 1", "--trace", "4", "--into")["data"]["stops"][0]
+        self.assertEqual(stop["then"], [
+            {"line": 22, "text": "var left := health - amount", "changed": {"left": "4"}}, {"line": 23, "text": "health = left", "changed": {"health": "4"}},
+            {"line": 24, "text": "return twice(left)", "calls": "twice", "changed": {"n": "4"}}, {"line": 28, "text": "return n * 2", "changed": {"amount": "2"}},
+        ])
+        self.assertEqual(stop["next_line"]["line"], 10)
+        # Only this function, and it ends there: not in the next frame, and not in a script of ours.
+        stop = run("debug", path, "--at", "main.gd:_process", "--trace", "9")["data"]["stops"][0]
+        self.assertEqual(([t["line"] for t in stop["then"]], stop["then_ended"]), ([15, 17], "the function was done"))
+
+    def test_debug_while_playing_and_testing(self) -> None:
+        path = self.write(self.DEBUGGED)
+        answer = run("debug", path, "--steps", '[{"frames": 3}, {"frames": 5, "keys": ["A"], "image": true}]')
+        self.assertEqual([(p["code"], p["line"]) for p in answer["problems"]], [("script_error", 33)])
+        stop = answer["data"]["stops"][0]
+        self.assertEqual((stop["why"], stop["calls"][0]["variables"], stop["calls"][1]["function"]), ("error", {"far": "10.0"}, "_process"))
+        self.assertIn("'Nil'", stop["message"])
+        answer = run("debug", path, "--test", "test_hurt", "--at", "tests/test_main.gd:7")
+        self.assertEqual([c["function"] for c in answer["data"]["stops"][0]["calls"]], ["test_hurt"])
+        (Path(path) / "tests" / "test_main.gd").write_text(self.DEBUGGED["tests/test_main.gd"].replace("health, 1", "health, 2"), encoding="utf-8")
+        following = shlex.split(run("test", path)["next"][-1])  # A test that fails says how to look into it.
+        self.assertEqual(run(*following[1:])["data"]["stops"][0]["calls"][0]["line"], 7)
+        self.assertEqual(run("debug", path)["data"]["stops"], [])
+
+    def test_a_line_that_is_not_reached_is_explained(self) -> None:
+        path = self.write(self.DEBUGGED)
+        for arguments, code, words in ((["--at", "main.gd:16"], "line_not_reached", "went another way"), (["--at", "main.gd:aim"], "line_not_reached", "aim() was never called"), (["--at", "main.gd:hurt", "--when", "health < -9"], "condition_never_held", "3 times"), (["--at", "main.gd:hurt", "--when", "healt < 9"], "condition_never_held", "healt")):
+            answer = run("debug", path, "--seconds", "0.2", *arguments)
+            self.assertEqual(codes(answer), [code], arguments)
+            self.assertIn(words, answer["problems"][0]["message"], arguments)
+        for arguments, code in ((["--at", "main.gd:3"], "place_unknown"), (["--at", "man.gd:3"], "place_unknown"), (["--trace", "3"], "usage"), (["--at", "main.gd:aim", "--watch", "aim()"], "usage"), (["--at", "main.gd:aim", "--watch", "health" + " + 1" * 300], "usage"), (["--steps", '[{"frame": 1}]'], "usage")):
+            self.assertEqual(codes(run("debug", path, *arguments)), [code], arguments)
+
+    def test_debug_stops_an_endless_loop_and_works_with_mcp(self) -> None:
+        path = self.write({"folder with space/loop.gd": "extends Node2D\n\nvar n := 0\n\n\nfunc _ready() -> void:\n\twhile true:\n\t\tn += 1\n", "main.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://folder with space/loop.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n'})
+        answer = Server(Path(path), None).answer({"id": 1, "method": "tools/call", "params": {"name": "debug", "arguments": {"at": "folder with space/loop.gd:8", "when": "n == 40", "trace": 2, "timeout": 60}}})
+        found = answer["result"]["structuredContent"]
+        self.assertEqual((found["problems"], [t.get("changed") for t in found["data"]["stops"][0]["then"]]), ([], [{"n": "41"}, {"n": "42"}]))
+        self.assertEqual(codes(run("debug", path, "--timeout", "4")), ["timeout"])
 
     def test_a_game_that_quits_by_itself(self) -> None:
         path = self.write({
@@ -2025,6 +2179,44 @@ func _process(_delta: float) -> void:
         texts = run("play", path, "--steps", '[{"frames": 5}]')["data"]["observations"][1]["texts"]
         self.assertIn("played by policy.json", texts[0]["text"])
         self.assertTrue(run("test", path)["ok"])
+
+    def test_training_that_goes_on(self) -> None:
+        path = self.new("balance")
+        policy = Path(path, "policy.json")
+        options = ["train", path, "--axes", "move_left:move_right", "--observe", "x,speed,angle,spin", "--population", "6", "--generations", "1", "--episodes", "1", "--max-steps", "50", "--workers", "2"]
+        self.assertEqual(run(*options, "--hidden", "2", "--continue")["problems"][0]["code"], "nothing_to_continue")
+        self.assertEqual(run(*options, "--hidden", "2")["data"]["generations_in_all"], 1)
+        first = policy.read_bytes()
+        answer = run(*options, "--hidden", "2", "--continue")
+        self.assertEqual((answer["problems"], answer["data"]["generations"], answer["data"]["generations_in_all"]), ([], 1, 2))
+        second = policy.read_bytes()
+        self.assertNotEqual(first, second)
+        for other in (["--hidden", "3"], ["--hidden", "2", "--frames", "2"], ["--hidden", "2", "--axes", "move_right:move_left"]):
+            self.assertEqual(run(*options, *other, "--continue")["problems"][0]["code"], "policy_differs")
+        answer = run(*options, "--hidden", "2", "--population", "3000", "--limit", "1")
+        self.assertEqual((answer["problems"][0]["code"], answer["data"]["ended_by"]), ("nothing_learned", "limit"))
+        self.assertEqual(policy.read_bytes(), second)  # Nothing was learned, so nothing is lost.
+        self.assertEqual(Path(run(*options, "--hidden", "2")["data"]["before"]).read_bytes(), second)
+        self.assertEqual(sorted(p.name for p in Path(path).glob("policy.*")), ["policy.before.json", "policy.json"])
+
+    def test_learning_and_tasks_through_mcp(self) -> None:
+        self.new("balance")
+        server = Server(self.folder, None)
+
+        def ask(tool: str, **arguments: object) -> dict:
+            return server.answer({"id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}})["result"]["structuredContent"]
+
+        game = next(p.parent.name for p in self.folder.glob("*/project.godot"))
+        options = {"project": game, "axes": "move_left:move_right", "observe": "x,speed", "hidden": "", "population": 5}
+        answer = ask("train", **options, goal=1)
+        self.assertEqual((answer["problems"], answer["data"]["ended_by"], answer["data"]["generations_in_all"]), ([], "goal", 1))
+        answer = ask("train", **options, limit=4, **{"continue": True})
+        self.assertEqual((answer["problems"], answer["data"]["ended_by"]), ([], "limit"))
+        self.assertGreater(answer["data"]["generations_in_all"], 1)
+        self.assertIn("inventory", [t["name"] for t in ask("task", action="list")["data"]["tasks"]])
+        self.assertEqual(ask("task", action="score")["problems"][0]["code"], "usage")
+        self.assertIn("#", ask("task", action="start", name="inventory", folder="try")["data"]["assignment"])
+        self.assertFalse(ask("task", action="score", name="inventory", folder="try")["data"]["solved"])
 
     def test_examples_in_the_documentation(self) -> None:
         path = Path(self.new("balance"))

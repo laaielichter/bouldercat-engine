@@ -29,8 +29,8 @@ npx bouldercat new my_game --template 3d    # or 2d, platformer, racing, shooter
 npx bouldercat test my_game
 ```
 
-npm still has version 0.1.0, which has the templates `2d`, `3d`, `world` and `balance`. This page describes the newest version: for
-`platformer`, `racing` and the newest commands, use Git until 0.2.0 is on npm.
+This page describes the newest version. `npx bouldercat --version` tells which one you have: 0.1.0 has only the templates `2d`, `3d`,
+`world` and `balance`, and not the newest commands.
 
 Or with Git, and `./bouldercat` instead of `npx bouldercat` (on Windows `py bouldercat`):
 
@@ -40,14 +40,14 @@ cd bouldercat-engine
 ./bouldercat setup
 ```
 
-Then tell your agent: *read AGENTS.md and make a game*. Or give it the tools through MCP:
+Then tell your agent: *read AGENTS.md and make a game*. Or give it the tools through MCP, in the program you use:
 
 ```sh
-claude mcp add bouldercat -- npx -y bouldercat mcp --root .
-codex mcp add bouldercat -- npx -y bouldercat mcp --root .
+npx bouldercat connect my_game              # lists the programs it knows
+npx bouldercat connect my_game claude codex # writes the file that each of them reads
 ```
 
-[Other programs](docs/mcp.md) · [About the npm package](docs/npm.md)
+[About MCP](docs/mcp.md) · [About the npm package](docs/npm.md) · [In a container](docs/container.md)
 
 > **Experimental.** There are no ready-made downloads of the engine itself yet, and speed hasn't been measured on ordinary
 > computers. What was tested, and how, is [below](#what-was-tested).
@@ -64,6 +64,8 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
   a test.
 - **Nobody tests what they didn't think of.** `fuzz` plays at random and turns each mistake into a test of a few steps, and
   `agent_rules()` says what must hold in every frame.
+- **"Why is it null?" needs more than a log.** `debug` stops at any line, tells what every variable is and who called it, and
+  shows what each next line changes. In one answer, without an editor. [See it below](#why-does-this-enemy-never-die).
 - **An agent can't be two players at once.** `play --players 3` runs three games that play together over a network with delay
   and loss, and tells what each player sees and where they differ.
 - **You are not tied to anyone.** A plain command line, plain text files and open standards. No account, and nothing is sent
@@ -73,6 +75,22 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
 
 *A real session with `play`: the agent sends a step, the game answers with its state, a reward and a picture.*
 
+## Why does this enemy never die?
+
+Every script loads and there is no error. So the agent stops the game at the moment that matters:
+
+```sh
+./bouldercat debug my_game --at enemy.gd:hurt --when 'health == 1' --trace 4
+```
+
+| Line | | What it changed |
+|---|---|---|
+| 12 | `var left := health - amount` | `left` = -1 |
+| **13** | **`health = clampi(left, 1, 3)`** | **nothing: `health` stays 1** |
+| 14 | `if health == 0:` | not true, so the function is done |
+
+Line 13 never lets the health drop below 1. The answer also has every variable and who called the function. [More](docs/debugging.md)
+
 ## For which agents
 
 | Agent | How |
@@ -81,7 +99,7 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
 | Sees and controls a game | `play`: the game stands still until the next step. Input in; state, reward and picture out. A game that went well can be kept as a test. [More](docs/playing.md) |
 | Learns | `Env` with `reset` and `step`, and `train`, which needs no packages. [More](docs/neural-networks.md) |
 | Has a small context window | `docs <words>` returns only the sections that fit the question. |
-| Speaks MCP | `mcp`: the same commands as tools. [More](docs/mcp.md) |
+| Speaks MCP | `connect` sets it up; `mcp`: the same commands as tools. [More](docs/mcp.md) |
 
 ## Commands
 
@@ -99,6 +117,7 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
 | `test` | run `test_*` functions and games that were kept as a test, with one seed or many, and with a report for CI |
 | `shot` | make pictures, in one size of the window or several; tell in words what is in them, find what changed since an earlier one, and find texts and buttons that are off screen, cut off, covered or hard to read |
 | `play` | control the game step by step |
+| `debug` | stop the game at a line or a script error: every variable there, who called it, and what the next lines change |
 | `fuzz` | play at random to find mistakes, and keep the shortest way to each one as a test |
 | `export` | make a finished game for Windows, Linux or a web page |
 | `train` | let a small neural network learn to play |
@@ -107,6 +126,7 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
 | `api` | look up classes and functions of Godot, offline |
 | `task` | small jobs of making a game, with a score, to compare agents, models and people |
 | `features` | list the switches of the engine |
+| `connect` | make a game known to Claude Code, Codex, Cursor, VS Code, Gemini CLI, opencode and [seven others](docs/mcp.md) |
 | `mcp` | start the MCP server |
 | `build` | build Bouldercat Engine from source |
 | `engine-save` | keep changes made to the engine |
@@ -181,6 +201,9 @@ crowds, a sky with weather and a time of day, and a world that is loaded in cell
 | Mistakes in scenes | `check` on 134 official demo projects of Godot (373 scenes) reported three connections to functions that don't exist. All three are real, and there were no false reports |
 | Names in scripts | the same 134 projects: two paths that lead to no node, both real, and no false reports. No wrong input actions |
 | Changing scenes | 397 scenes of those projects are the same text again after renaming nodes and naming them back. In 60 of the projects `scene --dry-run` made five changes: 59 times the engine loads the result, and once the change was refused because it would break another scene |
+| Finding out why | `debug` by tests on Linux and Windows, without a window |
+| Connecting | the real Gemini CLI, opencode, Kilo Code and Qwen Code connect to the server, and Claude Code, Codex and Copilot CLI list it. Cursor, VS Code, Antigravity, Crush, Kiro and Zed only by their documentation |
+| The container | with Docker on Linux: making, testing, looking, debugging and learning without a network, and not as root |
 | Learning | the `balance` example learned in 33 seconds on 4 processor cores, then 20 of 20 new attempts succeeded |
 | Adapting to the computer | the choices with made-up computers from fast to very slow, and in a real game on a processor that imitates a graphics card; not yet on real graphics cards |
 | Open worlds, breaking, abilities and behavior | by tests: no holes in the ground while it loads, solid where it is drawn, the same world each time; pictures without a graphics card. Not on a real graphics card, so nothing is known about frame rates |
@@ -192,9 +215,10 @@ crowds, a sky with weather and a time of day, and a world that is loaded in cell
 
 ## Join in
 
-Everything here is open source, and work done with any model, or by hand, is welcome.
+**You are welcome here, also when it is your first time.** Everything is open source, and work done with any model, or by hand, counts
+the same. There are more than a hundred issues, from a few hours to a real puzzle, and we help you to get yours merged.
 
-- Pick a [good first issue](https://github.com/laaielichter/bouldercat-engine/labels/good%20first%20issue).
+- Pick a [good first issue](https://github.com/laaielichter/bouldercat-engine/labels/good%20first%20issue), or choose by [level](CONTRIBUTING.md#find-something-you-like).
 - Let your agent make a game with only this repository, and
   [tell us where it got stuck](https://github.com/laaielichter/bouldercat-engine/issues/12). Small local
   models haven't been tried yet.
@@ -204,8 +228,8 @@ Everything here is open source, and work done with any model, or by hand, is wel
 
 ## Safety
 
-The tools open no port, send nothing, and use no shell. They do run the games you point them at, so use a container for
-projects you don't trust. [SECURITY.md](SECURITY.md) has the details.
+The tools open no port, send nothing, and use no shell. They do run the games you point them at, so use
+[the container](docs/container.md) for projects you don't trust. [SECURITY.md](SECURITY.md) has the details.
 
 ## License
 

@@ -9,6 +9,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import release  # noqa: E402
 from bouldercat import __version__, cli, docs, mcp  # noqa: E402
 
 PICTURES_AND_FONTS = {".png", ".ico", ".gif", ".webp", ".woff2"}
@@ -72,7 +73,7 @@ class Repository(unittest.TestCase):
         for section in docs.sections():
             self.assertLess(len(section["text"]), 5000, section["id"])
         self.assertLess(len((REPO / "AGENTS.md").read_text(encoding="utf-8")), 5000)
-        self.assertLess(len(json.dumps(mcp.TOOLS)), 14500)
+        self.assertLess(len(json.dumps(mcp.LISTED)), 13500)
 
     def test_every_problem_code_is_explained(self) -> None:
         codes: set[str] = set()
@@ -101,6 +102,16 @@ class Repository(unittest.TestCase):
 
     def test_npm_package_has_the_same_version(self) -> None:
         self.assertEqual(json.loads((REPO / "package.json").read_text(encoding="utf-8"))["version"], __version__)
+
+    def test_a_release_gets_its_number_and_text(self) -> None:
+        log = "# Changelog\n\n## Unreleased\n\n- New thing.\n\n## 0.2.0 (2026-12-30)\n\n- Older.\n"
+        self.assertEqual((release.following("0.2.1", "- New thing."), release.following("0.2.1", "")), ("0.3.0", "0.2.2"))
+        made = release.with_heading(log, "0.3.0", "2026-12-31")
+        self.assertEqual([release.section(made, t) for t in ("Unreleased", "0.3.0", "0.2.0")], ["", "- New thing.", "- Older."])
+        self.assertEqual(release.with_heading(made, "0.3.0", "2027-01-01"), made)
+        self.assertEqual(release.section(release.with_heading(made, "0.3.1", "2027-01-01"), "0.3.1"), "Small repairs.")
+        self.assertLess(release.numbers("v0.9.0"), release.numbers("v0.10.0"))
+        self.assertIn("\n## Unreleased\n", (REPO / "CHANGELOG.md").read_text(encoding="utf-8"))
 
     def test_mcp_registry_describes_the_npm_package(self) -> None:
         package = json.loads((REPO / "package.json").read_text(encoding="utf-8"))
