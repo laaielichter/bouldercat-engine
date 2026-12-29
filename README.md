@@ -64,6 +64,8 @@ codex mcp add bouldercat -- npx -y bouldercat mcp --root .
   a test.
 - **Nobody tests what they didn't think of.** `fuzz` plays at random and turns each mistake into a test of a few steps, and
   `agent_rules()` says what must hold in every frame.
+- **An agent can't be two players at once.** `play --players 3` runs three games that play together over a network with delay
+  and loss, and tells what each player sees and where they differ.
 - **You are not tied to anyone.** A plain command line, plain text files and open standards. No account, and nothing is sent
   anywhere.
 

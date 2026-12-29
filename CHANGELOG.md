@@ -23,6 +23,9 @@ First version, experimental.
 Added for finding mistakes:
 
 - `agent_rules()`: what must hold in every frame of a game, checked by `run`, `test`, `shot`, `play` and `fuzz`: `docs/testing.md`.
+- `play --players 3 --ping 80 --loss 1`: several games of one project play together over a network that is made by the command,
+  the same way each time. A step tells what each player does, who comes or leaves, and what must be the same for all. `fuzz
+  --players 3` looks for what differs by itself. Such games can be kept as a test: `docs/multiplayer.md`.
 - `fuzz` plays a game at random, makes the way to each mistake as short as possible, and keeps it as a test.
 - `test --seeds 20` runs every test with that many seeds and tells which ones fail. `test --junit report.xml` writes a report
   that GitHub and other CI programs can read. A problem names the test it belongs to, and every test begins with the seed

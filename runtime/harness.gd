@@ -42,6 +42,7 @@ var strip_frames := []
 var tester: Tester # While a test runs. What goes wrong with its input is its failure.
 var players := {} # Every node that can play sound, with the last sound it began.
 var sounds := [] # That began since the step did.
+var net: RefCounted # runtime/net.gd, when several games play together.
 
 ## On a virtual screen the pointer moves along, for games that ask where it is. The events that gives would be double.
 class OnlyOurMouse:
@@ -63,6 +64,9 @@ func _initialize() -> void:
 	job = parsed
 	mode = str(job.get("mode", ""))
 	seed(int(job.get("seed", 1)))
+	if job.get("net", false):
+		net = _part("net")
+		multiplayer_poll = false # Nothing may leave before our own connection is there.
 	_start.call_deferred()
 
 
@@ -660,9 +664,14 @@ func _save(image: Image, path: String) -> Dictionary:
 	return {"path": path, "width": image.get_width(), "height": image.get_height(), "darkest": darkest, "lightest": lightest}
 
 
+# The other scripts in this folder, loaded only when they are needed.
+func _part(name: String) -> RefCounted:
+	return load((get_script() as Script).resource_path.get_base_dir().path_join(name + ".gd")).new(self)
+
+
 func _eyes() -> RefCounted:
 	if eyes == null:
-		eyes = load((get_script() as Script).resource_path.get_base_dir().path_join("eyes.gd")).new(self)
+		eyes = _part("eyes")
 	return eyes
 
 
@@ -1136,6 +1145,8 @@ func _hold(entry: String, strength: float) -> bool:
 # Sounds. Nobody hears them, so what begins to play is written down.
 
 func _meet(node: Node) -> void:
+	if net:
+		net.meet(node)
 	if node is AudioStreamPlayer or node is AudioStreamPlayer2D or node is AudioStreamPlayer3D:
 		if node not in players:
 			players[node] = 0
@@ -1239,6 +1250,16 @@ func _state() -> Dictionary:
 	return state
 
 
+# What the game says must be the same for all players, with how far apart it may be.
+func _same_everywhere() -> Dictionary:
+	var result := {}
+	for node in _agents("agent_same"):
+		var names: Variant = node.agent_same()
+		for name: Variant in names:
+			result[str(name)] = names[name] if names is Dictionary else 0
+	return result
+
+
 func _is_done() -> bool:
 	return _agents("agent_done").any(func(node: Node) -> bool: return bool(node.agent_done()))
 
@@ -1255,6 +1276,8 @@ func _observe(command: Dictionary) -> Dictionary:
 	result["done"] = _is_done()
 	if not sounds.is_empty():
 		result["sounds"] = sounds
+	if net:
+		result["net"] = net.told()
 	if command.get("nodes", true):
 		var nodes := []
 		var texts := []
@@ -1277,6 +1300,8 @@ func _look_up(name: String, state: Dictionary) -> Array:
 		return [true, _is_done()]
 	elif name == "sounds":
 		return [true, sounds.map(func(sound: Dictionary) -> String: return sound.file)]
+	elif net and parts[0] == "net":
+		value = net.told()
 	else:
 		var node := root.get_node_or_null(parts[0])
 		if parts.size() == 1:
@@ -1373,13 +1398,19 @@ func _play_frame() -> void:
 	if frames_left > 0:
 		frames_left -= 1
 		var step: Dictionary = job.get("current", {})
-		if frames_left > 0 and step.has("until") and unmet(step.until).is_empty():
+		var reached := frames_left > 0 and step.has("until") and unmet(step.until).is_empty()
+		if net:
+			reached = net.exchange(reached) # All games stop together.
+		if reached:
 			frames_left = 0
 		_look(step)
 		if frames_left > 0:
 			return
 		_step_done(step)
 	elif frame == 1:
+		if net:
+			net.exchange(false)
+			multiplayer_poll = true
 		_answer({"actions_list": true})
 	# The game stands still while it waits for the next command.
 	while frames_left == 0 and ready_to_go:
@@ -1413,6 +1444,8 @@ func _command(command: Dictionary) -> void:
 			command["frames"] = clampi(int(command.get("frames", 600 if command.has("until") else 1)), 1, 36000)
 			job["current"] = command
 			begin_step(command)
+			if net:
+				net.count_again()
 			frames_left = command.frames
 			strip.clear()
 			strip_frames.clear()
@@ -1432,6 +1465,11 @@ func _command(command: Dictionary) -> void:
 				frame = 0
 				_reset_agents()
 				_answer(command)
+		"together": # The pictures of several games in one.
+			var images: Array[Image] = []
+			for path: String in command.pictures:
+				images.append(Image.load_from_file(path))
+			_send({"event": "together", "image": _save(_together(images), str(command.output))})
 		"quit":
 			_finish({"reason": "asked to"})
 		_:
@@ -1442,6 +1480,8 @@ func _answer(command: Dictionary) -> void:
 	var observation := _observe(command)
 	if command.get("actions_list", false):
 		observation["actions"] = _project_actions()
+		if net:
+			observation["same"] = _same_everywhere()
 		observation["size"] = root.get_visible_rect().size.round()
 	if command.get("layout", false):
 		if DisplayServer.get_name() == "headless":
