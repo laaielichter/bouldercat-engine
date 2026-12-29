@@ -72,7 +72,8 @@ class WithoutEngine(unittest.TestCase):
             self.assertNotEqual(wrong_step(wrong), "", wrong)
 
     def test_no_network_is_explained(self) -> None:
-        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(engine, "STATE", Path(folder)), unittest.mock.patch("urllib.request.urlopen", side_effect=OSError("no route")):
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(engine, "STATE", Path(folder)), unittest.mock.patch("urllib.request.urlopen", side_effect=OSError("no route")), \
+                unittest.mock.patch.object(engine, "host", return_value="linux"), unittest.mock.patch("platform.machine", return_value="x86_64"):  # Not every computer has a pinned download.
             self.assertEqual(codes(run("setup")), ["download_failed"])
             self.assertEqual([p for p in Path(folder).rglob("*") if p.is_file()], [])
 
