@@ -72,7 +72,7 @@ class Repository(unittest.TestCase):
         for section in docs.sections():
             self.assertLess(len(section["text"]), 5000, section["id"])
         self.assertLess(len((REPO / "AGENTS.md").read_text(encoding="utf-8")), 5000)
-        self.assertLess(len(json.dumps(mcp.TOOLS)), 8000)
+        self.assertLess(len(json.dumps(mcp.TOOLS)), 11200)
 
     def test_shared_results(self) -> None:
         for path in (REPO / "results").glob("*.json"):

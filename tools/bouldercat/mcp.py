@@ -61,6 +61,7 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "run", "description": "Run the game without a window for some seconds and return every error.", "inputSchema": _schema(project=PROJECT, seconds=SECONDS, scene=SCENE, seed=SEED)},
     {"name": "test", "description": "Run the tests of a project.", "inputSchema": _schema(project=PROJECT, filter={"type": "string"}, seed=SEED)},
     {"name": "shot", "description": "Pictures of the game at the given moments.", "inputSchema": _schema(project=PROJECT, at={"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 600}, "maxItems": 8, "description": "Seconds. Default [1]."}, strip={"type": "boolean", "description": "All in one picture, to see movement."}, scene=SCENE, seed=SEED)},
+    {"name": "fuzz", "description": "Play the game at random to find mistakes. Each becomes a test with the shortest way to it.", "inputSchema": _schema(project=PROJECT, minutes={"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "Of game time, which passes much faster than a clock. Default 5."}, scene=SCENE, seed=SEED)},
     {"name": "export", "description": "Make a finished game that runs on its own. Returns where it is.", "inputSchema": _schema(project=PROJECT, platform={"enum": ["windows", "linux", "web"], "description": "Default: this computer."})},
     {"name": "bench", "description": "Measure frame times, with an earlier bench.json as baseline or with one engine switch on and off.", "inputSchema": _schema(project=PROJECT, seconds=SECONDS, rounds={"type": "integer", "minimum": 1, "maximum": 10}, compare={"type": "string", "description": "Name of a switch."}, baseline={"type": "string"}, adapt={"type": "boolean", "description": "Let the game fit itself to this computer."}, scene=SCENE)},
     {"name": "play_start", "description": "Start a game that stands still until the next step. Returns the first observation and the names of the input actions.", "inputSchema": _schema(project=PROJECT, scene=SCENE, seed=SEED, window={"type": "boolean", "description": "Needed for pictures."})},
@@ -125,7 +126,7 @@ class Server:
         options = [name]
         if self.engine_path:
             options.append(f"--engine={self.engine_path}")
-        for key in ("seconds", "scene", "seed", "filter", "rounds", "compare", "platform"):
+        for key in ("seconds", "scene", "seed", "filter", "rounds", "compare", "platform", "minutes"):
             if key in a:
                 options.append(f"--{key}={a[key]}")
         if "at" in a:

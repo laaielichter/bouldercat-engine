@@ -137,7 +137,7 @@ class Log:
             self.add("warning", "engine_warning", message, "", 0, "")
 
     def add(self, severity: str, code: str, message: str, file: str, line: int, hint: str) -> None:
-        self.script_errors += code == "script_error"
+        self.script_errors += code in ("script_error", "rule_broken")
         inside = _PLACE_IN_TEXT.match(message)
         if inside:
             file, line, message = inside["file"], int(inside["line"]), inside["message"]

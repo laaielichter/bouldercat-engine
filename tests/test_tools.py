@@ -737,6 +737,41 @@ func agent_state() -> Dictionary:
         self.assertEqual((answer["problems"][0]["step"], answer["problems"][0]["file"]), (2, "res://tests/walks_right.play.json"))
         self.assertIn("player:x is", answer["problems"][0]["message"])
 
+    def test_mistakes_are_found_by_playing_at_random(self) -> None:
+        path = str(self.folder / "mistakes")
+        shutil.copytree(REPO / "tests" / "projects" / "mistakes", path)
+        self.assertEqual(codes(run("run", path)), [])  # Nothing to see when nobody plays.
+        answer = run("fuzz", path, "--minutes", "3")
+        self.assertEqual(sorted(codes(answer)), ["falls_forever", "rule_broken", "script_error"])
+        found = {f["message"].split(" ")[0]: f for f in answer["data"]["found"]}
+        self.assertTrue(all(f["repeats"] for f in found.values()), found)
+        self.assertLessEqual(len(found["Broken"]["steps"]), 3)  # Buying twice.
+        self.assertLessEqual(len(found["Out"]["steps"]), 7)  # Jumping, pausing in the air, going on, and jumping again.
+        self.assertIn("jump", json.dumps(found["Out"]["steps"]))
+        self.assertLess(answer["data"]["state"]["coins"][0], 0)
+        again = run("fuzz", path, "--minutes", "0.5", "--no-keep")["data"]["found"]
+        self.assertEqual([f["steps"] for f in again], [f["steps"] for f in answer["data"]["found"]][:len(again)])
+
+        # They are tests now: wrong before the repair, right after it.
+        answer = run("test", path)
+        self.assertEqual((sorted(codes(answer)), answer["data"]["failed"]), (["rule_broken", "script_error"], 2))
+        for name, before, after in (("main.gd", "coins -= 1", "coins = maxi(coins - 1, 0)"), ("player.gd", "_jumps.clear()", "pass")):
+            script = Path(path, name)
+            script.write_text(script.read_text(encoding="utf-8").replace(before, after), encoding="utf-8")
+        answer = run("test", path)
+        self.assertEqual((answer["problems"], answer["data"]["passed"]), ([], 2))
+
+    def test_rules_hold_in_every_frame(self) -> None:
+        path = Path(self.new("2d"))
+        main = path / "main.gd"
+        main.write_text(main.read_text(encoding="utf-8") + '\n\nfunc agent_rules() -> Dictionary:\n\treturn {"the player stays on the left": player.position.x < 400.0}\n', encoding="utf-8")
+        there_and_back = [{"frames": 30, "actions": ["move_right"]}, {"frames": 30, "actions": ["move_left"]}]
+        answer = run("play", str(path), "--steps", json.dumps([*there_and_back, {"cmd": "reset"}, *there_and_back]))
+        self.assertEqual([(p["code"], p["step"], p["file"]) for p in answer["problems"]], [("rule_broken", 1, "res://main.gd"), ("rule_broken", 4, "res://main.gd")])
+        (path / "tests" / "test_rules.gd").write_text("extends RefCounted\n\n\nfunc test_walk(t) -> void:\n\tawait t.scene(\"res://main.tscn\")\n\tawait t.frames(30, [\"move_right\"])\n\tt.ok(true)\n", encoding="utf-8")
+        answer = run("test", str(path), "--filter", "test_walk")
+        self.assertEqual((codes(answer), answer["data"]["failed"]), (["rule_broken"], 1))
+
     def test_only_good_games_are_saved(self) -> None:
         path = self.new("2d")
         good = {"frames": 5, "expect": {"score": 0}}
