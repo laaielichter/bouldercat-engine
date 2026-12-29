@@ -69,7 +69,7 @@ Counting frames is guessing. `until` lets time pass until the game is where you 
 | `Main/Enemy` | whether that node is there: `true` or `false` |
 | `sounds` | the files of the sounds that began in this step: `{"sounds": {"has": "jump.wav"}}`, or `[]` for silence |
 
-A plain value must be equal. Otherwise use `=`, `!=`, `>`, `>=`, `<`, `<=`, or `has` for a piece of text, also in a list. Everything named must
+A plain value must be equal. Otherwise use `=`, `!=`, `>`, `>=`, `<`, `<=`, or `has` for a piece of text, or for something in a list. Everything named must
 hold at the same time. If `until` isn't reached, the problem `not_reached` tells what the values were.
 
 Several players at once, with a network between them: `docs/multiplayer.md`. A game you played can become a test: see "Keeping a game as a test" in `docs/testing.md`.

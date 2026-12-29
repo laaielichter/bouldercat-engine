@@ -102,6 +102,20 @@ class Wires(unittest.TestCase):
             heard += [packet[3] for packet in reply["in"]] + [item[0] for item in reply["news"]]
         self.assertEqual(heard, ["bye", "left"])
 
+    def test_who_hosts_too(self) -> None:
+        network = Network(["1", "2"], 1, {"ping": 0.0, "jitter": 0.0, "loss": 0.0})
+        network.pass_on({"1": {"opens": "server"}, "2": {"opens": "server"}})
+        self.assertEqual([p["code"] for p in network.problems], ["net_two_servers"])  # As a game that doesn't look at --join.
+        network = self.begin()
+        self.send(network, 5, {})
+        replies = network.pass_on({"1": {}, "2": {"closed": True, "opens": "server"}})  # Somebody who pressed a button.
+        self.assertEqual((network.problems, replies["2"]["id"], [item[0] for item in replies["1"]["news"]]), ([], 1, ["left"]))
+        self.assertEqual(network.apart, {"2"})  # What it knows need not be the same anymore.
+        network.pass_on({"1": {}, "2": {"closed": True, "opens": "client"}})
+        self.assertEqual(network.apart, set())
+        network.pass_on({"1": {"closed": True}, "2": {}})
+        self.assertEqual(network.apart, {"1", "2"})  # Without a host everybody plays alone.
+
     def test_steps_are_looked_at(self) -> None:
         for step, why in (
             ({"players": {"1": {"frames": 3}}}, "The rest holds for all"), ({"players": [1]}, "object with what each does"), ({"players": {"2": {"actions": "jump"}}}, "actions and keys are lists"),
@@ -126,7 +140,7 @@ class Together(unittest.TestCase):
         steps = [
             {"until": {"heard": {"has": "came"}, "places:1": 0, "places:2": 0, "places:3": 0}},
             {"frames": 30, "nodes": False, "players": {"2": {"actions": ["right"]}, "3": {"actions": ["point"]}}},
-            {"frames": 30, "expect": {"score": 1}, "same": ["score", "places"]},
+            {"frames": 30, "expect": {"score": 1}, "same": ["score", "places"], "players": {"1": {"expect": {"net:connected": {"has": 3}}}}},
             {"cmd": "save", "name": "two_and_a_host"},
         ]
         answer = self.play(*steps)
@@ -143,7 +157,7 @@ class Together(unittest.TestCase):
         kept = json.loads((self.path / "tests" / "two_and_a_host.play.json").read_text(encoding="utf-8"))
         self.assertEqual({k: kept[k] for k in ("players", "ping", "jitter", "loss")}, {"players": 3, "ping": 80, "jitter": 10, "loss": 1})
         answer = run("test", str(self.path))
-        self.assertEqual((answer["problems"], answer["data"]["passed"], answer["data"]["tests"][0]["checks"]), ([], 1, 7))
+        self.assertEqual((answer["problems"], answer["data"]["passed"], answer["data"]["tests"][0]["checks"]), ([], 1, 8))
         script = self.path / "main.gd"
         script.write_text(script.read_text(encoding="utf-8").replace("_set_score.rpc(score + 1)", "_set_score(score + 1)"), encoding="utf-8")
         answer = run("test", str(self.path))

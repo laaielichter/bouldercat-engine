@@ -17,7 +17,8 @@ from .result import Result
 KEYS = ["Left", "Right", "Up", "Down", "Space", "Enter", "Escape", "A", "D", "W", "S", "E"]
 MOST_FOUND = 10
 MOST_REPLAYS = 300  # For one mistake. A number and not a time, so that the same seed gives the same answer.
-MOST_REPLAYS_TOGETHER = 100  # Several games take longer to start.
+MOST_REPLAYS_TOGETHER = 100  # Several games take longer to start, and to play.
+MOST_FRAMES_TOGETHER = 3 * 60 * FPS  # And so much of the game in all of those together.
 NOT_OF_THE_GAME = {"unknown_action", "unknown_key"}
 INPUT = ("mouse", "keys", "actions", "net", "leave", "join")
 QUIET = 2 * FPS  # After this long without input and with a good connection, everybody must know the same.
@@ -42,7 +43,7 @@ class Fuzzer:
         self.session: Session | Players | None = None
         self.actions: list[str] = []
         self.size = [1152.0, 648.0]
-        self.replays = 0
+        self.replays = self.replayed = 0  # How often, and how many frames in all.
 
     def close(self) -> None:
         if self.session:
@@ -138,20 +139,24 @@ class Fuzzer:
             self.close()
         for number, step in enumerate(steps, 1):
             answer = self.ask(step)
+            self.replayed += step.get("frames", 1)
             if any(_kind(p) == wanted for p in answer.get("problems", [])):
                 return number
             if answer["event"] == "ended":
                 break
         return 0
 
+    def enough(self, most: int) -> bool:
+        return self.replays >= most or bool(self.together) and self.replayed > MOST_FRAMES_TOGETHER
+
     def shorten(self, steps: list[dict[str, Any]], wanted: tuple[Any, ...], most: int) -> list[dict[str, Any]]:
         """Leaves out whatever isn't needed: first steps, then input, then time."""
-        self.replays = 0
+        self.replays = self.replayed = 0
         best = steps
 
         def try_it(shorter: list[dict[str, Any]], more: int = 0) -> bool:
             nonlocal best
-            if self.replays >= most + more:
+            if self.enough(most + more):
                 return False
             count = self.replay(shorter, wanted)
             if count:
@@ -164,7 +169,7 @@ class Fuzzer:
             try_it([best[0], {"frames": sum(s.get("frames", 1) for s in best[1:len(best) - len(quiet)]) or 1, **{k: v for k, v in best[-1].items() if k == "expect"}}, *quiet])
 
         def leave_out(size: int) -> None:
-            while size >= 1 and self.replays < most:
+            while size >= 1 and not self.enough(most):
                 at = 1
                 while at < len(best):
                     if not try_it(best[:at] + best[at + size:]):
@@ -247,7 +252,7 @@ class Fuzzer:
                         if rest:
                             try_other(at, player, {**part, name: rest})
             low = 0  # This many frames is too few.
-            while at < len(best) and best[at].get("frames", 1) - low > 1 and self.replays < most:
+            while at < len(best) and best[at].get("frames", 1) - low > 1 and not self.enough(most):
                 middle = (low + best[at].get("frames", 1)) // 2
                 if not try_it([*best[:at], {**best[at], "frames": middle}, *best[at + 1:]]):
                     low = middle

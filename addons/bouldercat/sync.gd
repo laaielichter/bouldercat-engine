@@ -10,7 +10,13 @@ extends Node
 ## The game of that player does the step at once. The server does the same step a little later, and is right when it differs.
 
 ## Whose input moves it: the id of a player, 1 for the one who hosts. 0: nobody, the server moves it in its own way.
-@export var player := 0
+## It can change while the game goes on, when somebody takes the place of a robot. The server tells everybody.
+@export var player := 0:
+	set(value):
+		if value != player:
+			player = value
+			if _parent and is_inside_tree():
+				_begin()
 ## What is kept the same: properties of the parent, such as position, velocity or rotation:y. Everything that net_step() changes and
 ## needs the next time has to be here.
 @export var values := PackedStringArray(["position"])
@@ -69,7 +75,7 @@ func _enter_tree() -> void:
 		_turns.append(value.get_slice(":", 0).ends_with("rotation"))
 	if margin <= 0.0:
 		margin = 0.02 if _parent is Node3D else 0.5
-	if looks:
+	if looks and _home == null:
 		_home = looks.get(&"position")
 		_off = _home * 0.0
 	_begin()
@@ -112,6 +118,9 @@ func _begin() -> void:
 	if _parent is RigidBody2D or _parent is RigidBody3D: # Only the server lets it fall and roll.
 		_parent.freeze_mode = 1
 		_parent.freeze = not _known
+	if _off:
+		_off *= 0.0
+		_draw()
 	corrections = 0
 	_past.clear()
 	_done.clear()

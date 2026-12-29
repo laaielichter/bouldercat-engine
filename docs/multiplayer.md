@@ -153,8 +153,9 @@ the same, and give the network a moment to be quiet:
 {"frames": 60, "same": ["score", "doors"]}
 ```
 
-These are names from `agent_state()`, or a part such as `ball:x`. `{"ball": 0.5}` allows a difference. Better still, the game
-says itself what must be the same, and `"same": true` looks at all of it:
+These are names from `agent_state()`, or a part such as `ball:x`. `{"ball": 0.5}` allows a difference. A game that left the
+others, or whose host has stopped, plays alone, so it isn't compared. One that lost its connection by a bad line is. Better
+still, the game says itself what must be the same, and `"same": true` looks at all of it:
 
 ```gdscript
 extends Node

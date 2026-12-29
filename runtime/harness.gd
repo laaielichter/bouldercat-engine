@@ -1352,7 +1352,8 @@ func _holds(actual: Variant, sign: String, expected: Variant) -> bool:
 		"!=":
 			return not _same(actual, expected)
 		"has":
-			return actual is String and actual.contains(str(expected)) or actual is Array and actual.any(func(item: Variant) -> bool: return str(item).contains(str(expected)))
+			var text: String = _written(expected) if _is_number(expected) else str(expected) # A number from JSON is 4.0.
+			return actual is String and actual.contains(text) or actual is Array and actual.any(func(item: Variant) -> bool: return _same(item, expected) if _is_number(expected) else str(item).contains(text))
 	if not _is_number(actual):
 		return false
 	match sign:

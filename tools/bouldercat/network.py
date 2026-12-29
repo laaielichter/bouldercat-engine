@@ -60,6 +60,8 @@ class Network:
         self.due: dict[str, list[tuple[int, int, str, list[Any], Any]]] = {}
         self.order = itertools.count()
         self.numbers: dict[str, int] = {}  # What was given to a player that joins now.
+        self.been: set[str] = set()  # Who hosted or joined before.
+        self.apart: set[str] = set()  # Who has left the game of the others, and plays alone.
         self.problems: list[dict[str, Any]] = []
 
     def set(self, line: dict[str, float], player: str = "") -> None:
@@ -81,7 +83,9 @@ class Network:
 
     def gone(self, player: str) -> None:
         """This game has ended, or closed its connection."""
+        self.apart.add(player)
         if player == self.server:
+            self.apart.update(link.player for link in self.links.values())
             for link in [link for link in self.links.values() if link.open]:
                 self._end(link, client=True)
             self.server = ""
@@ -106,16 +110,22 @@ class Network:
             self.gone(player)
         if message.get("opens") == "server":
             self.numbers[player] = 1
-            if self.server:
+            if self.server and player in self.been:
+                pass  # The others were left behind, for a game of its own. Nobody here joins that one.
+            elif self.server:
                 self.problems.append({"severity": "error", "code": "net_two_servers", "message": f"Player {player} hosts a game, but player {self.server} does already.", "hint": "Only the game that was started with --host may host. The others get --join. See docs/multiplayer.md."})
             else:
                 self.server = player
+                self.apart.discard(player)
         elif message.get("opens"):
             place = self.names.index(player) + 1 if player in self.names else 0
             number = place if place > 1 and place not in self.used else max(len(self.names), *self.used) + 1
             self.used.add(number)
             self.numbers[player] = number
             self.links[number] = _Link(player, number, self.frame)
+            self.apart.discard(player)
+        if message.get("opens"):
+            self.been.add(player)
 
     def _look_after(self, link: _Link) -> None:
         if not link.open:
@@ -372,7 +382,8 @@ class Players:
             game.log.seen.clear()
             for field_name in ("event", "frame", "seconds"):
                 answer.pop(field_name, None)
-            states[name] = answer["state"]
+            if name not in self.network.apart:
+                states[name] = answer["state"]
             told = self.told.get(name)
             self.told[name] = {**{k: told[k] for k in ("nodes", "texts") if told and k in told}, **answer}
             players[name] = only_changes(told, answer) if told and {**command, **command.get("players", {}).get(name, {})}.get("changes") else answer
