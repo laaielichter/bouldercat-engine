@@ -1,13 +1,16 @@
 name: Engine
 
 # Builds Bouldercat Engine for Windows and Linux, tries it, and puts it in a draft release that only maintainers can see.
-# Publishing that draft is a step of its own, after a try on a real computer: docs/engine/releasing.md.
+# Publishing that draft is a second run, after a try on a real computer: docs/engine/releasing.md.
 on:
   workflow_dispatch:
     inputs:
       tag:
         description: Name of the release, such as engine-4.8-1
         required: true
+      tried:
+        description: "Leave empty to build. To publish the draft: how it did on a real computer with a graphics card"
+        default: ""
 
 permissions:
   contents: read
@@ -23,6 +26,7 @@ env:
 jobs:
   draft:
     name: Draft release
+    if: inputs.tried == ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -33,6 +37,27 @@ jobs:
           # A release that people can already download never changes.
           if state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null); then [ "$state" = true ]; exit; fi
           gh release create "$TAG" --draft --latest=false --target "$GITHUB_SHA" --title "Bouldercat Engine ${TAG#engine-}" --notes "Bouldercat Engine, ready-made. \`npx bouldercat setup\` downloads it by itself. Based on Godot 4.8; the licenses are in every archive."
+
+  publish:
+    name: Publish
+    if: inputs.tried != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TRIED: ${{ inputs.tried }}
+    steps:
+      - name: Publish the very files that were tried
+        run: |
+          [[ "$TAG" =~ ^engine-[0-9]+\.[0-9]+(\.[0-9]+)?-[0-9]+$ ]]
+          [ "${#TRIED}" -ge 20 ] # Say what was tried, not only "yes".
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ]
+          for file in {editor,template}-{linux,windows}-x86_64; do echo "bouldercat-$TAG-$file.zip"; done | sort > wanted
+          gh release view "$TAG" --json assets --jq '.assets[].name' | sort | diff wanted -
+          { gh release view "$TAG" --json body --jq .body; printf '\nTried on a real computer: %s\n' "$TRIED"; } > notes.md
+          # Never the "latest" release: that one is the tools.
+          gh release edit "$TAG" --notes-file notes.md --draft=false --latest=false
 
   build:
     name: ${{ matrix.part }}, ${{ matrix.system }}
