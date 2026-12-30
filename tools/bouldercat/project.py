@@ -828,6 +828,7 @@ def _profile(engine: str, project: Path, *, seconds: float, warmup: float, scene
     if window:
         found["passes"] = [{"pass": name, "gpu_ms": round(ms / (blocks - 1), 3)} for name, ms in sorted(passes.items(), key=lambda item: -item[1])[:12]]
     found["frame_ms_median"] = summarize(times)["frame_ms_median"]
+    found["frame_ms_average"] = round(sum(times) / len(times), 3)  # What the functions and passes are a part of: those are averages too.
     return found
 
 

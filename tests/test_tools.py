@@ -1657,7 +1657,7 @@ func quick() -> void:
         slow, by_name = found["functions"][0], {f["function"]: f for f in found["functions"]}
         self.assertEqual((slow["function"], slow["file"], slow["line"], round(slow["calls"])), ("slow", "res://main.gd", 10, 4))
         self.assertGreater(by_name["_process"]["ms_with_calls"], by_name["_process"]["ms"] + 0.9 * slow["ms"])
-        self.assertLess(slow["ms"], 1.5 * found["frame_ms_median"] + 1)
+        self.assertLess(slow["ms"], found["frame_ms_average"] + 1)
         self.assertEqual(codes(run("bench", path, "--profile", "--counts")), ["usage"])
         if has_screen() or shutil.which("xvfb-run"):
             found = run("bench", path, "--size", "160x90", "--seconds", "3", "--warmup", "1", "--profile")["data"]

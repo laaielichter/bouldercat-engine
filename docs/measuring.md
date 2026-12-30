@@ -27,12 +27,13 @@ of the processor on one frame: physics with the scripts in it, everything else t
 `--profile` plays the game a second time, and looks inside:
 
 ```json
-{"profile": {"scripts_ms": 4.1, "frame_ms_median": 9.8,
+{"profile": {"scripts_ms": 4.1, "frame_ms_median": 9.8, "frame_ms_average": 10.4,
  "functions": [{"function": "_look_around", "file": "res://enemy.gd", "line": 31, "ms": 3.6, "ms_with_calls": 3.7, "calls": 40.0}],
  "passes": [{"pass": "Render Shadows", "gpu_ms": 2.9}, {"pass": "Render Opaque Pass", "gpu_ms": 1.7}]}}
 ```
 
-- Everything is for one frame, on average, with the slowest first. `calls` says how often a function ran in it. `line` is where
+- Everything is for one frame, on average, with the slowest first. So it is a part of `frame_ms_average`, not of
+  `frame_ms_median`: a few long frames raise the average alone. `calls` says how often a function ran in it. `line` is where
   the function begins.
 - `ms` is the function alone, with what it asks of the engine, such as `move_and_slide()`. `ms_with_calls` has the other
   functions of scripts that it calls in it too.
