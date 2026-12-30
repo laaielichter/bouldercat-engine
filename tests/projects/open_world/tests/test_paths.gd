@@ -237,6 +237,26 @@ func test_somebody_larger_has_a_map_for_itself(t) -> void:
 	await t.frames(2)
 
 
+func test_ways_are_there_right_after_a_jump(t) -> void:
+	var ground := BcTerrain.new()
+	ground.height = 30.0
+	var scene: Array = await open(t, ground)
+	var walker: Walker = scene[1]
+	var paths: BcPaths = scene[2]
+	for part: Node in [ground, paths]:
+		part.set("_always_wait", false) # As in a real game, where the map takes in new pieces on other threads.
+	NavigationServer3D.map_set_use_async_iterations(paths.map(), true)
+	walker.set_physics_process(false)
+	for i in 4:
+		walker.position = ground.on_ground(Vector3(i * 37.0, 0, i * 200.0))
+		if i % 2:
+			await t.frames(2) # Now other threads are at it.
+		paths.load_now()
+		t.ok(paths.can_reach(walker.position, ground.on_ground(walker.position + Vector3(2, 0, 2)), 2.0), "jump %d" % i)
+	NavigationServer3D.map_force_update(paths.map())
+	t.ok(NavigationServer3D.map_get_use_async_iterations(paths.map()), "and later as before")
+
+
 func test_changes_while_other_threads_are_busy(t) -> void:
 	var ground := BcTerrain.new()
 	ground.height = 30.0
@@ -257,6 +277,7 @@ func test_changes_while_other_threads_are_busy(t) -> void:
 	var paths: BcPaths = scene[2]
 	for part: Node in [ground, forest, caves, paths]:
 		part.set("_always_wait", false) # As in a real game.
+	NavigationServer3D.map_set_use_async_iterations(paths.map(), true)
 	walker.set_physics_process(false)
 	for i in 60:
 		walker.position = ground.on_ground(Vector3(sin(i * 0.4) * 80.0, 0, i * 3.0))

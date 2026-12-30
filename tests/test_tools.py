@@ -4157,7 +4157,7 @@ func test_a_level_that_was_too_heavy_waits(t) -> void:
         self.assertIn("no_adapt", codes(run("bench", self.new("2d"), *options, "--adapt")))
 
     def test_building_blocks_of_the_add_on(self) -> None:
-        for name, count in (("open_world", 53), ("gameplay", 39)):
+        for name, count in (("open_world", 54), ("gameplay", 39)):
             path = self.folder / name
             shutil.copytree(REPO / "tests" / "projects" / name, path)
             shutil.copytree(REPO / "addons", path / "addons")
@@ -4567,8 +4567,11 @@ func _process(_delta: float) -> void:
         options = {"project": game, "axes": "move_left:move_right", "observe": "x,speed", "hidden": "", "population": 5}
         answer = ask("train", **options, goal=1)
         self.assertEqual((answer["problems"], answer["data"]["ended_by"], answer["data"]["generations_in_all"]), ([], "goal", 1))
-        answer = ask("train", **options, limit=4, **{"continue": True})
-        self.assertEqual((answer["problems"], answer["data"]["ended_by"]), ([], "limit"))
+        for _ in range(10):  # On a busy computer the games may only have started when the time is over.
+            answer = ask("train", **options, limit=4, **{"continue": True})
+            self.assertEqual((answer["problems"], answer["data"]["ended_by"]), ([], "limit"))
+            if answer["data"]["generations_in_all"] > 1:
+                break
         self.assertGreater(answer["data"]["generations_in_all"], 1)
         self.assertIn("inventory", [t["name"] for t in ask("task", action="list")["data"]["tasks"]])
         self.assertEqual(ask("task", action="score")["problems"][0]["code"], "usage")

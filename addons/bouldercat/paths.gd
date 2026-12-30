@@ -75,7 +75,7 @@ func _ready() -> void:
 		_map = NavigationServer3D.map_create()
 		NavigationServer3D.map_set_active(_map, true)
 	if _always_wait:
-		NavigationServer3D.map_set_use_async_iterations(map(), false)
+		_take_in_now()
 
 
 ## The map that the ways are on.
@@ -155,10 +155,45 @@ func _update(wait: bool) -> void:
 			changed = true
 			if not wait: # The next one comes in the next frame.
 				break
+	if wait and not _always_wait:
+		_put_all_on_the_map()
+	elif wait and changed:
+		NavigationServer3D.map_force_update(map())
 	if changed:
-		if wait:
-			NavigationServer3D.map_force_update(map())
 		ways_changed.emit()
+
+
+## In a game a new piece gets on the map some frames later, because regions and the map work on other threads. Here all of them get there
+## now. A region that is still busy can't be hurried, so each piece gets a new one.
+func _put_all_on_the_map() -> void:
+	for tile: _Tile in _made.values():
+		if tile.region:
+			tile.region.free()
+			tile.region = _new_region(tile, false)
+	NavigationServer3D.map_force_update(map()) # What was asked of the server before counts from now on, also for the next line.
+	var on_other_threads := NavigationServer3D.map_get_use_async_iterations(map())
+	_take_in_now()
+	NavigationServer3D.map_set_use_async_iterations(map(), on_other_threads)
+	for tile: _Tile in _made.values():
+		if tile.region:
+			NavigationServer3D.region_set_use_async_iterations(tile.region.get_rid(), true)
+
+
+## From here on the map takes in what is new without other threads, beginning now. When it is busy on another thread at the moment that
+## this changes, Godot 4.8 never ends that work, and the map stays as it was. So something new is put on it, to see whether it notices.
+func _take_in_now() -> void:
+	for i in 5000:
+		var before := NavigationServer3D.map_get_iteration_id(map())
+		var something := NavigationServer3D.region_create()
+		NavigationServer3D.region_set_map(something, map())
+		NavigationServer3D.map_set_use_async_iterations(map(), false)
+		NavigationServer3D.map_force_update(map())
+		NavigationServer3D.free_rid(something)
+		if NavigationServer3D.map_get_iteration_id(map()) != before:
+			return
+		NavigationServer3D.map_set_use_async_iterations(map(), true)
+		NavigationServer3D.map_force_update(map())
+		OS.delay_msec(1)
 
 
 func _choose() -> void:
@@ -354,19 +389,25 @@ func _finish(key: Vector2i) -> void:
 		if region:
 			region.queue_free()
 		return
-	if not region:
-		region = NavigationRegion3D.new()
-		region.name = "Ways_%d_%d" % [key.x, key.y]
-		add_child(region)
-		if own_map:
-			region.set_navigation_map(_map)
-		if _always_wait:
-			NavigationServer3D.region_set_use_async_iterations(region.get_rid(), false)
 	# A map warns about other squares than its own. The places in the mesh stay as exact as they are.
 	tile.mesh.cell_size = NavigationServer3D.map_get_cell_size(map())
 	tile.mesh.cell_height = NavigationServer3D.map_get_cell_height(map())
-	region.navigation_mesh = tile.mesh
+	if region:
+		region.navigation_mesh = tile.mesh
+	else:
+		region = _new_region(tile, not _always_wait)
 	tile.region = region
+
+
+func _new_region(tile: _Tile, on_other_threads: bool) -> NavigationRegion3D:
+	var region := NavigationRegion3D.new()
+	region.name = "Ways_%d_%d" % [tile.key.x, tile.key.y]
+	NavigationServer3D.region_set_use_async_iterations(region.get_rid(), on_other_threads)
+	region.navigation_mesh = tile.mesh
+	add_child(region)
+	if own_map:
+		region.set_navigation_map(_map)
+	return region
 
 
 # On other threads.

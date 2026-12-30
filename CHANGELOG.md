@@ -76,7 +76,7 @@ A finished game:
 Building blocks:
 
 - `BcPaths`: enemies find their way through an open world, over hills, around trees and houses, over bridges and through caves, and it
-  follows what is built, broken and dug: `docs/open-worlds.md`.
+  follows what is built, broken and dug. After `load_now()` the ways are there at once: `docs/open-worlds.md`.
 - `BcQuests`: what the player has to do, from a text file: goals, steps, rewards, together with conversations, the inventory and saved
   games. `check` finds goals that can't be reached: `docs/gameplay.md`.
 - `BcInventory`: what somebody carries, in slots and stacks, with moving, splitting, trading and a weight limit:
