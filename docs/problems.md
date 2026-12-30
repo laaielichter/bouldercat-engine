@@ -65,6 +65,7 @@ About a file of `BcTalk`: `docs/gameplay.md`.
 | `no_focus` | `type` was used while no field had the focus. Click on it first in the same step |
 | `state_twice` | two nodes of the group `agent` give the same name in `agent_state()`. Only the first counts |
 | `layout_outside`, `layout_cut_off`, `layout_overlap`, `layout_button_covered` | a text or button is off the screen, doesn't fit, lies over another, or can't be clicked |
+| `layout_missing_letters` | a text has letters or signs that the font doesn't have. Another font of this computer helps out here, but not everywhere: write it in words, or give the game a font that has them |
 | `layout_contrast`, `layout_small_text` | a text is hard to read: too much like what is behind it, or too small |
 | `other_window_size` | the window became another size than `--size` |
 | `plain_picture` | the picture has one color. Is there a current camera, a light, and something to see? |
@@ -108,7 +109,8 @@ About a file of `BcTalk`: `docs/gameplay.md`.
 | `no_reference` | this engine can't tell about its classes. `api` needs an editor build |
 | `no_screen` | pictures need a screen or `xvfb` |
 | `needs_bouldercat` | only in Bouldercat Engine itself, not in the official Godot |
-| `export_failed`, `export_doesnt_run` | no finished game was made, or it stops by itself: `docs/export.md` |
+| `export_failed`, `export_doesnt_run` | no finished game was made, or it stops by itself or doesn't start in a browser: `docs/export.md` |
+| `browser_failed` | a warning: the web version was made, but no browser here could open it and draw. Set `BOULDERCAT_BROWSER` to one that works |
 | `build_error`, `build_result_missing`, `scons_missing`, `zstandard_missing`, `git_failed`, `needs_clone`, `source_changed` | about building the engine: `docs/engine/building.md` |
 
 ## Measuring and learning

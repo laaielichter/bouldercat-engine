@@ -21,7 +21,7 @@ where you got stuck, or measure on your own graphics card with `bench`.
 
 1. Read [AGENTS.md](AGENTS.md); it is short and also meant for people. For the engine itself:
    [docs/engine/changing.md](docs/engine/changing.md).
-2. Run `python3 -m unittest discover -s tests`. Only a part: `python3 -m unittest -k <word> tests.test_tools`.
+2. Run `python3 tests`. Only a part: `python3 tests <word>`.
 3. Open a pull request. Say what you tested and on which computer, and what you didn't test. It may be unfinished: open it as a
    draft and we look at it together.
 

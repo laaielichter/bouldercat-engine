@@ -1,0 +1,135 @@
+# The texts of the game in Dutch. For another language: copy this file, change Language and every msgstr, and add the file to
+# locale/translations in project.godot. msgid is the text as it is in the scenes and scripts.
+msgid ""
+msgstr ""
+"Language: nl\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Stars and saws"
+msgstr "Sterren en zagen"
+
+msgid "Continue"
+msgstr "Verder spelen"
+
+msgid "New game"
+msgstr "Nieuw spel"
+
+msgid "Settings"
+msgstr "Instellingen"
+
+msgid "Credits"
+msgstr "Makers"
+
+msgid "Quit"
+msgstr "Afsluiten"
+
+msgid "General"
+msgstr "Algemeen"
+
+msgid "Controls"
+msgstr "Besturing"
+
+msgid "Music"
+msgstr "Muziek"
+
+msgid "Sound"
+msgstr "Geluid"
+
+msgid "Shaking of the camera"
+msgstr "Trillen van het beeld"
+
+msgid "Full screen"
+msgstr "Volledig scherm"
+
+msgid "Language"
+msgstr "Taal"
+
+msgid "Up"
+msgstr "Omhoog"
+
+msgid "Down"
+msgstr "Omlaag"
+
+msgid "Left"
+msgstr "Links"
+
+msgid "Right"
+msgstr "Rechts"
+
+msgid "Pause"
+msgstr "Pauze"
+
+msgid "Press ..."
+msgstr "Druk op ..."
+
+msgid "Button %d"
+msgstr "Knop %d"
+
+msgid "Stick %d"
+msgstr "Stick %d"
+
+msgid "Reset"
+msgstr "Herstellen"
+
+msgid "Back"
+msgstr "Terug"
+
+msgid "Paused"
+msgstr "Pauze"
+
+msgid "Go on"
+msgstr "Verder"
+
+msgid "Save and stop"
+msgstr "Opslaan en stoppen"
+
+msgid "Stars %d / %d   Hits %d   %s"
+msgstr "Sterren %d / %d   Geraakt %d   %s"
+
+msgid "All stars!"
+msgstr "Alle sterren!"
+
+msgid "%s, and hit %d times"
+msgstr "%s, en %d keer geraakt"
+
+msgid "Play again"
+msgstr "Nog een keer"
+
+msgid "To the menu"
+msgstr "Naar het menu"
+
+msgid "D-pad up"
+msgstr "D-pad omhoog"
+
+msgid "D-pad down"
+msgstr "D-pad omlaag"
+
+msgid "D-pad left"
+msgstr "D-pad links"
+
+msgid "D-pad right"
+msgstr "D-pad rechts"
+
+msgid "Stick up"
+msgstr "Stick omhoog"
+
+msgid "Stick down"
+msgstr "Stick omlaag"
+
+msgid "Stick left"
+msgstr "Stick links"
+
+msgid "Stick right"
+msgstr "Stick rechts"
+
+msgid "R-stick up"
+msgstr "R-stick omhoog"
+
+msgid "R-stick down"
+msgstr "R-stick omlaag"
+
+msgid "R-stick left"
+msgstr "R-stick links"
+
+msgid "R-stick right"
+msgstr "R-stick rechts"

@@ -14,7 +14,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from . import __version__, actions, api, connect, docs, edit, engine, export, project, tasks
+from . import __version__, actions, api, browser, connect, docs, edit, engine, export, project, tasks
 from .result import EXIT_USAGE, REPO, Result, Stop, usable_cores
 
 
@@ -106,6 +106,7 @@ def parser() -> Parser:
     p.add_argument("--at", default="1", help="moments in seconds, separated by commas (default 1)")
     p.add_argument("--strip", action="store_true", help="put all moments in one picture, to see movement")
     p.add_argument("--shapes", action="store_true", help="also draw the collision shapes")
+    p.add_argument("--touch", action="store_true", help="as on a phone: the game is told that there is a touch screen")
     p.add_argument("--describe", action="store_true", help="also tell in words what can be seen, where, how large and in which color, and what would make it look better")
     p.add_argument("--baseline", default="", metavar="PICTURE", help="an earlier picture; whatever changed becomes a problem, with the place and the node")
     p.add_argument("--tolerance", type=from_zero, default=0.1, help="with --baseline: percent of the picture that may differ (default 0.1)")
@@ -132,6 +133,7 @@ def parser() -> Parser:
     p.add_argument("--stdio", action="store_true", help="one JSON step per line on stdin, one observation per line on stdout")
     p.add_argument("--window", action="store_true", help="needed for pictures; on by itself when a step asks for one")
     p.add_argument("--shapes", action="store_true", help="draw the collision shapes in pictures")
+    p.add_argument("--touch", action="store_true", help="as on a phone: the game is told that there is a touch screen")
     p.add_argument("--image-width", type=int, default=0, help="make pictures smaller")
     p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
     p = add("debug", "Stop the game at a line: what every variable is there, who called it, and what the next lines change. Also stops at a script error.", True)
@@ -147,7 +149,7 @@ def parser() -> Parser:
     p = add("fuzz", "Play the game at random to find mistakes, and keep the shortest way to each one as a test.", True)
     p.add_argument("--minutes", type=above_zero, default=5.0, help="of game time, which passes faster than a clock (default 5)")
     p.add_argument("--no-keep", action="store_true", help="put what is found in .bouldercat/found instead of tests")
-    p = add("export", "Make a finished game that runs on its own, for Windows, Linux or a web page.", True)
+    p = add("export", "Make a finished game that runs on its own, for Windows, Linux, macOS or a web page.", True)
     p.add_argument("--platform", default="", choices=["", *export.PLATFORMS], help="default: this computer")
     p.add_argument("--output", default="", help="a new folder (default <project>/.bouldercat/export/<platform>)")
     p.add_argument("--include", default="", help="more files to take along, such as '*.bin,levels/*'; json, txt, csv and cfg go along by themselves")
@@ -223,6 +225,7 @@ def doctor(result: Result, path: str | None) -> None:
     result.data["screen"] = "yes" if screen else "virtual" if shutil.which("xvfb-run") else "no"
     if result.data["screen"] == "no":
         result.problem("no_screen", "Without a screen or xvfb there are no pictures: shot, bench and play --window don't work.", severity="warning", hint="Debian and Ubuntu: apt-get install xvfb mesa-vulkan-drivers")
+    result.data["browser"] = next(iter(browser.find()), None)
     result.data["processor"] = {"threads": os.cpu_count() or 1, "usable": usable_cores()}
     result.data["build_tools"] = {name: bool(shutil.which(name)) for name in ("git", "scons", "ccache")}
 
@@ -294,7 +297,7 @@ def execute(a: argparse.Namespace, result: Result) -> None:
 
             test(result, path, folder, filter=a.filter, seed=a.seed, seeds=a.seeds, junit=a.junit, timeout=a.timeout)
         elif a.command == "shot":
-            project.shot(result, path, folder, moments=moments(a.at), strip=a.strip, shapes=a.shapes, describe=a.describe, baseline=a.baseline, tolerance=a.tolerance, output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
+            project.shot(result, path, folder, moments=moments(a.at), strip=a.strip, shapes=a.shapes, touch=a.touch, describe=a.describe, baseline=a.baseline, tolerance=a.tolerance, output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
         elif a.command == "bench":
             project.bench(result, path, folder, rounds=a.rounds, compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, most=a.most, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, counts=a.counts, seed=a.seed, timeout=a.timeout)
         elif a.command == "graphics":
@@ -302,7 +305,7 @@ def execute(a: argparse.Namespace, result: Result) -> None:
 
             graphics(result, path, folder, set=a.set, seconds=a.seconds, scene=a.scene, size=a.size, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":
-            project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, timeout=a.timeout, **of_players(a))
+            project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, touch=a.touch, timeout=a.timeout, **of_players(a))
         elif a.command == "debug":
             from .debug import debug
 
@@ -365,7 +368,7 @@ def steps(text: str) -> list[dict[str, Any]]:
 def stdio(a: argparse.Namespace) -> int:
     from .network import begin
 
-    session = begin(engine.find(a.engine)["path"], project.locate(a.project), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, timeout=a.timeout, **of_players(a))
+    session = begin(engine.find(a.engine)["path"], project.locate(a.project), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, touch=a.touch, timeout=a.timeout, **of_players(a))
     try:
         print(json.dumps(session.first), flush=True)
         for line in sys.stdin:

@@ -7,6 +7,7 @@ import itertools
 import json
 import math
 import os
+import platform
 import queue
 import re
 import shutil
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import hints
-from .engine import USER_FOLDER, work
+from .engine import BAD_START, USER_FOLDER, work
 from .result import REPO, Result, Stop, TemporaryFolder, together
 from .scenes import Scenes
 
@@ -61,7 +62,7 @@ _PLACE = re.compile(r"\((?P<file>(?:res|user)://[^()]*?)?:(?P<line>\d+)\)")
 _PLACE_IN_TEXT = re.compile(r"^(?P<file>res://.+?):(?P<line>\d+) - (?P<message>.+)$")
 _CODE = {"SCRIPT ERROR": "script_error", "SHADER ERROR": "shader_error", "USER ERROR": "push_error", "USER WARNING": "push_warning"}
 # Remarks of the engine that say nothing about the project.
-_IGNORE = ("ObjectDB instances leaked at exit", "resources still in use at exit", "RID allocations of type", "Pages in use exist at exit", "were leaked at exit", "was leaked at exit", "Stack underflow! (Engine Bug)", "changing V-Sync mode is not supported", "Failed to read the root certificate store", "Plugin is not attached to debugger", "The ENetConnection instance isn't currently active", "Host already destroyed.")
+_IGNORE = ("ObjectDB instances leaked at exit", "resources still in use at exit", "RID allocations of type", "Pages in use exist at exit", "were leaked at exit", "was leaked at exit", "Stack underflow! (Engine Bug)", "changing V-Sync mode is not supported", "Failed to read the root certificate store", "Plugin is not attached to debugger", "The ENetConnection instance isn't currently active", "Host already destroyed.", "Couldn't get the CPU model.")
 
 # Godot 4.8 sometimes crashes while quitting after an import, when all work is done: the thread that reads the class
 # reference still asks for the editor.
@@ -117,7 +118,7 @@ class Log:
     def close(self) -> None:
         if self.open is not None:
             p, self.open = self.open, None
-            if "seem not to support" in p["message"] and "switching to" in p["message"]:
+            if re.search("seem not to support.*switching to|switching to ANGLE", p["message"]):  # The second also in a virtual Mac.
                 self._other_driver(p["message"])
             elif p["message"] == "Shader compilation failed." and any(key[0] == "shader_error" for key in self.seen):
                 pass  # The error itself has been reported.
@@ -130,7 +131,7 @@ class Log:
             self.result.problems.remove(self.seen.pop(key))
         if "switching to OpenGL 3" in message:
             self.add("warning", "no_graphics_card", message, "", 0, "It worked, but with a simpler renderer than the one of the project, so 3D can look different. See 'Without a graphics card' in docs/playing.md.")
-        else:
+        elif "switching to ANGLE" not in message:  # That draws the same, through Direct3D or Metal.
             self.add("warning", "engine_warning", message, "", 0, "")
 
     def add(self, severity: str, code: str, message: str, file: str, line: int, hint: str) -> None:
@@ -335,7 +336,7 @@ class Game:
         if answered and code not in (0, 1):  # The two that the harness gives.
             self.result.problem("crash_when_quitting", f"All work was done, but then the engine crashed while quitting (exit code {code}).", severity="warning", hint="Often a script that still runs on a thread. End it in _exit_tree(), with wait_to_finish().")
         if not answered and not any(p["code"] in ("timeout", "game_quit") for p in self.result.problems):
-            self.result.problem("engine_stopped", f"The engine stopped early (exit code {code}).", hint="The last lines of the log are in data.log_tail.")
+            self.result.problem("engine_stopped", f"The engine stopped early (exit code {code}).", hint="A fault of Godot on Windows, now and then while it starts. Try again." if code == BAD_START else "The last lines of the log are in data.log_tail.")
             self.result.data["log_tail"] = self.log.tail[-20:]
 
 
@@ -470,7 +471,7 @@ def shot(result: Result, engine: str, project: Path, *, size: str, **options: An
     result.problems += together(answers, "size")
 
 
-def _shot(result: Result, engine: str, project: Path, *, moments: list[float], strip: bool = False, describe: bool = False, baseline: str = "", tolerance: float = 0.1, output: str, size: str, size_was_asked: bool = True, name: str = "", shapes: bool = False, scene: str, seed: int, renderer: str, timeout: float) -> None:
+def _shot(result: Result, engine: str, project: Path, *, moments: list[float], strip: bool = False, describe: bool = False, baseline: str = "", tolerance: float = 0.1, output: str, size: str, size_was_asked: bool = True, name: str = "", shapes: bool = False, touch: bool = False, scene: str, seed: int, renderer: str, timeout: float) -> None:
     if strip and (describe or baseline):
         raise Stop("usage", "--strip doesn't go together with --describe or --baseline.", exit_code=2)
     if baseline:
@@ -483,7 +484,7 @@ def _shot(result: Result, engine: str, project: Path, *, moments: list[float], s
         path = path.with_name(f"{path.stem}_%d{path.suffix}")
     if name:
         path = path.with_name(f"{path.stem}_{name}{path.suffix}")
-    job = {"mode": "shot", "moments": moments, "strip": strip, "describe": describe or bool(baseline), "baseline": baseline, "output": str(path), "scene": scene, "seed": seed, "size_was_asked": size_was_asked}
+    job = {"mode": "shot", "moments": moments, "strip": strip, "describe": describe or bool(baseline), "baseline": baseline, "output": str(path), "scene": scene, "seed": seed, "size_was_asked": size_was_asked, "touch": touch}
     before = [Path(baseline.replace("%d", str(n))) for n in range(len(moments))] if baseline else []
     notes = [read_note(b) if b.is_file() else {} for b in before]  # Now: the new picture may take its place.
     answer = Game(engine, project, job, result, window=True, size=size, renderer=renderer, arguments=_SHAPES if shapes else None).finish(timeout)
@@ -594,10 +595,21 @@ def _find_stutters(result: Result, answer: dict[str, Any], times: list[float], c
         result.problem("shaders_in_game", f"{count} shader{' was' if count == 1 else 's were'} built while playing, after {moments}{' ...' if len(built) > 5 else ''} seconds. The first time, a player sees the game hang there.", severity="warning", hint="Have what appears later (effects, enemies, another weather) in the scene from the start, in view and very small, or show it once behind a loading screen. When it was only the game that starts, use a longer --warmup.")
 
 
+def _processor() -> str:
+    """Its name, on a computer where Godot doesn't find it: Linux with an ARM processor."""
+    try:
+        said = subprocess.run(["lscpu"], capture_output=True, text=True, timeout=10, env={**os.environ, "LC_ALL": "C"}).stdout
+    except (OSError, subprocess.SubprocessError):
+        said = ""
+    names = [name for name in re.findall(r"^Model name:[ \t]*(.+)$", said, re.MULTILINE) if name != "-"]
+    return names[0].strip() if names else platform.machine()
+
+
 def _find_limit(answer: dict[str, Any], window: bool) -> None:
     """Which of the two takes longest for a frame: the processor or the graphics card."""
     cpu, gpu = (sorted(answer.pop(name, [])) for name in ("cpu_ms", "gpu_ms"))
     kind = answer.pop("gpu_type", 0)
+    answer["processor"] = answer.get("processor") or _processor()
     if window:
         # 4 is a processor that imitates a graphics card. With OpenGL only its name tells.
         answer["graphics_card"] = kind != 4 and not re.search("llvmpipe|softpipe|swiftshader|basic render", answer["gpu"], re.IGNORECASE)
@@ -676,6 +688,7 @@ def read_limits(text: str) -> dict[str, float]:
 
 _TIMES = ("frame_ms_median", "frame_ms_p99")
 _PEAKS = ("draw_calls", "primitives", "video_memory_mb", "memory_mb")
+_SPARE_MB = 8.0  # The Compatibility renderer takes a buffer of 2 MB more each time the card is behind. That is the computer, not the game.
 
 
 def read_baseline(name: str) -> dict[str, Any]:
@@ -702,13 +715,15 @@ def compare_with(result: Result, before: dict[str, Any], tolerance: float) -> No
         changes[name] = {"before": old, "now": new, "percent": round(change, 1)}
         if name in _TIMES and (now["counts_only"] or now.get("graphics_card") is False):
             continue  # A processor that imitates a card: every computer and every minute is different.
+        if name == "video_memory_mb" and now.get("renderer") == "gl_compatibility" and new - old < _SPARE_MB:
+            continue
         if change > tolerance:
             result.problem("slower" if name.startswith("frame") else "heavier", f"{name} went from {old} to {new} (+{change:.1f}%).", hint=f"Allowed is {tolerance}%.")
     now["changes"] = changes
 
 
 _LOOK = ("image", "describe", "layout", "nodes", "limit", "changes")
-_FIELDS = {"step": ("frames", "until", "expect", "actions", "keys", "mouse", "gamepad", "type", "strip", *_LOOK), "state": _LOOK, "reset": ("seed", "reload", *_LOOK), "save": ("name", "replace"), "quit": ()}
+_FIELDS = {"step": ("frames", "until", "expect", "actions", "keys", "mouse", "touch", "gamepad", "type", "strip", *_LOOK), "state": _LOOK, "reset": ("seed", "reload", *_LOOK), "save": ("name", "replace"), "quit": ()}
 _SIGNS = ("=", "!=", ">", ">=", "<", "<=", "has")
 
 
@@ -762,6 +777,9 @@ def wrong_step(command: dict[str, Any]) -> str:
         return 'mouse is an object such as {"x": 100, "y": 40, "click": "left"}; click, double and hold are left, right or middle.'
     if not _number(mouse.get("wheel", 0), int) or not -100 <= mouse.get("wheel", 0) <= 100:
         return "wheel is a whole number of notches from -100 to 100: 3 is down, -3 is up."
+    touch = command.get("touch", [])
+    if not isinstance(touch, list) or len(touch) > 10 or not all(f is None or isinstance(f, dict) and not set(f) - {"x", "y", "to"} and _number(f.get("x", 0)) and _number(f.get("y", 0)) and isinstance(f.get("to", [0, 0]), list) and len(f.get("to", [0, 0])) == 2 and all(_number(n) for n in f.get("to", [0, 0])) for f in touch):
+        return 'touch is a list of at most 10 fingers, such as [{"x": 100, "y": 200}, {"x": 300, "y": 200, "to": [400, 200]}]; null is a finger that isn\'t down.'
     pad = command.get("gamepad", {})
     sticks = [pad.get(name, [0, 0]) for name in ("left", "right")] if isinstance(pad, dict) else []
     if not isinstance(pad, dict) or set(pad) - {"buttons", "left", "right", "left_trigger", "right_trigger"} or not isinstance(pad.get("buttons", []), list) or not all(isinstance(b, str) for b in pad.get("buttons", [])) or not all(isinstance(s, list) and len(s) == 2 and all(_number(n) for n in s) for s in sticks) or not all(_number(pad.get(name, 0)) for name in ("left_trigger", "right_trigger")):
@@ -801,16 +819,16 @@ def only_changes(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
 class Session:
     """A game that stands still until it gets the next command."""
 
-    def __init__(self, engine: str, project: Path, *, window: bool = False, size: str = "", scene: str = "", seed: int = 1, renderer: str = "", image_width: int = 0, shapes: bool = False, timeout: float = 60.0, environment: dict[str, str] | None = None):
+    def __init__(self, engine: str, project: Path, *, window: bool = False, size: str = "", scene: str = "", seed: int = 1, renderer: str = "", image_width: int = 0, shapes: bool = False, touch: bool = False, timeout: float = 60.0, environment: dict[str, str] | None = None):
         ensure_imported(engine, project, timeout)
         self.result, self.timeout = Result("play"), timeout
         self.engine, self.project = engine, project
-        self.start = {"scene": scene, "seed": seed, "size": size}
+        self.start = {"scene": scene, "seed": seed, "size": size, "touch": touch}
         self.seed = seed
         self.steps: list[dict[str, Any]] = []  # What was played since the start or the last reset, for save.
         self.went_wrong = ""
         self.told: dict[str, Any] = {}  # The last observation, for "changes".
-        job = {"mode": "play", "scene": scene, "seed": seed, "output": str(output_folder(project) / "play_%d.png"), "image_width": image_width}
+        job = {"mode": "play", "scene": scene, "seed": seed, "output": str(output_folder(project) / "play_%d.png"), "image_width": image_width, "touch": touch}
         self.game = Game(engine, project, job, self.result, window=window, size=size, renderer=renderer, arguments=_SHAPES if shapes else None, environment=environment)
         try:
             self.first = self.told = self._answer()

@@ -13,8 +13,8 @@ What works is in `README.md`. This is what comes next, in this order. Nothing he
 - [x] Mistakes in scenes that Godot passes over in silence are errors, with file and line
 - [ ] A fresh agent of each kind builds a small game with only this repository; whatever it gets stuck on is repaired.
       Done with Claude, on Linux without a graphics card. gpt-6-astra did the tasks, not yet a game of its own.
-- [x] Exporting a finished game with one command, for Windows, Linux and the web
-- [ ] The same for macOS and Android
+- [x] Exporting a finished game with one command, for Windows, Linux, macOS and the web
+- [ ] The same for Android
 - [x] Changing scenes through commands, for models that make mistakes in `.tscn` files
 
 ## 2. Language models: short and right

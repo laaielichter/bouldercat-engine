@@ -1,0 +1,140 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://level.gd" id="1"]
+[ext_resource type="Script" path="res://player.gd" id="2"]
+[ext_resource type="Script" path="res://addons/bouldercat/camera_2d.gd" id="3"]
+[ext_resource type="PackedScene" path="res://star.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://saw.tscn" id="5"]
+[ext_resource type="PackedScene" path="res://pause.tscn" id="6"]
+
+[sub_resource type="CircleShape2D" id="round"]
+radius = 13.0
+
+[sub_resource type="RectangleShape2D" id="wide"]
+size = Vector2(1000, 20)
+
+[sub_resource type="RectangleShape2D" id="high"]
+size = Vector2(20, 580)
+
+[sub_resource type="RectangleShape2D" id="block"]
+size = Vector2(180, 40)
+
+[sub_resource type="RectangleShape2D" id="post"]
+size = Vector2(40, 170)
+
+[node name="Level" type="Node2D"]
+script = ExtResource("1")
+star_scene = ExtResource("4")
+
+[node name="Walls" type="StaticBody2D" parent="."]
+
+[node name="Top" type="CollisionShape2D" parent="Walls"]
+position = Vector2(480, -10)
+shape = SubResource("wide")
+
+[node name="Bottom" type="CollisionShape2D" parent="Walls"]
+position = Vector2(480, 550)
+shape = SubResource("wide")
+
+[node name="West" type="CollisionShape2D" parent="Walls"]
+position = Vector2(-10, 270)
+shape = SubResource("high")
+
+[node name="East" type="CollisionShape2D" parent="Walls"]
+position = Vector2(970, 270)
+shape = SubResource("high")
+
+[node name="Block" type="CollisionShape2D" parent="Walls"]
+position = Vector2(300, 170)
+shape = SubResource("block")
+
+[node name="Block2" type="CollisionShape2D" parent="Walls"]
+position = Vector2(660, 370)
+shape = SubResource("block")
+
+[node name="Post" type="CollisionShape2D" parent="Walls"]
+position = Vector2(700, 150)
+shape = SubResource("post")
+
+[node name="Post2" type="CollisionShape2D" parent="Walls"]
+position = Vector2(260, 390)
+shape = SubResource("post")
+
+[node name="Things" type="Node2D" parent="."]
+
+[node name="Saws" type="Node2D" parent="."]
+
+[node name="Saw" parent="Saws" instance=ExtResource("5")]
+position = Vector2(480, 80)
+to = Vector2(480, 460)
+
+[node name="Saw2" parent="Saws" instance=ExtResource("5")]
+position = Vector2(120, 270)
+to = Vector2(840, 270)
+seconds = 5.0
+
+[node name="Player" type="CharacterBody2D" parent="."]
+position = Vector2(90, 90)
+motion_mode = 1
+script = ExtResource("2")
+
+[node name="Shape" type="CollisionShape2D" parent="Player"]
+shape = SubResource("round")
+
+[node name="Camera" type="Camera2D" parent="Player"]
+limit_left = 0
+limit_top = 0
+limit_right = 960
+limit_bottom = 540
+script = ExtResource("3")
+
+[node name="Hud" type="CanvasLayer" parent="."]
+
+[node name="Score" type="Label" parent="Hud"]
+offset_left = 14.0
+offset_top = 8.0
+offset_right = 400.0
+offset_bottom = 34.0
+theme_override_colors/font_outline_color = Color(0.05, 0.06, 0.1, 1)
+theme_override_constants/outline_size = 6
+text = "Stars"
+
+[node name="Ending" type="CanvasLayer" parent="."]
+process_mode = 3
+layer = 40
+
+[node name="Page" type="CenterContainer" parent="Ending"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Box" type="Panel" parent="Ending/Page"]
+custom_minimum_size = Vector2(340, 220)
+layout_mode = 2
+
+[node name="Rows" type="VBoxContainer" parent="Ending/Page"]
+custom_minimum_size = Vector2(230, 0)
+layout_mode = 2
+
+[node name="Title" type="Label" parent="Ending/Page/Rows"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 26
+text = "All stars!"
+horizontal_alignment = 1
+
+[node name="Result" type="Label" parent="Ending/Page/Rows"]
+auto_translate_mode = 2
+layout_mode = 2
+text = "0:00"
+horizontal_alignment = 1
+
+[node name="Again" type="Button" parent="Ending/Page/Rows"]
+layout_mode = 2
+text = "Play again"
+
+[node name="Menu" type="Button" parent="Ending/Page/Rows"]
+layout_mode = 2
+text = "To the menu"
+
+[node name="Pause" parent="." instance=ExtResource("6")]

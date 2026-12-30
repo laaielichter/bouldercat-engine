@@ -206,6 +206,14 @@ func no_scene() -> void:
 	load("res://gone.tscn")
 
 
+func same_port() -> void:
+	var one := ENetMultiplayerPeer.new()
+	var port := 20000 + randi() % 10000
+	while one.create_server(port) != OK:
+		port += 1
+	ENetMultiplayerPeer.new().create_server(port)
+
+
 func not_for_others() -> void:
 	rpc("no_action")
 

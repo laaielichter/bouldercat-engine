@@ -11,6 +11,10 @@
    "name": "linux_release.x86_64",
    "sha512": "99a8b13e67aac2ff408fb51efb272c9bab3508f9916f8c3b355cd10fe19e127a20328d2c7dd13c0dc14dd8dcd6d34068f58f37a8c1ab940ba7afacbff7e176bf"
   },
+  "macos": {
+   "name": "macos.zip",
+   "sha512": "57403f74a5d6bf82c1fd931d4b37ce1608acd00d05018896c8e761d00e826bce600f0d70419fde537c859d318fac03f23577a0d6b151552e27e8020e88380eb7"
+  },
   "web": {
    "name": "web_nothreads_release.zip",
    "sha512": "599a58ae0d190d395eac4daafb2ad0b769bafb575c9b57ed9eeff2a4af9f73212348585181dfc5f7305bbd3d1939c29d0155860a5054b8a15b658ffea14292fe"

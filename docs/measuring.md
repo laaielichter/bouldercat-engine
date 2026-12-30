@@ -55,7 +55,10 @@ they were and what came in them:
 
 Computers of a CI service differ, and have no graphics card. So don't compare times there, but counts: `--counts` looks at the
 same moments each time. In 15 runs of three templates the draw calls and triangles never changed, and memory by less than 0.1
-percent. This workflow for GitHub measures the old and the new version on one machine. It needs version 0.1.1 or newer:
+percent. The Compatibility renderer takes 2 MB of video memory more each time the card is behind, so there `heavier` needs at
+least 8 MB more.
+
+This workflow for GitHub measures the old and the new version on one machine. It needs version 0.1.1 or newer:
 
 ```yaml
 on: pull_request

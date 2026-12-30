@@ -263,7 +263,7 @@ func _set_value(step: Dictionary) -> void:
 
 
 static func _is_true(value: Variant) -> bool:
-	return value != null and value != false and (value is bool or not str(value) in ["", "0", "0.0"])
+	return value if value is bool else value != null and not str(value) in ["", "0", "0.0"]
 
 
 ## What a formula gives. It is a list, made by Formula: ["+", ["name", "gold"], ["value", 5]].

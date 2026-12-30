@@ -9,7 +9,7 @@ Your games can be anywhere. The commands here are written as from this folder; f
 ```sh
 ./bouldercat doctor                          # what is there, what is missing
 ./bouldercat setup                           # downloads the official Godot 4.8 (checked by checksum)
-./bouldercat new my_game --template 2d       # or platformer, racing, shooter, multiplayer, 3d, world, balance
+./bouldercat new my_game --template 2d       # or platformer, racing, shooter, multiplayer, complete, 3d, world, balance
 ./bouldercat check my_game                   # loads every script, scene and resource
 ./bouldercat test my_game                    # runs test_* functions
 ./bouldercat shot my_game --at 1,3           # makes pictures; look at them
@@ -22,7 +22,7 @@ Your games can be anywhere. The commands here are written as from this folder; f
 1. Change files of the game. All of it is plain text. For scenes `tree` and `scene` are safer than writing `.tscn` yourself,
    `input` writes the keys, and `move` moves a file: `docs/writing-games.md`.
 2. `check`. Fix every error. This catches typing errors in scripts, scenes and shaders.
-3. `run` or `test`. Fix every error. Not clear why? `debug --at player.gd:42` tells what every variable is there: `docs/debugging.md`.
+3. `run` or `test`. Fix every error. Not clear why? `debug --at player.gd:42` tells every variable: `docs/debugging.md`.
 4. `play` with steps, or `shot`, and look at the result; `--describe` puts it in words. Keep a game that went well as a test: `docs/testing.md`.
 5. Give the game `agent_rules()`, what must hold in every frame, and let `fuzz` play it at random: `docs/testing.md`.
 6. `bench` before and after anything that costs time.
@@ -50,19 +50,20 @@ For people there is `--text`.
 | Tests | `docs/testing.md` |
 | What a problem code means | `docs/problems.md` |
 | Seeing and controlling a game | `docs/playing.md` |
-| A finished game for Windows, Linux or the web | `docs/export.md` |
-| A game from the side, with jumping | `docs/platform-games.md` |
+| Games for Windows, Linux, macOS, the web | `docs/export.md` |
+| A game from the side with jumping | `docs/platform-games.md` |
 | A race with cars and rivals | `docs/racing-games.md` |
-| A shooter in the first person | `docs/shooters.md` |
-| Open worlds: ground, roads, forests, water, crowds, weather | `docs/open-worlds.md` |
-| A style: film, cartoon, comic, ink, paint, pixels | `docs/looks.md` |
+| A shooter | `docs/shooters.md` |
+| Menus, settings, keys, pause, saving, languages | `docs/complete-games.md` |
+| Open worlds: ground, roads, forests, water, crowds | `docs/open-worlds.md` |
+| A style for the whole game: film, cartoon, ink | `docs/looks.md` |
 | A game for several players | `docs/multiplayer.md` |
-| Things that break, abilities, enemies, finding cover or a seat, natural movement, conversations, cameras, saving | `docs/gameplay.md` |
-| You know Unreal Engine 5: what to use here | `docs/unreal.md` |
+| Things that break, abilities, enemies, movement, conversations, cameras, saving | `docs/gameplay.md` |
+| Coming from Unreal Engine 5 | `docs/unreal.md` |
 | Neural networks, learning | `docs/neural-networks.md` |
 | Running well on every computer | `docs/every-computer.md` |
-| Tasks with a score, to compare agents | `docs/tasks.md` |
-| Using DLSS, FSR, XeSS and ray tracing | `docs/graphics.md` |
+| Tasks with a score | `docs/tasks.md` |
+| DLSS, FSR, XeSS, ray tracing | `docs/graphics.md` |
 | Measuring speed | `docs/measuring.md` |
 | MCP | `docs/mcp.md` |
 | The npm package | `docs/npm.md` |
@@ -79,7 +80,7 @@ For people there is `--text`.
 
 ## Working on this repository itself
 
-- `python3 -m unittest discover -s tests` tests the tools. `engine/` holds only our changes to Godot, not Godot itself.
+- `python3 tests` tests the tools, `python3 tests export` only those with that word in their name. `engine/` holds only our changes to Godot, not Godot itself.
 - After changing a command, a switch or a template: update its page in `docs/`, `README.md`, `site/index.html`, and
   "Unreleased" in `CHANGELOG.md`. Releases go by themselves.
 - Plain English, short sentences. One way to do a thing, described in one place.

@@ -24,7 +24,7 @@ You need Python 3.10 or newer. With Node.js:
 
 ```sh
 npx bouldercat setup                        # the official Godot 4.8, checked by checksum
-npx bouldercat new my_game --template 3d    # or 2d, platformer, racing, shooter, multiplayer, world, balance
+npx bouldercat new my_game --template 3d    # or 2d, platformer, racing, shooter, multiplayer, complete, world, balance
 npx bouldercat test my_game
 ```
 
@@ -122,8 +122,8 @@ switch on and off, and `graphics` turns on DLSS, FSR, XeSS or ray tracing in a g
 | | |
 |---|---|
 | `doctor` | what is there and what is missing |
-| `setup` | download the official Godot 4.8 |
-| `new` | make a project: `2d`, `platformer`, `racing`, `shooter`, `multiplayer`, `3d`, `world` with endless ground and forests, or `balance` to learn in |
+| `setup` | download the official Godot 4.8, for Windows, Linux or a Mac |
+| `new` | make a project from one of nine templates: [games to start from](#games-to-start-from) |
 | `check` | load every script, scene, shader and resource, and find what Godot leaves out of a scene in silence |
 | `tree` | show the nodes of a scene in a few lines, or everything of one node |
 | `scene` | add, change, move, remove and connect nodes: all changes happen or none |
@@ -132,10 +132,10 @@ switch on and off, and `graphics` turns on DLSS, FSR, XeSS or ray tracing in a g
 | `run` | run the game and report every error |
 | `test` | run `test_*` functions and games that were kept as a test, with one seed or many, and with a report for CI |
 | `shot` | make pictures, in one size of the window or several; tell in words what is in them, find what changed since an earlier one, and find texts and buttons that are off screen, cut off, covered or hard to read |
-| `play` | control the game step by step |
+| `play` | control the game step by step, with keys, mouse, gamepad or fingers |
 | `debug` | stop the game at a line or a script error: every variable there, who called it, and what the next lines change |
 | `fuzz` | play at random to find mistakes, and keep the shortest way to each one as a test |
-| `export` | make a finished game for Windows, Linux or a web page |
+| `export` | make a finished game for Windows, Linux, macOS or a web page, and try it |
 | `train` | let a small neural network learn to play |
 | `bench` | measure frame times, tell whether the processor or the graphics card is the slow one, what made a frame stutter, and what got worse since an earlier measurement |
 | `graphics` | turn on [DLSS, FSR, XeSS, extra frames or ray tracing](docs/graphics.md), and see what really runs, and why not |
@@ -193,7 +193,9 @@ Its map is letters in a script. In the picture a script plays, with numbers alon
 `new my_game --template multiplayer` gives a [game for up to eight players](docs/multiplayer.md): an island sinks, and the last dry cat wins.
 Your own cat moves at once, also when the server is far away, and `play --players 3` plays it with three players over a bad line.
 [Play it yourself](https://laaielichter.github.io/bouldercat-engine/multiplayer/) against bots.
-The other templates are `2d`, `3d`, `world` and `balance`.
+
+`complete` has [everything around a game](docs/complete-games.md): a start menu, settings that are kept, other keys, a pause,
+saving, an end and credits, in two languages. The other templates are `2d`, `3d`, `world` and `balance`.
 
 [Boulder, cat, downhill](https://laaielichter.github.io/bouldercat-engine/downhill/) is a whole game that Claude made with the commands on this page: every line, shape and
 sound, without opening an editor. [The source](examples/downhill), with [a short script](examples/downhill/agent.py) that plays it.

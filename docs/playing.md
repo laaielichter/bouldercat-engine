@@ -27,6 +27,7 @@ each line. This works from any language. With MCP: `play_start`, `play_step`, `p
 | `actions` | input actions held during this step: `["jump"]`, or with a strength: `{"steer_left": 0.4}` |
 | `keys` | keys held during this step: `["A", "Space"]` |
 | `mouse` | `{"x": 100, "y": 40, "click": "left"}`; click is `left`, `right` or `middle`, and optional. `"double": "left"` is a double click. `"hold": "left"` keeps the button down during this step, to drag or to keep firing. `"wheel": 3` turns the wheel three notches down, `-3` up. |
+| `touch` | the fingers that are on the screen during this step: `[{"x": 100, "y": 200}]`. With `"to": [300, 200]` a finger slides there; see below |
 | `gamepad` | `{"buttons": ["a"], "left": [0.5, -1], "right_trigger": 1}`, held during this step; see below |
 | `type` | a text for whatever has the focus: `{"mouse": {"x": 90, "y": 40, "click": "left"}, "type": "Ann\n"}` fills in a field and presses Enter |
 | `image` | `true`: also make a picture. The answer has its path. |
@@ -46,6 +47,19 @@ The last answer has the event `ended`, with the `reason`: you asked for it, or t
 To press a button, pass on what `texts` says: `"click": {"x": 320, "y": 214}` becomes
 `"mouse": {"x": 320, "y": 214, "click": "left"}`. These are the coordinates of the game, as in `size`, whatever the size of
 the window.
+
+A tap is a step with a finger and then one without. A finger that is named again stays down, and goes on from where it is when
+`x` and `y` are left out. So this is a swipe, and then two fingers that move apart:
+
+```json
+[{"frames": 8, "touch": [{"x": 500, "y": 300, "to": [200, 300]}]}, {},
+ {"frames": 20, "touch": [{"x": 300, "y": 300, "to": [100, 300]}, {"x": 340, "y": 300, "to": [540, 300]}]}, {}]
+```
+
+The place in the list is the number of the finger, and `null` is one that isn't down. The first finger also clicks, as Godot
+does on a phone. A game that shows buttons on the screen only when there is a touch screen needs `play --touch` or
+`shot --touch`: then `DisplayServer.is_touchscreen_available()` is `true`, and the mouse touches too. In a test,
+`Input.emulate_touch_from_mouse = true` does the same for scenes that open after it.
 
 The buttons of a gamepad are `a`, `b`, `x`, `y`, `back`, `guide`, `start`, `left_stick`, `right_stick`, `left_shoulder`,
 `right_shoulder`, `dpad_up`, `dpad_down`, `dpad_left` and `dpad_right`. `left` and `right` are the sticks, each with x to the
@@ -242,6 +256,7 @@ This makes a picture for each, with the size in its name. A problem that isn't t
 | `layout_cut_off` | a text doesn't fit in its box, so a part isn't shown |
 | `layout_overlap` | two texts or buttons lie over each other |
 | `layout_button_covered` | something on top of a button catches the click |
+| `layout_missing_letters` | the font has no such letter, for example `→` or `中`. It may look right here, and be an empty box in a browser or on another computer |
 | `layout_contrast` | letters and what is behind them look too much alike |
 | `layout_small_text` | letters are too small for the size of the window |
 

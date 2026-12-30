@@ -13,11 +13,15 @@ A problem in Godot itself belongs with [Godot](https://godotengine.org/security/
 - **They run games.** `check`, `run`, `test`, `shot`, `bench`, `play`, `debug`, `train`, `task` and `export` run the scripts of a
   project with your rights. Treat a project of somebody you don't trust like any other program: use
   [the container](docs/container.md), which has no network, or a virtual machine.
-- **No shell.** The tools start only the engine, Git, SCons and xvfb, each with a list of arguments. Text from a project, a
+- **No shell.** The tools start only the engine, Git, SCons, xvfb and a browser, each with a list of arguments. Text from a project, a
   game or an agent never becomes part of a shell command.
 - **The network** is used by `setup` (Godot from GitHub), `build` (Godot, mimalloc, headers of Streamline) and the first
   `export` for each platform (the engine that goes into the game, from the release of Godot on GitHub). Nothing else in the
-  tools connects to anything, and nothing listens on a port. No data about you or your project is sent.
+  tools connects to anything. No data about you or your project is sent.
+- **One server, for a moment.** `export --platform web` opens the finished game in a browser that is installed, with an empty
+  profile. For that a server listens on a free port of `127.0.0.1`, so only this computer can reach it. It gives nothing but
+  the files of that game, and stops as soon as the game was tried. As root the browser runs without its sandbox, because Chromium
+  doesn't start otherwise. With `BOULDERCAT_BROWSER` set to nothing none of this happens.
 - **Downloads are pinned.** The official Godot and the engines for `export` are checked against a SHA-512 checksum,
   source code against a full commit.
 - **`debug` only looks.** `--when` and `--watch` take names, numbers and signs. A call of a function is refused.

@@ -40,6 +40,9 @@ func test_a_conversation_with_choices(t) -> void:
 func test_conditions(t) -> void:
 	var main := await begin(t)
 	var talk: BcTalk = main.talk
+	for value: Array in [["text", true], ["", false], [null, false], [0, false], [0.0, false], [2, true], [true, true], [false, false]]:
+		t.eq(BcTalk._is_true(value[0]), value[1], var_to_str(value[0]))
+	t.eq([BcTalk._is_same(null, "done"), BcTalk._is_same(null, ""), BcTalk._is_same("done", null)], [false, true, false]) # What was never set.
 	talk.stop()
 	talk.values.met_anna = true
 	talk.start(FERRY)

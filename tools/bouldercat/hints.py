@@ -62,6 +62,7 @@ HINTS = [
     ("Resource file not found", _FILE),
     ("Cannot open file 'res://", _FILE),
     ("Unable to get the RPC configuration", "Write @rpc above the function. The node needs the same path on every computer."),
+    ("Couldn't create an ENet host", "Something else has this port, perhaps another run of this game. play gives each run --port=<number>: read it with OS.get_cmdline_user_args(), or use BcNet, which does that."),
     ("Condition \"det == 0\" is true", "Something has a scale of 0, and that can't be undone. Use a very small number, or hide it."),
     ("Too many arguments for \"move_and_slide()\"", "It takes nothing now. Set velocity first, and up_direction if up is another way."),
     ("function signature doesn't match the parent", "The class has a function with this name, and its arguments are fixed. ./bouldercat api <name> gives them. Or choose another name."),

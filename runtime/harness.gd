@@ -34,18 +34,21 @@ var held := {}
 var pending_image := ""
 var mouse_position := Vector2.ZERO
 var mouse_held := "" # left, right, middle or nothing
+var fingers := {} # Where each finger is on the screen.
+var slides := {} # Where each finger goes: {"from", "to"}.
+var slide_frames := Vector2i.ZERO # How many frames of them are gone, and how many there are.
 var sending := false
 var told_twice := {} # Names in agent_state() that were reported already.
 var eyes: RefCounted # runtime/eyes.gd, once it is needed.
 var strip: Array[Image] = []
 var strip_frames := []
-var tester: Tester # While a test runs. What goes wrong with its input is its failure.
+var tester: _Tester # While a test runs. What goes wrong with its input is its failure.
 var players := {} # Every node that can play sound, with the last sound it began.
 var sounds := [] # That began since the step did.
 var net: RefCounted # runtime/net.gd, when several games play together.
 
 ## On a virtual screen the pointer moves along, for games that ask where it is. The events that gives would be double.
-class OnlyOurMouse:
+class _OnlyOurMouse:
 	extends Node
 	var harness: SceneTree
 
@@ -64,6 +67,8 @@ func _initialize() -> void:
 	job = parsed
 	mode = str(job.get("mode", ""))
 	seed(int(job.get("seed", 1)))
+	if job.get("touch", false):
+		Input.emulate_touch_from_mouse = true # Now DisplayServer.is_touchscreen_available() says yes.
 	if job.get("net", false):
 		net = _part("net")
 		multiplayer_poll = false # Nothing may leave before our own connection is there.
@@ -109,7 +114,7 @@ func _start() -> void:
 	if mode == "graphics" and Engine.has_singleton("BouldercatDLSS"):
 		_no_limit_of_dlss()
 	if mode == "play" and job.get("virtual_screen", false):
-		var filter := OnlyOurMouse.new()
+		var filter := _OnlyOurMouse.new()
 		filter.harness = self
 		root.add_child(filter)
 	last_usec = Time.get_ticks_usec()
@@ -121,6 +126,8 @@ func _start() -> void:
 func _process(_delta: float) -> bool:
 	if not players.is_empty():
 		_listen()
+	if not slides.is_empty():
+		_slide()
 	if ready_to_go or mode == "test":
 		_check_rules()
 	if not ready_to_go:
@@ -363,7 +370,7 @@ func _property_types(list: Array[Dictionary]) -> Dictionary:
 #region test
 
 ## What a test function gets as its argument.
-class Tester:
+class _Tester:
 	extends RefCounted
 	var tree: SceneTree
 	var failures := []
@@ -545,7 +552,7 @@ class Tester:
 
 
 ## Tells whether a script gave an error, which ends a function halfway.
-class ScriptErrors:
+class _ScriptErrors:
 	extends Logger
 	var count := 0
 
@@ -561,7 +568,7 @@ func _test() -> void:
 	var passed := 0
 	var tests := []
 	var normal_speed := Engine.time_scale
-	var errors := ScriptErrors.new()
+	var errors := _ScriptErrors.new()
 	OS.add_logger(errors)
 	for path in files:
 		if not path.get_file().begins_with("test_"):
@@ -576,7 +583,7 @@ func _test() -> void:
 		for name: String in takes:
 			if not name.begins_with("test_") or (filter and not (path + ":" + name).contains(filter)):
 				continue
-			tester = Tester.new()
+			tester = _Tester.new()
 			tester.tree = self
 			seed(int(job.get("seed", 1))) # So that a test does the same when it runs alone.
 			var object: Object = script.new()
@@ -760,6 +767,7 @@ func layout_problems(picture: Image = null) -> Array[Dictionary]:
 	shown.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.order < b.order if a.layer == b.layer else a.layer < b.layer)
 	var screen := root.get_visible_rect()
 	var texts: Array[Dictionary] = []
+	var missing := {} # The letters that a font doesn't have, and in which texts.
 	for i in shown.size():
 		var item := shown[i]
 		var control: Control = item.control
@@ -770,6 +778,8 @@ func layout_problems(picture: Image = null) -> Array[Dictionary]:
 		var area: Rect2 = item.rect if control is BaseButton else _text_area(control, item)
 		if not area.has_area():
 			continue
+		for letter in _missing_letters(control):
+			missing.get_or_add(letter, []).append(name)
 		if not item.moves:
 			if not screen.intersects(area):
 				found.append({"code": "layout_outside", "message": "%s is outside the screen: %s." % [name, _rect_text(area)], "hint": "The screen is %d x %d. Hide it with visible = false if that is on purpose." % [screen.size.x, screen.size.y]})
@@ -786,6 +796,9 @@ func layout_problems(picture: Image = null) -> Array[Dictionary]:
 					found.append({"code": "layout_button_covered", "message": "%s can't be clicked: %s lies on top of it and catches the mouse." % [name, root.get_path_to(other)], "hint": "Set mouse_filter = 2 on what lies on top, or put the button after it in the tree."})
 					break
 		texts.append({"control": control, "name": name, "area": area, "at": i, "layer": item.layer})
+	if not missing.is_empty():
+		var first: Array = missing.values()[0]
+		found.append({"code": "layout_missing_letters", "message": "The font has no %s, for example in %s. Here another font of this computer may help out, but in a browser and on other computers these are empty boxes." % [" ".join(missing.keys().slice(0, 12)), first[0]], "hint": "Write it in words, use a picture, or give the game a font that has them."})
 	if picture and not picture.is_empty():
 		found.append_array(_eyes().hard_to_read(texts.filter(func(text: Dictionary) -> bool: return _text_of(text.control) and not _hidden_between(shown, text.at, shown.size() - 1, text.area)), picture))
 	for a in texts.size():
@@ -843,15 +856,34 @@ func _text_area(control: Control, item: Dictionary) -> Rect2:
 	return control.get_global_transform_with_canvas() * area
 
 
+func _font_of(control: Control) -> Font:
+	if control is Label and control.label_settings and control.label_settings.font:
+		return control.label_settings.font
+	return control.get_theme_font(&"normal_font" if control is RichTextLabel else &"font")
+
+
+func _missing_letters(control: Control) -> PackedStringArray:
+	var result := PackedStringArray()
+	var text := _text_of(control)
+	if text.is_empty() or control is RichTextLabel and "[font" in control.text:
+		return result
+	var font := _font_of(control)
+	for letter in (text if control is RichTextLabel else str(control.atr(text))).left(2000):
+		var code := letter.unicode_at(0)
+		# Not for what is never drawn: ends of lines, joiners, and signs that only change the one before.
+		if code > 126 and not font.has_char(code) and letter not in result and not (code < 160 or code in [0xAD, 0xFEFF, 0xFFFC] or code >= 0x200B and code <= 0x200F or code >= 0x2028 and code <= 0x202E or code >= 0x2060 and code <= 0x2064 or code >= 0xFE00 and code <= 0xFE0F):
+			result.append(letter)
+	return result
+
+
 func _is_cut_off(control: Control) -> bool:
 	if control is Label:
 		if control.max_lines_visible < 0 and control.visible_ratio >= 1.0 and control.get_visible_line_count() < control.get_line_count():
 			return true
 		if control.autowrap_mode == TextServer.AUTOWRAP_OFF and (control.clip_text or control.text_overrun_behavior != TextServer.OVERRUN_NO_TRIMMING):
 			var settings: LabelSettings = control.label_settings
-			var font: Font = settings.font if settings and settings.font else control.get_theme_font("font")
 			var size: int = settings.font_size if settings else control.get_theme_font_size("font_size")
-			return font.get_multiline_string_size(control.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > control.size.x + 1.0
+			return _font_of(control).get_multiline_string_size(control.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > control.size.x + 1.0
 	elif control is Button and control.text and control.autowrap_mode == TextServer.AUTOWRAP_OFF and (control.clip_text or control.text_overrun_behavior != TextServer.OVERRUN_NO_TRIMMING):
 		return control.get_theme_font("font").get_string_size(control.text, HORIZONTAL_ALIGNMENT_LEFT, -1, control.get_theme_font_size("font_size")).x > control.size.x + 1.0
 	elif control is RichTextLabel:
@@ -1028,7 +1060,7 @@ func _project_actions() -> PackedStringArray:
 const PAD_BUTTONS := ["a", "b", "x", "y", "back", "guide", "start", "left_stick", "right_stick", "left_shoulder", "right_shoulder", "dpad_up", "dpad_down", "dpad_left", "dpad_right"] # In the order of JoyButton.
 const PAD_AXES := ["left:0", "left:1", "right:0", "right:1", "left_trigger", "right_trigger"] # In the order of JoyAxis.
 const IN_STEP := {
-	"": ["frames", "until", "expect", "actions", "keys", "mouse", "gamepad", "type"], "mouse": ["x", "y", "click", "double", "hold", "wheel"],
+	"": ["frames", "until", "expect", "actions", "keys", "mouse", "touch", "gamepad", "type"], "mouse": ["x", "y", "click", "double", "hold", "wheel"],
 	"gamepad": ["buttons", "left", "right", "left_trigger", "right_trigger"],
 }
 
@@ -1041,6 +1073,9 @@ func unknown_in_step(command: Dictionary) -> PackedStringArray:
 		for name: Variant in fields:
 			if not name in IN_STEP[part]:
 				result.append("a step has no '%s'. Known: %s" % [part + "." + str(name) if part else str(name), ", ".join(IN_STEP[part])])
+	for finger: Variant in command.get("touch", []):
+		if finger != null and not (finger is Dictionary and finger.keys().all(func(name: Variant) -> bool: return name in ["x", "y", "to"])):
+			result.append("a finger in touch is null or has x, y and to, not %s" % var_to_str(finger))
 	return result
 
 
@@ -1107,10 +1142,70 @@ func _apply_input(command: Dictionary) -> void:
 		if hold and mouse_held != hold:
 			mouse_held = hold
 			_mouse_button(hold, true)
+	_touch(command)
 	_flush()
 	var text := str(command.get("type", ""))
 	if text:
 		_type(text)
+
+
+# Each finger that is named is down during this step, and stays down when the next step names it too. Its number is its place.
+func _touch(command: Dictionary) -> void:
+	var wanted: Array = command.get("touch", [])
+	slides.clear()
+	slide_frames = Vector2i(0, int(command.get("frames", 1)))
+	var were_down := fingers.keys()
+	were_down.sort()
+	for index: int in were_down:
+		if index >= wanted.size() or wanted[index] == null:
+			_finger(index, false)
+			fingers.erase(index)
+	for index in wanted.size():
+		var finger: Variant = wanted[index]
+		if finger == null:
+			continue
+		var is_down := index in fingers
+		var before: Vector2 = fingers.get(index, Vector2.ZERO)
+		var place := Vector2(float(finger.get("x", before.x)), float(finger.get("y", before.y)))
+		if not is_down:
+			fingers[index] = place
+			_finger(index, true)
+		elif place != before:
+			_drag(index, place)
+		if finger.has("to"):
+			slides[index] = {"from": place, "to": Vector2(float(finger.to[0]), float(finger.to[1]))}
+
+
+func _finger(index: int, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = root.get_final_transform() * (fingers[index] as Vector2)
+	event.pressed = pressed
+	_event(event)
+
+
+func _drag(index: int, place: Vector2) -> void:
+	var to_window := root.get_final_transform()
+	var event := InputEventScreenDrag.new()
+	event.index = index
+	event.position = to_window * place
+	event.relative = to_window.basis_xform(place - fingers[index])
+	event.screen_relative = event.relative
+	event.velocity = event.relative * Engine.physics_ticks_per_second
+	event.screen_velocity = event.velocity
+	event.pressure = 1.0
+	fingers[index] = place
+	_event(event)
+
+
+# Evenly over the frames of the step.
+func _slide() -> void:
+	slide_frames.x += 1
+	for index: int in slides:
+		_drag(index, (slides[index].from as Vector2).lerp(slides[index].to, minf(1.0, float(slide_frames.x) / slide_frames.y)))
+	_flush()
+	if slide_frames.x >= slide_frames.y:
+		slides.clear()
 
 
 func _flush() -> void:

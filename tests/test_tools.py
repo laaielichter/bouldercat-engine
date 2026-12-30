@@ -3,6 +3,8 @@
 They use whatever engine `./bouldercat doctor` finds and are skipped when there is none.
 """
 
+import hashlib
+import io
 import json
 import os
 import re
@@ -15,19 +17,20 @@ import threading
 import time
 import unittest
 import unittest.mock
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from xml.etree import ElementTree
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-from bouldercat import actions, api, engine, graphics, hints, tasks  # noqa: E402
+from bouldercat import actions, api, browser, engine, graphics, hints, tasks  # noqa: E402
 from bouldercat.cli import call, parser  # noqa: E402
 from bouldercat.debug import Place, only_looks  # noqa: E402
 from bouldercat.env import Env  # noqa: E402
 from bouldercat.mcp import Server  # noqa: E402
-from bouldercat.project import Saves, has_screen, wrong_step  # noqa: E402
-from bouldercat.result import Stop  # noqa: E402
+from bouldercat.project import Log, Saves, compare_with, has_screen, wrong_step  # noqa: E402
+from bouldercat.result import Result, Stop  # noqa: E402
 from bouldercat.scenes import parse  # noqa: E402
 from bouldercat.train import compute  # noqa: E402
 
@@ -47,13 +50,34 @@ def codes(answer: dict) -> list[str]:
 
 
 class WithoutEngine(unittest.TestCase):
+    def test_a_driver_that_draws_the_same_is_no_problem(self) -> None:
+        for message, expected in (("Your video card drivers seem not to support the required OpenGL 3.3 version, switching to ANGLE.", []), ("Virtual Machine detected, switching to ANGLE.", []), ("Your video card drivers seem not to support Vulkan, switching to OpenGL 3.", ["no_graphics_card"])):
+            result = Result("run")
+            log = Log(result, REPO)
+            for line in ("ERROR: Can't create an instance.", "   at: create (drivers/some/file.cpp:12)", f"WARNING: {message}", "   at: DisplayServer (platform/some/file.cpp:3)"):
+                log.feed(line)
+            log.close()
+            self.assertEqual([p["code"] for p in result.problems], expected)
+
     def test_new_games_start_with_our_logo(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            for template in ("2d", "platformer", "racing", "shooter", "multiplayer", "3d", "world", "balance"):
+            for template in ("2d", "platformer", "racing", "shooter", "multiplayer", "complete", "3d", "world", "balance"):
                 game = Path(folder) / template
                 self.assertTrue(run("new", str(game), "--template", template)["ok"])
                 picture = re.search(r'^boot_splash/image="res://(.+)"$', (game / "project.godot").read_text(encoding="utf-8"), re.M)
                 self.assertTrue(picture and (game / picture[1]).is_file(), template)
+
+    def test_a_card_that_is_behind_makes_no_game_heavier(self) -> None:
+        def heavier(renderer: str, more: float) -> list[str]:
+            peaks = {"draw_calls": 136.0, "primitives": 13001.0, "video_memory_mb": 8.571, "memory_mb": 55.2}
+            before = {"measured": {"frame_ms_median": 20.9, "frame_ms_p99": 29.4}, "peaks": peaks, "renderer": renderer, "counts_only": True}
+            result = Result("bench")
+            result.data.update(before, peaks={**peaks, "video_memory_mb": 8.571 + more})
+            compare_with(result, before, 1.0)
+            return [p["code"] for p in result.problems]
+        self.assertEqual(heavier("gl_compatibility", 2.0081), [])  # What a Mac of GitHub gave: one buffer more.
+        self.assertEqual(heavier("gl_compatibility", 8.1), ["heavier"])
+        self.assertEqual(heavier("forward_plus", 2.0081), ["heavier"])
 
     def test_wrong_use_is_explained(self) -> None:
         for arguments in (["nonsense"], ["shot", "--at", "x", "."], ["run", "--seconds", "nan"], ["run", "--timeout", "0"], ["bench", "--rounds", "0"], ["train", "--frames", "0"], ["mcp", "--nonsense"], ["new"], ["new", __file__], ["features", "nonsense"], ["graphics", "--seconds", "0"]):
@@ -85,11 +109,46 @@ class WithoutEngine(unittest.TestCase):
             self.assertEqual(codes(run("tree", path, scene)), [code])
 
     def test_templates_can_be_played_with_keys_arrows_and_a_gamepad(self) -> None:
-        for template in ("2d", "platformer", "3d", "world", "balance"):
+        for template in ("2d", "platformer", "complete", "3d", "world", "balance"):
             for name, held in run("input", str(REPO / "templates" / template))["data"]["actions"].items():
                 if not name.startswith("ui_"):
                     self.assertTrue(held.get("gamepad"), (template, name))
-                    self.assertTrue(name == "jump" or {"Left", "Right", "Up", "Down"} & set(held["keys"]), (template, name))
+                    self.assertTrue(name in ("jump", "pause", "drift", "look") or {"Left", "Right", "Up", "Down"} & set(held["keys"]), (template, name))
+
+    @unittest.skipUnless(browser.find(), "no browser")
+    def test_looking_at_a_page(self) -> None:
+        """With pages that do what the one of Godot does, without a game."""
+        starts = "const flat = document.getElementById('canvas').getContext('2d'); document.getElementById('status').remove();"
+        pages = {
+            "good": f"<script>{starts} flat.fillStyle = 'red'; flat.fillRect(0, 0, 9, 9); console.error('ERROR: It fell.'); console.error('   at: fall (res://cat.gd:3)');</script>",
+            "empty": f"<script>{starts} nothing();</script><script src='gone.js'></script>",
+            "stopped": "<script>document.getElementById('status-notice').textContent = 'No WebGL here'; document.getElementById('status-notice').style.display = 'block';</script>",
+            "blind": "<script>document.getElementById('status-notice').innerText = 'Error\\nThe following features required to run Godot projects on the Web are missing:\\nWebGL2 - Check web browser configuration and hardware support'; document.getElementById('status-notice').style.display = 'block';</script>",
+        }
+
+        def look(name: str) -> tuple[Result, bool]:
+            result = Result("export")
+            with tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / "index.html").write_text("<!doctype html><html><head></head><body><canvas id=canvas></canvas><div id=status><div id=status-notice style='display: none'></div></div>" + pages[name], encoding="utf-8")
+                tried = browser.look(result, Path(folder), Path(folder) / "web.png", Log(result, Path(folder)))
+                self.assertEqual((Path(folder) / "web.png").is_file(), name in ("good", "empty"))
+            return result, tried
+
+        with ThreadPoolExecutor(3) as together:
+            good, empty, stopped, blind = together.map(look, pages)
+        self.assertTrue(good[1] and empty[1] and stopped[1])
+        self.assertEqual([(p["message"], p["file"], p["line"]) for p in good[0].problems], [("It fell.", "res://cat.gd", 3)])
+        self.assertEqual([p["code"] for p in empty[0].problems], ["export_doesnt_run", "export_doesnt_run", "plain_picture"], empty[0].problems)
+        self.assertIn("gone.js", empty[0].problems[1]["message"])
+        self.assertIn("No WebGL here", stopped[0].problems[0]["message"])
+        self.assertEqual((blind[1], [(p["code"], p["severity"]) for p in blind[0].problems]), (False, [("browser_failed", "warning")]))  # The game can't help that.
+        for given, found in (("", []), ("no-such-browser", [])):
+            with unittest.mock.patch.dict(os.environ, {"BOULDERCAT_BROWSER": given}):
+                self.assertEqual(browser.find(), found)
+        with unittest.mock.patch.dict(os.environ, {"BOULDERCAT_BROWSER": sys.executable}):  # Opens no page.
+            result = Result("export")
+            self.assertFalse(browser.look(result, REPO, REPO / "never.png", Log(result, REPO)))
+            self.assertEqual([(p["code"], p["severity"]) for p in result.problems], [("browser_failed", "warning")])
 
     @unittest.skipIf(os.name == "nt", "no head")
     def test_reading_only_the_beginning(self) -> None:
@@ -196,11 +255,40 @@ class WithoutEngine(unittest.TestCase):
             self.assertEqual(codes(run("setup")), ["download_failed"])
             self.assertEqual([p for p in Path(folder).rglob("*") if p.is_file()], [])
 
+    def test_setup_takes_the_download_for_this_computer(self) -> None:
+        for system, machine, program in (("Linux", "aarch64", "linux.arm64"), ("Windows", "AMD64", "win64.exe"), ("Darwin", "arm64", "Godot.app/Contents/MacOS/Godot"), ("Darwin", "x86_64", "Godot.app/Contents/MacOS/Godot")):
+            packed = io.BytesIO()
+            with zipfile.ZipFile(packed, "w") as archive:
+                entry = zipfile.ZipInfo(program if system == "Darwin" else f"Godot_v4.8-stable_{program}")
+                entry.create_system, entry.external_attr = 3, 0o100755 << 16
+                archive.writestr(entry, "engine")
+            pins = {name: {**pin, "sha512": hashlib.sha512(packed.getvalue()).hexdigest()} for name, pin in engine.UPSTREAM["godot"]["downloads"].items()}
+            with self.subTest(system=system, machine=machine), tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(engine, "STATE", Path(folder)), \
+                    unittest.mock.patch.dict(engine.UPSTREAM["godot"], {"downloads": pins}), unittest.mock.patch("platform.system", return_value=system), \
+                    unittest.mock.patch("platform.machine", return_value=machine), unittest.mock.patch.object(engine, "version", return_value="4.8"), \
+                    unittest.mock.patch("urllib.request.urlopen", return_value=io.BytesIO(packed.getvalue())) as asked:
+                answer = run("setup")
+                self.assertTrue(answer["ok"], answer)
+                made = Path(answer["data"]["engine"]["path"])
+                self.assertTrue(made.as_posix().endswith(program), made)
+                self.assertIn({"Linux": "linux.arm64", "Windows": "win64", "Darwin": f"macos.{machine}"}[system], asked.call_args[0][0])
+                self.assertTrue(os.name == "nt" or os.access(made, os.X_OK))
+                self.assertEqual([p.name for p in (Path(folder) / "godot").iterdir()], [made.relative_to(Path(folder) / "godot").parts[0]])
+
     def test_an_engine_that_does_not_start_is_explained(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             wrong = Path(folder) / "engine"
             wrong.write_text("nothing", encoding="utf-8")
             self.assertEqual(codes(run("doctor", "--engine", str(wrong)))[0], "engine_not_working")
+
+    def test_an_engine_that_ends_while_it_starts_gets_another_try(self) -> None:
+        bad = subprocess.CompletedProcess([], engine.BAD_START, "", "")
+        good = subprocess.CompletedProcess([], 0, "4.8.stable.official\n", "")
+        with unittest.mock.patch("bouldercat.engine.run", side_effect=[bad, good]):
+            self.assertEqual(engine.version("godot"), "4.8.stable.official")
+        with unittest.mock.patch("bouldercat.engine.run", return_value=bad) as tried, self.assertRaises(Stop):
+            engine.version("godot")
+        self.assertEqual(tried.call_count, 3)
 
     def test_a_mistake_of_our_own_keeps_the_shape(self) -> None:
         with unittest.mock.patch("bouldercat.docs.docs", side_effect=KeyError("x")):
@@ -285,7 +373,7 @@ class WithoutEngine(unittest.TestCase):
             ("shot", {"at": 3}, "at is a list, not 3."), ("shot", {"at": [1, "2"]}, 'at[1] is a number, not "2".'), ("shot", {"at": [1] * 9}, "at has at most 8 items, not 9."),
             ("shot", {"at": [-1]}, "at[0] is at least 0, not -1."), ("shot", {"strip": "yes"}, 'strip is true or false, not "yes".'), ("run", {"seconds": 0}, "seconds is more than 0, not 0."),
             ("run", {"seconds": 601}, "seconds is at most 600, not 601."), ("run", {"seed": True}, "seed is a whole number, not true."), ("api", {"words": ["Node"]}, 'words is a text, not ["Node"].'),
-            ("new", {"folder": "x", "template": "4d"}, "template is one of: 2d, platformer, racing, shooter, multiplayer, 3d, world, balance."), ("play_step", {"session": "game1", "actions": "jump"}, 'actions is a list or an object, not "jump".'),
+            ("new", {"folder": "x", "template": "4d"}, "template is one of: 2d, platformer, racing, shooter, multiplayer, complete, 3d, world, balance."), ("play_step", {"session": "game1", "actions": "jump"}, 'actions is a list or an object, not "jump".'),
             ("play_step", {"session": "game1", "actions": {"jump": "hard"}}, 'actions.jump is a number, not "hard".'), ("play_step", {"session": "game1", "mouse": {"click": "up"}}, "mouse.click is one of: left, right, middle."),
         ]
         for tool, arguments, message in wrong:
@@ -372,7 +460,7 @@ class WithEngine(unittest.TestCase):
         return path
 
     def test_templates(self) -> None:
-        for template in ("2d", "platformer", "racing", "shooter", "multiplayer", "3d", "world", "balance"):
+        for template in ("2d", "platformer", "racing", "shooter", "multiplayer", "complete", "3d", "world", "balance"):
             path = self.new(template)
             for command in ("check", "run", "test"):
                 answer = run(command, path)
@@ -742,7 +830,7 @@ func agent_reset(_seed: int) -> void:
         first, _, last = answer["data"]["observations"]
         self.assertEqual(first["size"], [640, 360])
         self.assertEqual(first["state"]["pressed"], 0)  # The start of the game, not of a reset.
-        self.assertEqual((last["state"]["pressed"], last["state"]["moved"]), (1, [place["x"], place["y"]]))
+        self.assertEqual((last["state"]["pressed"], [round(v, 2) for v in last["state"]["moved"]]), (1, [place["x"], place["y"]]))  # A Mac says 442.9999.
         if "--window" not in options or not has_screen():  # On a real screen the engine asks the real mouse, see docs/playing.md.
             self.assertEqual(last["state"]["mouse"], [place["x"], place["y"]])
         return answer
@@ -953,19 +1041,29 @@ print(json.dumps({{'type': 'result', 'usage': {{'input_tokens': 10 * number, 'ca
         run("check", str(path))  # This makes the .import files.
         before = files()
         answer = run("export", str(path))
-        self.assertEqual((answer["problems"], answer["data"].get("tried")), ([], True), answer)
-        self.assertIn(b"policy.json", Path(answer["data"]["game"]).read_bytes())
+        starts_here = engine.host() != "linux" or engine.machine() == "x86_64"
+        self.assertEqual((answer["problems"], answer["data"].get("tried")), ([], starts_here), answer)
+        made = Path(answer["data"]["game"])
+        if made.suffix == ".zip":  # On a Mac a game is a folder.
+            with zipfile.ZipFile(made) as archive:
+                self.assertIn(b"policy.json", archive.read(next(name for name in archive.namelist() if name.endswith(".pck"))))
+        else:
+            self.assertIn(b"policy.json", made.read_bytes())
         self.assertEqual(files(), before)
         answer = run("export", str(path), "--platform", "web", "--output", str(self.folder / "web"))
         self.assertTrue(answer["ok"], answer)
         self.assertTrue({"index.html", "index.pck", "index.wasm"} <= set(answer["data"]["files"]))
+        self.assertEqual(answer["data"]["tried"], bool(browser.find()), answer)
+        if browser.find():
+            self.assertEqual((answer["problems"], Path(answer["data"]["picture"]).read_bytes()[:4]), ([], b"\x89PNG"))
+        self.assertNotIn(b"127.0.0.1", (self.folder / "web" / "index.html").read_bytes())
         self.assertEqual(codes(run("export", str(path), "--output", str(self.folder / "web"))), ["folder_not_empty"])
         self.assertEqual(codes(run("export", str(path), "--output", str(path / "made"))), ["usage"])
         # Only wrong in the finished game, so only starting it finds this.
         main = path / "main.gd"
         text = main.read_text(encoding="utf-8")
         main.write_text(text + '\n\nfunc _enter_tree() -> void:\n\tif not OS.has_feature("editor"):\n\t\tget_node("Nobody")\n', encoding="utf-8")
-        self.assertFalse(run("export", str(path))["ok"])
+        self.assertEqual(run("export", str(path))["ok"], not starts_here)
         main.write_text(text + "\nvar wrong: int = nothing_here\n", encoding="utf-8")
         answer = run("export", str(path))
         self.assertIn("script_error", codes(answer))
@@ -1644,14 +1742,14 @@ func _process(delta: float) -> void:
         """Main/Far overlaps the box of another label, but not its text."""
         path = str(self.folder / "layout")
         shutil.copytree(REPO / "tests" / "projects" / "layout", path)
-        expected = [("layout_outside", "Main/Off"), ("layout_outside", "Main/Half"), ("layout_cut_off", "Main/Cut"), ("layout_button_covered", "Main/Play"), ("layout_overlap", "Main/A")]
+        expected = [("layout_outside", "Main/Off"), ("layout_outside", "Main/Half"), ("layout_cut_off", "Main/Cut"), ("layout_button_covered", "Main/Play"), ("layout_overlap", "Main/A"), ("layout_missing_letters", "The font has no → 中, for example in Main/Arrow")]
         answer = run("play", path, "--steps", '[{"layout": true}]')
         found = [(p["code"], next(node for _, node in expected if node + " " in p["message"])) for p in answer["problems"]]
         self.assertEqual(sorted(found), sorted(expected))
         self.assertTrue(answer["ok"], answer)
         answer = run("test", path)
         self.assertFalse(answer["ok"], answer)
-        self.assertEqual(len(answer["problems"]), 5, answer)
+        self.assertEqual(len(answer["problems"]), 6, answer)
 
     @unittest.skipUnless(has_screen() or shutil.which("xvfb-run"), "no screen")
     def test_texts_that_are_hard_to_read(self) -> None:
@@ -1689,6 +1787,81 @@ func _process(delta: float) -> void:
         path = self.write({"main.gd": "extends Node2D\n\n\nfunc _ready() -> void:\n\tget_window().size = Vector2i(400, 300)\n\n\nfunc _draw() -> void:\n\tdraw_circle(Vector2(200, 100), 50, Color.RED)\n", "project.godot": settings})
         self.assertNotIn("other_window_size", codes(run("shot", path, "--at", "0.1")))
         self.assertIn("other_window_size", codes(run("shot", path, "--at", "0.1", "--size", "640x360")))
+
+    def test_touch(self) -> None:
+        script = """extends Node2D
+
+var log := []
+var down := {}
+var clicks := 0
+var phone := DisplayServer.is_touchscreen_available()
+var far := 0.0
+
+
+func _ready() -> void:
+	add_to_group("agent")
+	$Fire.pressed.connect(func() -> void: log.append("fire"))
+
+
+func _input(event: InputEvent) -> void:
+	event = make_input_local(event)
+	if event is InputEventScreenTouch:
+		log.append("%d %s %s" % [event.index, "down" if event.pressed else "up", event.position])
+		if event.pressed:
+			down[event.index] = event.position
+		else:
+			down.erase(event.index)
+	elif event is InputEventScreenDrag:
+		down[event.index] = event.position
+		far += event.relative.length()
+	elif event is InputEventMouseButton and event.pressed:
+		clicks += 1
+
+
+func agent_state() -> Dictionary:
+	return {"log": log, "fingers": down.size(), "first": down.get(0, Vector2.ZERO), "clicks": clicks, "phone": phone, "far": far}
+"""
+        scene = """[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+
+[sub_resource type="CircleShape2D" id="2"]
+radius = 20.0
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Fire" type="TouchScreenButton" parent="."]
+position = Vector2(250, 100)
+shape = SubResource("2")
+"""
+        settings = 'config_version=5\n\n[application]\n\nrun/main_scene="res://main.tscn"\n\n[display]\n\nwindow/size/viewport_width=320\nwindow/size/viewport_height=180\nwindow/stretch/mode="canvas_items"\n'
+        path = self.write({"main.gd": script, "main.tscn": scene, "project.godot": settings, "tests/test_tap.gd": 'extends RefCounted\n\n\nfunc test_tap(t) -> void:\n\tvar main: Node = await t.scene("res://main.tscn")\n\tawait t.step({"touch": [{"x": 40, "y": 50}]})\n\tawait t.step({"frames": 4, "touch": [{"to": [80, 50]}]})\n\tt.near(main.far, 40.0, 0.01)\n\tawait t.step({})\n\tt.eq(main.log, ["0 down (40.0, 50.0)", "0 up (80.0, 50.0)"])\n'})
+        steps = [{"touch": [{"x": 40, "y": 50}]}, {}, {"frames": 10, "touch": [{"x": 100, "y": 50, "to": [200, 50]}, {"x": 250, "y": 100}]}, {"touch": [None, {}]}, {"touch": [{"x": 1, "y": 1}, {}]}, {}]
+        answer = run("play", path, "--size", "640x360", "--touch", "--steps", json.dumps(steps))
+        self.assertEqual(answer["problems"], [], answer)
+        states = [o["state"] for o in answer["data"]["observations"]]
+        self.assertTrue(states[0]["phone"])
+        self.assertEqual([s["fingers"] for s in states], [0, 1, 0, 2, 1, 2, 0])
+        self.assertEqual((states[1]["first"], states[3]["first"]), ([40, 50], [200, 50]))
+        self.assertEqual(states[-1]["log"], ["0 down (40.0, 50.0)", "0 up (40.0, 50.0)", "0 down (100.0, 50.0)", "fire", "1 down (250.0, 100.0)", "0 up (200.0, 50.0)", "0 down (1.0, 1.0)", "0 up (1.0, 1.0)", "1 up (250.0, 100.0)"])
+        self.assertEqual((states[-1]["clicks"], round(states[-1]["far"])), (3, 100))
+        self.assertFalse(run("play", path, "--steps", "[{}]")["data"]["observations"][0]["state"]["phone"])
+        self.assertEqual(run("test", path)["problems"], [])
+        for wrong in ({"touch": {"x": 1}}, {"touch": [{"x": "1"}]}, {"touch": [{"x": 1, "y": 2, "down": True}]}, {"touch": [{"to": [1]}]}):
+            self.assertIn("touch is a list", wrong_step(wrong), wrong)
+
+    @unittest.skipUnless(has_screen() or shutil.which("xvfb-run"), "no screen")
+    def test_the_complete_template_fits_every_screen(self) -> None:
+        path = self.new("complete")
+        pad = lambda *names: [step for name in names for step in ({"frames": 1, "gamepad": {"buttons": [name]}}, {"frames": 2})]
+        look = [{"frames": 8, "layout": True}]
+        # The start, both pages of the settings, the credits, the game and its pause.
+        steps = look + pad("dpad_down", "a") + look + pad("dpad_right") + look + pad("b", "dpad_down", "a") + look + pad("b", "dpad_up", "dpad_up", "a") + [{"frames": 20}] + look + pad("start") + look
+        for size in ("1280x720", "390x844"):
+            answer = run("play", path, "--window", "--size", size, "--steps", json.dumps(steps))
+            self.assertEqual(answer["problems"], [], size)
+            self.assertTrue(answer["data"]["observations"][-1]["state"]["paused"], (size, answer["data"]["observations"][-1]))
 
     def test_animations_in_an_observation(self) -> None:
         path = self.write({"main.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n\n[node name="Player" type="AnimationPlayer" parent="."]\n\n[node name="Tree" type="AnimationTree" parent="."]\n\n[node name="Sprite" type="AnimatedSprite2D" parent="."]\n', "main.gd": """extends Node2D
@@ -1786,8 +1959,8 @@ func _process(delta: float) -> void:
 """, encoding="utf-8")
         answer = run("bench", str(path), "--headless", "--seconds", "1", "--warmup", "0.2", "--most", "nodes=400,memory_mb=5000")
         self.assertEqual([p["message"].split(" is ")[0] for p in answer["problems"] if p["code"] == "over_limit"], ["nodes"])
-        worst = max(answer["data"]["stutters"], key=lambda s: s["ms"])
-        self.assertEqual((worst["new_nodes"], worst["ms"] >= 60), (500, True), answer["data"]["stutters"])
+        made = [s for s in answer["data"]["stutters"] if "new_nodes" in s]  # A busy computer adds others.
+        self.assertEqual([(s["new_nodes"], s["ms"] >= 60) for s in made], [(500, True)], answer["data"]["stutters"])
         for wrong in (["--most", "nodes"], ["--most", "nonsense=3", "--headless", "--seconds", "0.2"], ["--counts", "--headless"]):
             self.assertEqual(codes(run("bench", str(path), *wrong)), ["not_drawn", "usage"] if "0.2" in wrong else ["usage"], wrong)
 
@@ -2235,7 +2408,7 @@ func _process(_delta: float) -> void:
         for other in (["--hidden", "3"], ["--hidden", "2", "--frames", "2"], ["--hidden", "2", "--axes", "move_right:move_left"]):
             self.assertEqual(run(*options, *other, "--continue")["problems"][0]["code"], "policy_differs")
         answer = run(*options, "--hidden", "2", "--population", "3000", "--limit", "1")
-        self.assertEqual((answer["problems"][0]["code"], answer["data"]["ended_by"]), ("nothing_learned", "limit"))
+        self.assertEqual(([p["code"] for p in answer["problems"]], answer["data"].get("ended_by")), (["nothing_learned"], "limit"), answer)
         self.assertEqual(policy.read_bytes(), second)  # Nothing was learned, so nothing is lost.
         self.assertEqual(Path(run(*options, "--hidden", "2")["data"]["before"]).read_bytes(), second)
         self.assertEqual(sorted(p.name for p in Path(path).glob("policy.*")), ["policy.before.json", "policy.json"])

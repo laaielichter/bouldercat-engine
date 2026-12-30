@@ -22,6 +22,7 @@ STATE = Path(os.environ.get("BOULDERCAT_HOME") or REPO / ".bouldercat").absolute
 SOURCE = STATE / "source"
 ENGINE = REPO / "engine"
 UPSTREAM = json.loads((ENGINE / "upstream.json").read_text(encoding="utf-8"))
+BAD_START = 0xC06D007F  # On Windows Godot ends before it has begun, now and then on a busy computer: github.com/godotengine/godot/issues/125418
 
 
 def log(text: str) -> None:
@@ -30,6 +31,10 @@ def log(text: str) -> None:
 
 def host() -> str:
     return {"Windows": "windows", "Linux": "linux", "Darwin": "macos"}.get(platform.system(), platform.system().lower())
+
+
+def machine() -> str:
+    return platform.machine().lower().replace("amd64", "x86_64").replace("aarch64", "arm64")
 
 
 def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
@@ -79,11 +84,20 @@ def kind_of(path: Path) -> str:
     return "bouldercat" if ".bouldercat." in version(path) else "godot"
 
 
+def unpack(archive: Path, folder: Path) -> None:
+    """With the files that can be started, which zipfile forgets about."""
+    with zipfile.ZipFile(archive) as z:
+        for entry in z.infolist():
+            made = Path(z.extract(entry, folder))
+            if entry.external_attr >> 16 & stat.S_IXUSR and made.is_file():
+                made.chmod(made.stat().st_mode | 0o111)
+
+
 def setup(result: Result) -> None:
     """Downloads the official Godot editor, checked against the checksum in engine/upstream.json."""
-    pin = UPSTREAM["godot"]["downloads"].get(f"{host()}-{platform.machine().lower().replace('amd64', 'x86_64')}")
+    pin = UPSTREAM["godot"]["downloads"].get(f"{host()}-{machine()}")
     if pin is None:
-        raise Stop("no_download", f"There is no pinned download for {host()} {platform.machine()}.", "Install Godot 4.8 yourself and set BOULDERCAT_ENGINE to its path.")
+        raise Stop("no_download", f"There is no pinned download for {host()} {machine()}.", "Install Godot 4.8 yourself and set BOULDERCAT_ENGINE to its path.")
     folder = STATE / "godot"
     target = folder / pin["executable"]
     if not target.is_file():
@@ -100,9 +114,17 @@ def setup(result: Result) -> None:
         if checksum != pin["sha512"]:
             archive.unlink()
             raise Stop("checksum_wrong", "The download doesn't match the checksum in engine/upstream.json. It was thrown away.")
-        with zipfile.ZipFile(archive) as z:
-            z.extract(pin["executable"], folder)
+        # On a Mac the engine is a folder. Its name there has no version, so it goes into one that has.
+        inside = pin["executable"].rpartition("/Godot.app/")[0]
+        half = folder / f"unpacked_{os.getpid()}"
+        unpack(archive, half)
         archive.unlink()
+        if inside:
+            shutil.rmtree(folder / inside, ignore_errors=True)
+            half.rename(folder / inside)
+        else:
+            os.replace(half / pin["executable"], target)
+            shutil.rmtree(half)
         target.chmod(target.stat().st_mode | stat.S_IXUSR)
     result.data["engine"] = {"path": str(target), "kind": "godot", "version": version(target)}
     remember("godot", target)
@@ -111,7 +133,10 @@ def setup(result: Result) -> None:
 
 def version(path: str | Path) -> str:
     try:
-        done = run([str(path), "--headless", "--version"], capture_output=True, timeout=60)
+        for _ in range(3):
+            done = run([str(path), "--headless", "--version"], capture_output=True, timeout=60)
+            if done.returncode != BAD_START:
+                break
         lines, why = done.stdout.strip().splitlines(), done.stderr.strip()[-300:] or f"exit code {done.returncode}"
     except (OSError, subprocess.TimeoutExpired) as e:
         lines, why = [], str(e)

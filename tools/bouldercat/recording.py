@@ -13,7 +13,7 @@ from .result import Result, Stop
 
 ENDING = ".play.json"
 SKIP = {".godot", ".git", ".bouldercat"}
-START = ("scene", "seed", "size", "players", "server", *USUAL)  # How the game was started.
+START = ("scene", "seed", "size", "touch", "players", "server", *USUAL)  # How the game was started.
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -27,8 +27,8 @@ def _read(path: Path) -> dict[str, Any]:
         raise ValueError(f"Unknown: {', '.join(sorted(unknown))}. Known: {', '.join(known)}.")
     if not isinstance(found.get("seed", 1), int) or not all(isinstance(found.get(k, ""), str) for k in ("scene", "size", "found")):
         raise ValueError("seed is a whole number; scene, size and found are texts.")
-    if type(found.get("players", 2)) is not int or not isinstance(found.get("server", False), bool) or not all(type(found.get(k, 0)) in (int, float) for k in USUAL):
-        raise ValueError("players is a whole number, server is true or false, and ping, jitter and loss are numbers.")
+    if type(found.get("players", 2)) is not int or not all(isinstance(found.get(k, False), bool) for k in ("server", "touch")) or not all(type(found.get(k, 0)) in (int, float) for k in USUAL):
+        raise ValueError("players is a whole number, server and touch are true or false, and ping, jitter and loss are numbers.")
     look = wrong_step_of_players if "players" in found else wrong_step
     for number, step in enumerate(found["steps"], 1):
         wrong = look(step) if isinstance(step, dict) else "A step is an object."

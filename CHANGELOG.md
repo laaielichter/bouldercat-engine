@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Template `complete`: a start menu, settings that are kept, other keys and buttons, a pause, saving, an end and credits, in
+  English and Dutch, around a small example: `docs/complete-games.md`.
+- `touch` in a step of `play`, and in MCP: fingers that tap, swipe and pinch. `--touch` tells the game that there is a touch screen.
+- `shot`, `play` and `test` warn about letters that the font doesn't have: those become empty boxes in a browser.
+- `setup` works on a Mac and on Linux with an ARM processor, and `export --platform macos` makes a game for the Mac:
+  `docs/export.md`.
+- `export --platform web` opens the finished game in a browser without a window, when one is installed. It reports the errors
+  and gives a picture: `docs/export.md`.
+- Repaired: `bench --baseline` could call a small game `heavier` because the graphics card was behind for a moment.
+- On Windows Godot now and then ends before it has begun, on a busy computer. The tools try again, or say so.
+
 Engine:
 
 - Repaired: with SSAO or SSIL the last row or column of the picture stayed dark at some sizes, such as 1920 wide or 960 high.

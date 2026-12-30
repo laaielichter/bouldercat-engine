@@ -1,7 +1,5 @@
 extends Node2D
 
-const PORT := 47310
-
 var peer := ENetMultiplayerPeer.new()
 var score := 0
 var heard := []
@@ -16,11 +14,15 @@ func _ready() -> void:
 	multiplayer.connection_failed.connect(_ended.bind("failed"))
 	multiplayer.server_disconnected.connect(_ended.bind("server gone"))
 	var role := (OS.get_cmdline_user_args() + PackedStringArray(["--host"]))[0]
+	var port := 47310
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--port="): # Several tests run at the same time.
+			port = int(argument.get_slice("=", 1))
 	if role.begins_with("--join"):
-		peer.create_client(role.get_slice("=", 1), PORT)
+		peer.create_client(role.get_slice("=", 1), port)
 		multiplayer.multiplayer_peer = peer
 		return
-	peer.create_server(PORT)
+	peer.create_server(port)
 	multiplayer.multiplayer_peer = peer
 	if role == "--host":
 		_add(1)
