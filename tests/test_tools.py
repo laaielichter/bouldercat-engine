@@ -92,6 +92,14 @@ class WithoutEngine(unittest.TestCase):
             log.close()
             self.assertEqual([p["code"] for p in result.problems], expected)
 
+    def test_a_busy_graphics_card_is_no_mistake_of_the_game(self) -> None:
+        result = Result("why")
+        log = Log(result, REPO)
+        for line in ("ERROR: timeout waiting for fence", "   at: fence_wait (drivers/some/file.mm:12)", "ERROR: Something else.", "   at: other (drivers/some/file.mm:13)"):
+            log.feed(line)
+        log.close()
+        self.assertEqual([p["message"] for p in result.problems], ["Something else."])
+
     def test_new_games_start_with_our_logo(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             for template in ("2d", "platformer", "racing", "shooter", "multiplayer", "complete", "3d", "world", "balance"):

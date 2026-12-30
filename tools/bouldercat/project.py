@@ -75,7 +75,8 @@ _PLACE_IN_TEXT = re.compile(r"^(?P<file>res://.+?):(?P<line>\d+) - (?P<message>.
 _CODE = {"SCRIPT ERROR": "script_error", "SHADER ERROR": "shader_error", "USER ERROR": "push_error", "USER WARNING": "push_warning"}
 # Remarks of the engine that say nothing about the project.
 _IGNORE = ("ObjectDB instances leaked at exit", "resources still in use at exit", "RID allocations of type", "Pages in use exist at exit", "were leaked at exit", "was leaked at exit", "Stack underflow! (Engine Bug)", "Index p_level = ", "changing V-Sync mode is not supported", "Failed to read the root certificate store", "Plugin is not attached to debugger", "The ENetConnection instance isn't currently active", "Host already destroyed.", "Couldn't get the CPU model.",
-           "not supported by hardware, converting to")  # The last one: a computer with an ARM processor and no graphics card. The picture is the same.
+           "not supported by hardware, converting to",  # A computer with an ARM processor and no graphics card. The picture is the same.
+           "timeout waiting for fence")  # A Mac whose graphics card needed more than a second, because others keep it busy. How fast a game is, bench tells.
 
 # Godot 4.8 sometimes crashes while quitting after an import, when all work is done: the thread that reads the class
 # reference still asks for the editor.
