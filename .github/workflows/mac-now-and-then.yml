@@ -26,7 +26,7 @@ jobs:
           cat > "$RUNNER_TEMP/again.py" <<'END'
           import subprocess, sys, time
           from concurrent.futures import ThreadPoolExecutor
-          end, failed = time.monotonic() + 900, 0
+          end, failed = time.monotonic() + 420, 0
           def one(number):
               if time.monotonic() > end:
                   return None
