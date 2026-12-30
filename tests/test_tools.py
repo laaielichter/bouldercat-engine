@@ -51,8 +51,13 @@ except Stop:
 HAS_DOTNET = csharp.sdk() is not None and csharp.is_there()
 
 
+last: dict = {}  # The last answer.
+
+
 def run(*arguments: str) -> dict:
-    return call(list(arguments))[0].as_dict()
+    last.clear()
+    last.update(call(list(arguments))[0].as_dict())
+    return copy.copy(last)
 
 
 def codes(answer: dict) -> list[str]:
@@ -1084,6 +1089,10 @@ class WithEngine(unittest.TestCase):
     def setUp(self) -> None:
         self.folder = Path(tempfile.mkdtemp(prefix="bouldercat test "))  # With a space, on purpose.
         self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+
+    def _formatMessage(self, msg: object, standardMsg: str) -> str:
+        """Some tests only fail now and then on a computer far away. Then "script_error" alone doesn't tell what went wrong."""
+        return f"{super()._formatMessage(msg, standardMsg)}\nProblems in the last answer: {json.dumps(last.get('problems', []), ensure_ascii=False)[:5000]}"
 
     def new(self, template: str) -> str:
         path = str(self.folder / template)
