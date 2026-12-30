@@ -648,7 +648,7 @@ class _Tester:
 			fail(problem)
 			return
 		tree.begin_step(command)
-		var count := int(command.get("frames", 600 if command.has("until") else 1))
+		var count: int = tree.frames_of(command)
 		if command.has("until"):
 			checks += 1
 			var why := await _wait(command.until, count, command)
@@ -990,7 +990,7 @@ func _shot() -> void:
 # What happens before the first picture: a step as in play.
 func _play_before(step: Dictionary) -> void:
 	begin_step(step)
-	for i in int(step.get("frames", 600 if step.has("until") else 1)):
+	for i in frames_of(step):
 		if i > 0:
 			go_on(step)
 		_draw_nothing(true)
@@ -1413,6 +1413,38 @@ func begin_step(command: Dictionary) -> void:
 	if command.has("bot") and not _hands().are_there():
 		_wrong_input("no_agent_play", "The game can't play itself: no node of the group \"agent\" has agent_play().", "Write a function agent_play() that gives what a player would hold now, such as [\"move_right\", \"jump\"]. See docs/playing.md.")
 	_apply_input(_hands().input(command.bot) if command.has("bot") else command)
+
+
+# How long a step takes at most.
+func frames_of(step: Dictionary) -> int:
+	return int(step.get("frames", 600 if step.has("until") else 1))
+
+
+# When another window comes to the front, Godot lets go of everything that is held. What an agent holds stays held.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and (held or mouse_held):
+		_hold_again()
+		_hold_again.call_deferred() # Not every system lets go before it tells.
+
+
+func _hold_again() -> void:
+	for entry: String in held:
+		var name := entry.trim_prefix("axis/") if entry.begins_with("axis/") else entry.get_slice(":", 1)
+		var still := false
+		match entry.get_slice("/" if entry.begins_with("axis/") else ":", 0):
+			"axis":
+				still = is_equal_approx(Input.get_joy_axis(0, PAD_AXES.find(name) as JoyAxis), held[entry])
+			"action":
+				still = Input.is_action_pressed(name)
+			"button":
+				still = Input.is_joy_button_pressed(0, PAD_BUTTONS.find(name) as JoyButton)
+			"key":
+				still = Input.is_physical_key_pressed(OS.find_keycode_from_string(name))
+		if not still:
+			_hold(entry, held[entry])
+	if mouse_held and not Input.get_mouse_button_mask() & _mouse_mask():
+		_mouse_button(mouse_held, true)
+	_flush()
 
 
 # Before each later frame of a step. Only a game that plays itself does something else then.
@@ -1887,7 +1919,7 @@ func _step_done(step: Dictionary) -> void:
 func _tell_unmet(step: Dictionary) -> void:
 	var missing := unmet(step.until) if step.has("until") else PackedStringArray()
 	if missing:
-		_send({"event": "problem", "code": "not_reached", "message": "Not reached in %d frames: %s." % [int(step.frames), "; ".join(missing)], "hint": "Hold other input, or allow more frames."})
+		_send({"event": "problem", "code": "not_reached", "message": "Not reached in %d frames: %s." % [frames_of(step), "; ".join(missing)], "hint": "Hold other input, or allow more frames."})
 	if step.has("expect"):
 		for text in unmet(step.expect):
 			_send({"event": "problem", "code": "not_as_expected", "message": text[0].to_upper() + text.substr(1) + "." if text.begins_with("there") else text + "."})
@@ -1958,7 +1990,7 @@ func _look(step: Dictionary) -> void:
 func _command(command: Dictionary) -> void:
 	match str(command.get("cmd", "step")):
 		"step":
-			command["frames"] = clampi(int(command.get("frames", 600 if command.has("until") else 1)), 1, 36000)
+			command["frames"] = clampi(frames_of(command), 1, 36000)
 			job["current"] = command
 			script_errors.told.clear()
 			begin_step(command)

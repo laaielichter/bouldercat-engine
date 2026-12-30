@@ -3,6 +3,7 @@
 They use whatever engine `./bouldercat doctor` finds and are skipped when there is none.
 """
 
+import contextlib
 import copy
 import hashlib
 import io
@@ -23,6 +24,7 @@ import unittest.mock
 import wave
 import zipfile
 import zlib
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from random import Random
@@ -58,6 +60,22 @@ def run(*arguments: str) -> dict:
     last.clear()
     last.update(call(list(arguments))[0].as_dict())
     return copy.copy(last)
+
+
+@contextlib.contextmanager
+def desktop() -> Iterator[None]:
+    """A screen with a window manager, so that windows can be minimized, or be behind another one."""
+    got, given = os.pipe()
+    with open(got) as said, subprocess.Popen(["Xvfb", "-displayfd", str(given), "-screen", "0", "1280x800x24"], pass_fds=[given], stderr=subprocess.DEVNULL) as server:
+        os.close(given)
+        screen = ":" + said.readline().strip()
+        with subprocess.Popen(["openbox"], env={**os.environ, "DISPLAY": screen}, stderr=subprocess.DEVNULL) as manager:
+            try:
+                with unittest.mock.patch.dict("os.environ", {"DISPLAY": screen}):
+                    yield
+            finally:
+                manager.kill()
+                server.kill()
 
 
 def codes(answer: dict) -> list[str]:
@@ -3845,6 +3863,50 @@ func _ready() -> void:
                 self.assertLess(int(re.search(r"drawn in frame (\d+)", json.dumps(answer))[1]), 5, answer)
 
     @unittest.skipUnless(shutil.which("openbox") and shutil.which("Xvfb"), "no openbox")
+    def test_another_window_comes_to_the_front(self) -> None:
+        """Then Godot lets go of all keys. What an agent holds stays held."""
+        path = self.write({"other/project.godot": 'config_version=5\n\n[application]\n\nrun/main_scene="res://main.tscn"\n', "other/main.tscn": '[gd_scene format=3]\n\n[node name="Main" type="Node2D"]\n', "main.gd": """extends Node2D
+
+var other := 0
+var lost := 0
+
+
+func _ready() -> void:
+	add_to_group("agent")
+
+
+func _process(_delta: float) -> void:
+	if other == 0 and agent_state().held == 5:
+		other = OS.create_process(OS.get_executable_path(), ["--path", ProjectSettings.globalize_path("res://other"), "--position", "700,100"])
+	if other and not lost:
+		OS.delay_msec(20)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and other:
+		lost += 1
+
+
+func _exit_tree() -> void:
+	if other:
+		OS.kill(other)
+
+
+func agent_state() -> Dictionary:
+	return {"lost": lost, "held": [Input.is_action_pressed("ui_right"), Input.is_key_pressed(KEY_SPACE), Input.is_joy_button_pressed(0, JOY_BUTTON_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y) == -0.5, Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)].count(true)}
+"""})
+        holds = {"actions": ["ui_right"], "keys": ["Space"], "gamepad": {"buttons": ["x"], "left": [0, -0.5]}, "mouse": {"x": 20, "y": 20, "hold": "left"}}
+        with desktop():
+            answer = run("play", path, "--window", "--steps", json.dumps([{**holds, "until": {"lost": 1}, "expect": {"held": 5}}, {**holds, "frames": 3, "expect": {"held": 5}}, {"expect": {"held": 0}}]))
+        self.assertEqual(answer["problems"], [], answer)
+
+    def test_a_step_that_is_not_reached_before_a_picture(self) -> None:
+        if not has_screen() and not shutil.which("xvfb-run"):
+            self.skipTest("no screen")
+        answer = run("shot", self.new("2d"), "--size", "320x180", "--steps", '[{"until": {"score": 9}}]', "--at", "0")
+        self.assertEqual([p["message"] for p in answer["problems"]], ["Not reached in 600 frames: score is 0, expected 9."])
+
+    @unittest.skipUnless(shutil.which("openbox") and shutil.which("Xvfb"), "no openbox")
     def test_a_window_that_cannot_be_seen(self) -> None:
         """Minimized here. A Mac does the same with a window that is behind another one: Godot draws nothing in it."""
         path = self.write({"main.gd": """extends Node2D
@@ -3863,17 +3925,8 @@ func _ready() -> void:
 	if DisplayServer.window_can_draw():
 		push_error("still there")
 """})
-        got, given = os.pipe()
-        with open(got) as said, subprocess.Popen(["Xvfb", "-displayfd", str(given), "-screen", "0", "1280x800x24"], pass_fds=[given], stderr=subprocess.DEVNULL) as server:
-            os.close(given)
-            screen = ":" + said.readline().strip()
-            with subprocess.Popen(["openbox"], env={**os.environ, "DISPLAY": screen}, stderr=subprocess.DEVNULL) as manager:
-                try:
-                    with unittest.mock.patch.dict("os.environ", {"DISPLAY": screen}):
-                        answer = run("shot", path, "--at", "1,3", "--size", "64x64", "--timeout", "40")
-                finally:
-                    manager.kill()
-                    server.kill()
+        with desktop():
+            answer = run("shot", path, "--at", "1,3", "--size", "64x64", "--timeout", "40")
         self.assertTrue(answer["ok"], answer)
         first, second = (p["darkest"] for p in answer["data"]["pictures"])
         self.assertTrue(0.18 < first < 0.23 and 0.58 < second < 0.63, answer)

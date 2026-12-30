@@ -100,6 +100,8 @@ Also new:
 - On Windows Godot now and then ends before it has begun, on a busy computer. The tools try again, or say so.
 - Repaired: `shot` and `play` waited for ever, or gave the picture of another moment, when the window of the game was minimized, or on a
   Mac when another window was in front of it.
+- Repaired: when another window came to the front, everything that `play`, `shot` or a test held was let go. It stays held now.
+- Repaired: `shot` with a step that has `until` and no `frames` gave an error of our own script when it wasn't reached.
 - Repaired: on a Mac a command that was stopped halfway could end with `system_error`, because its game had just ended.
 
 Engine:
