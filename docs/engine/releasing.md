@@ -10,7 +10,9 @@ For the maintainer:
    editor and the release template for Windows and Linux, and puts them in a draft release that visitors don't see. Then it runs
    `setup`, `export` and all tests with them, on both systems. The graphics card there is imitated by the processor.
 2. Try the files of the draft on a real computer with Windows and a graphics card. Nothing is published before that.
-3. Publish the draft. Its files must stay the same from then on; for a repair there is a new number.
+3. Start `Engine` again on `main`, with the same name, and in `tried` one line about how it did on that computer. That line goes in the
+   text of the release, so nothing private in it. This publishes the draft. Its files stay the same from then on; for a repair
+   there is a new number.
 4. Write the checksums, and make a pull request of it:
 
    ```sh
