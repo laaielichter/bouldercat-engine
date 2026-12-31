@@ -215,7 +215,7 @@ Python, and how a line goes here that is written as in another language.
 | `rotation_degrees` for math | `rotation`, in radians |
 | `var x = null` and then `x := node.y` | give the variable a type |
 | `node.material = m`, `m.shader = Shader.new()`, then `m.shader.code = "..."` | set `code` before the node gets the material. Otherwise Godot 4.8 keeps drawing it white, without a message |
-| `loop_end = count` for an `AudioStreamWAV` made in a script | Godot also plays the value at `loop_end`, which is beyond the end then, and that ticks. Add the first value once more at the end of `data` |
+| `loop_end = count` for an `AudioStreamWAV` made in a script | Godot also plays the value at `loop_end`, which is beyond the end then, and that ticks. Repaired in Bouldercat Engine; for the official Godot, add the first value once more at the end of `data` |
 
 - `get_node()` in a variable without `@onready` runs before the children exist.
 - In 2D the y axis points down. In 3D up is `+y` and forward is `-z`.

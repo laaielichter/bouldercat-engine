@@ -4366,6 +4366,76 @@ func test_far(t) -> void:
         self.assertEqual(run("test", path, "--timeout", "30")["problems"], [])
 
     @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
+    def test_a_sound_that_goes_round_stays_inside_its_data(self) -> None:
+        path = self.write({"main.gd": "extends Node2D\n", "test_round.gd": """extends RefCounted
+
+const FRAMES := 100
+
+
+func make(format: AudioStreamWAV.Format, stereo: bool) -> AudioStreamWAV:
+	var qoa := format == AudioStreamWAV.FORMAT_QOA
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS if qoa else format
+	stream.stereo = stereo
+	stream.mix_rate = int(AudioServer.get_mix_rate())
+	var bits: int = {AudioStreamWAV.FORMAT_8_BITS: 8, AudioStreamWAV.FORMAT_IMA_ADPCM: 4}.get(format, 16)
+	var data := PackedByteArray()
+	for i in FRAMES * bits / 8 * (2 if stereo else 1):
+		data.append((i + 1) * 167 & 255) # The first is not 0, which is what comes after the data.
+	stream.data = data
+	if qoa:
+		stream.save_to_wav("user://round.wav")
+		stream = AudioStreamWAV.load_from_file("user://round.wav", {"compress/mode": 2})
+	return stream
+
+
+func hear(stream: AudioStreamWAV, frames: int) -> PackedVector2Array:
+	var playback := stream.instantiate_playback()
+	playback.start()
+	return playback.mix_audio(1.0, frames + 2).slice(2) # The first two are silence.
+
+
+func order(mode: AudioStreamWAV.LoopMode, begin: int, end: int, frames: int) -> Array[int]: # Which frame is heard when.
+	var last := mini(end, FRAMES - 1)
+	var around: Array = range(begin + int(end < FRAMES), last + 1)
+	var heard: Array[int] = []
+	heard.assign(range(last + 1))
+	if mode == AudioStreamWAV.LOOP_PINGPONG:
+		around = range(last - 1, begin, -1) + range(begin, last + 1)
+	elif mode == AudioStreamWAV.LOOP_BACKWARD:
+		around = range(mini(end, FRAMES) - 1, begin - 1, -1)
+		heard.assign([0] if begin == 0 else around.slice(begin - 1))
+	while heard.size() < frames:
+		heard.append_array(around)
+	return heard.slice(0, frames)
+
+
+func test_round(t) -> void:
+	for format: int in [AudioStreamWAV.FORMAT_8_BITS, AudioStreamWAV.FORMAT_16_BITS, AudioStreamWAV.FORMAT_IMA_ADPCM, AudioStreamWAV.FORMAT_QOA]:
+		for stereo: bool in [false, true]:
+			var stream := make(format, stereo)
+			var once := hear(stream, FRAMES)
+			for mode: int in [AudioStreamWAV.LOOP_FORWARD, AudioStreamWAV.LOOP_PINGPONG, AudioStreamWAV.LOOP_BACKWARD]:
+				if format == AudioStreamWAV.FORMAT_IMA_ADPCM and mode != AudioStreamWAV.LOOP_FORWARD:
+					continue # Godot plays these only forward.
+				for begin: int in [0, 10]:
+					for end: int in [60, FRAMES - 1, FRAMES, FRAMES + 50]:
+						if format == AudioStreamWAV.FORMAT_IMA_ADPCM and end < FRAMES:
+							continue # Godot plays the first value of the loop twice.
+						stream.loop_mode = mode
+						stream.loop_begin = begin
+						stream.loop_end = end
+						var heard := hear(stream, 420)
+						var wrong := 0
+						var right := order(mode, begin, end, 420)
+						for i in 420:
+							wrong += int(i >= heard.size() or not heard[i].is_equal_approx(once[right[i]]))
+						t.eq(wrong, 0, "format %d, stereo %s, mode %d, from %d to %d" % [format, stereo, mode, begin, end])
+"""})
+        answer = run("test", path, "--timeout", "30")
+        self.assertEqual((answer["problems"], answer["data"].get("passed")), ([], 1))
+
+    @unittest.skipUnless(HAS_ENGINE and engine.kind_of(Path(engine.find()["path"])) == "bouldercat", "only repaired in Bouldercat Engine")
     def test_waiting_for_a_thread_that_needs_the_main_thread(self) -> None:
         path = self.write({"main.gd": "extends Node2D\n", "test_wait.gd": """extends RefCounted
 

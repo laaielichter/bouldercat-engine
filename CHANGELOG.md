@@ -120,6 +120,8 @@ Engine:
 - Triangle clusters, the idea of Nanite: heavy meshes are split into groups of triangles, and the graphics card skips the hidden
   ones and draws far ones coarser. Off by default, and not yet tried on a real graphics card: `docs/engine/clusters.md`.
 - Repaired: a changed mesh or buffer could be read before it was written, when Godot changed the order of its commands.
+- Repaired: an `AudioStreamWAV` with `loop_end` at the number of its frames, or beyond, ticked each time it went round, because Godot read
+  beyond the end of the sound.
 - On NVIDIA cards SSAO, SSIL, SSR and contact shadows can be worked out while the sun shadows are drawn, with the same picture.
   Off by default, and not yet tried on a real graphics card. Switch `compute_queue`: `docs/engine/overview.md`.
 - Anti-Lag 2 of AMD, for a shorter time between the mouse and the picture. Off by default, needs no files, and not yet tried on
