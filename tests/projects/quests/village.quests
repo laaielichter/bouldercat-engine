@@ -1,0 +1,26 @@
+# What there is to do in the village.
+
+== lost_cat: The lost cat
+when met_anna and gold < 10
+fails if cat_gone
+Anna misses her cat, {player_name}.
+It was last seen near the old mill.
+* Look around the mill: reach mill
+then
+There are tracks, down to the river.
+* Catch fish: catch fish 3
+* Find a basket: have basket
+* Ask the miller about it [optional]: talk miller
+then
+take basket
+set gold += 10
+event open_gate gold, "left"
+begin feast
+
+== feast
+* Save some gold: if gold >= 15
+* Come when it is dry: if not rain
+
+== rats: Rats: a plague
+: when the sun sets they come.
+* Chase them away: chase

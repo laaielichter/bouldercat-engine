@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+from . import others
 from .engine import STATE, work
 from .result import Result, Stop, TemporaryFolder
 
@@ -66,6 +67,7 @@ OLD = {
     "interpolate_callback": "Tween.tween_callback", "interpolate_method": "Tween.tween_method", "interpolate_property": "Tween.tween_property", "is_network_master": "Node.is_multiplayer_authority",
     "is_network_server": "MultiplayerAPI.is_server", "iterations_per_second": "Engine.physics_ticks_per_second", "linear_interpolate": "Vector2.lerp",
     "network_peer": "MultiplayerAPI.multiplayer_peer",
+    "margin_bottom": "Control.offset_bottom", "margin_left": "Control.offset_left", "margin_right": "Control.offset_right", "margin_top": "Control.offset_top",
     "parse_json": "JSON.parse_string", "pause_mode": "Node.process_mode", "raise": "CanvasItem.move_to_front", "rect_clip_content": "Control.clip_contents",
     "rect_global_position": "Control.global_position", "rect_min_size": "Control.custom_minimum_size", "rect_pivot_offset": "Control.pivot_offset", "rect_position": "Control.position",
     "rect_rotation": "Control.rotation", "rect_scale": "Control.scale", "rect_size": "Control.size", "scancode": "InputEventKey.keycode", "physical_scancode": "InputEventKey.physical_keycode",
@@ -164,13 +166,19 @@ def place(engine: str) -> Path:
     return STATE / f"api-{mark}.json"
 
 
+_loaded: dict[Path, dict[str, Any]] = {}  # The MCP server asks more than once.
+
+
 def load(engine: str) -> dict[str, Any]:
     kept = place(engine)
+    if kept in _loaded:
+        return _loaded[kept]
     try:
-        return json.loads(kept.read_text(encoding="utf-8"))
+        _loaded[kept] = json.loads(kept.read_text(encoding="utf-8"))
+        return _loaded[kept]
     except (OSError, ValueError):
         pass
-    classes = _make(engine)
+    classes = _loaded[kept] = _make(engine)
     half = kept.with_name(f"{kept.name}.{os.getpid()}")  # In two steps: another command may be reading.
     try:
         STATE.mkdir(parents=True, exist_ok=True)
@@ -181,7 +189,38 @@ def load(engine: str) -> dict[str, Any]:
     return classes
 
 
+def names(engine: str) -> tuple[set[str], set[str]]:
+    """The names of everything that can be asked of something, and of what can be called. Kept apart, because the rest is large."""
+    kept = place(engine)
+    kept = kept.with_name(f"names_{kept.name}")
+    try:
+        found = json.loads(kept.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        found = [set(), set()]
+        for name, one in load(engine).items():
+            found[0].add(name)
+            for item in one["items"]:
+                if item["kind"] != "theme_items":
+                    found[item["kind"] in ("methods", "constructors")].add(item["name"])
+                    found[1].update(item.get("also", []))
+                    found[0].update(re.findall(r"\b[A-Z][a-z]\w*", item["signature"]))  # The names of enums.
+        found = [sorted(f) for f in found]
+        half = kept.with_name(f"{kept.name}.{os.getpid()}")
+        try:
+            half.write_text(json.dumps(found), encoding="utf-8")
+            os.replace(half, kept)
+        except OSError:
+            pass
+    return set(found[0]), set(found[1])
+
+
 # --------------------------------------------------------------------------------------------------------------------------
+
+
+def now(name: str) -> str:
+    """What a class of Godot 3 or another engine is called here."""
+    found = OLD.get(name) or (others.answer(name) or ("", "", ""))[1]
+    return "" if "." in found else found
 
 
 def _parents(classes: dict[str, Any], name: str) -> list[str]:
@@ -233,8 +272,9 @@ def _search(classes: dict[str, Any], wanted: list[str], limit: int) -> list[dict
 
 def api(result: Result, engine: str, asked: str, limit: int) -> None:
     classes = load(engine)
-    asked = re.sub(r"\(.*", "", asked.strip()).strip()
+    asked = re.sub(r"[(<].*", "", asked.strip()).strip()
     by_case = {name.lower(): name for name in classes}
+    every = {n for one in classes.values() for i in one["items"] for n in (i["name"], *i.get("also", []))}
     if not asked:
         raise Stop("usage", "Name a class, a function, or some words.", "./bouldercat api CharacterBody2D.move_and_slide", 2)
     if asked.lower() in by_case and asked not in OLD:
@@ -243,13 +283,23 @@ def api(result: Result, engine: str, asked: str, limit: int) -> None:
         return
 
     old = next((n for n in (asked, asked.rpartition(".")[2]) if n in OLD), "")
-    if old and not any(i["name"] == old for one in classes.values() for i in one["items"]):
-        result.problem("old_name", f"'{old}' is a name of Godot 3. Now it is {OLD[old]}.", severity="warning")
+    still = [(c, i["kind"]) for c, one in classes.items() for i in one["items"] if i["name"] == old] if old else []
+    if old and all(kind == "theme_items" and "." not in asked for _, kind in still):
+        result.problem("old_name", f"'{old}' is a name of Godot 3. Now it is {OLD[old]}.", severity="warning", hint=f"The theme of a {still[0][0]} still has it: ./bouldercat api {still[0][0]}.{old}" if still else "")
         asked = OLD[old]
         if asked in classes:
             result.data["class"] = _overview(classes, asked)
             return
 
+    theirs = next((n for n in (asked, asked.rpartition(".")[2], asked.partition(".")[0]) if others.answer(n)), "")
+    if theirs:
+        result.problem("other_engine", others.told(theirs), severity="warning")
+        asked = (others.answer(theirs) or ("", "", ""))[1]
+        if asked in classes:
+            result.data["class"] = _overview(classes, asked)
+            return
+    if asked not in every and (here := ".".join(part if part.lower() in by_case else others.snake(part) for part in asked.split("."))) != asked and here.rpartition(".")[2] in every:
+        asked = here  # MoveAndSlide, as C# calls it.
     owner, _, member = asked.replace("#", ".").replace(" ", ".").partition(".")
     if owner.lower() in by_case and re.fullmatch(r"@?\w+", member):
         owner = by_case[owner.lower()]

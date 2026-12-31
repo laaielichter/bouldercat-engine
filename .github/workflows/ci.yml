@@ -23,7 +23,7 @@ jobs:
   tools:
     name: Tools (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -52,17 +52,19 @@ jobs:
         with:
           path: |
             .bouldercat/godot
+            .bouldercat/godot_dotnet
             .bouldercat/templates
           key: godot-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('engine/upstream.json', 'engine/templates.json') }}
       - name: Virtual screen
         if: runner.os == 'Linux'
         run: | # Now and then a server of Ubuntu stops answering, and then this would wait until the job ends.
           for try in 1 2 3; do
-            sudo timeout --kill-after=10 180 sh -c 'apt-get update -qq && apt-get install -y -qq xvfb mesa-vulkan-drivers' && exit 0
+            sudo timeout --kill-after=10 180 sh -c 'apt-get update -qq && apt-get install -y -qq xvfb mesa-vulkan-drivers openbox' && exit 0
             sudo dpkg --configure -a
           done
           exit 1
       - run: ${{ runner.os == 'macOS' && 'python3' || 'python' }} bouldercat setup --text
+      - run: ${{ runner.os == 'macOS' && 'python3' || 'python' }} bouldercat setup --dotnet --text # Also says it when the machine has no .NET SDK 10.
       - run: ${{ runner.os == 'macOS' && 'python3' || 'python' }} tests
 
   container:

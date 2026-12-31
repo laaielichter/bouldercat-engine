@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import api, scripts
+from . import api, scripts, touching
 
 SKIP_FOLDERS = {".godot", ".git", ".bouldercat"}  # The same as in runtime/harness.gd.
 
@@ -145,8 +145,20 @@ def _kind_of(value: str) -> str:
 
 
 def near(name: str, names: Any) -> str:
+    same = [n for n in names if n.lower() == name.lower() and n != name]
+    if len(same) == 1:
+        return same[0]
     close = difflib.get_close_matches(name, list(names), 1, 0.7)
     return close[0] if close else ""
+
+
+def near_path(path: str, paths: Any) -> str:
+    """What to say about the path of a node that isn't there."""
+    name = path.rpartition("/")[2].lower()
+    same = [p for p in paths if p != path and p.rpartition("/")[2].lower() == name]
+    if len(same) > 1:
+        return "Did you mean one of these? " + ", ".join(f'"{p}"' for p in same[:6])
+    return Scenes.meant(same[0] if same else near(path, paths))
 
 
 class Scenes:
@@ -168,6 +180,8 @@ class Scenes:
         self.texts: dict[str, scripts.Script] | None = None
         self.strict = False  # See scripts.compare().
         self.given: set[str] = set()
+        self.warned: set[str] = set()  # Pictures.
+        self.stored: dict[str, list[str]] = {}  # Every file, by its path in small letters. On Linux there can be two.
 
     def all_files(self) -> list[str]:
         return ["res://" + path.relative_to(self.project).as_posix() for path in _walk(self.project)]
@@ -186,13 +200,19 @@ class Scenes:
         return {name: sorted(names) for name, names in found.items() if name}
 
     def compare(self, facts: dict[str, Any]) -> list[dict[str, Any]]:
+        from . import translations  # That one needs this file.
+
         self.classes, self.scripts, self.names = facts.get("classes", {}), facts.get("scripts", {}), facts.get("names", [])
         if self.texts is None:
             self.texts = scripts.read_all(self.project, facts.get("files", []))
         self.given = self._given()
+        for path in self.all_files():
+            self.stored.setdefault(path.lower(), []).append(path)
         for file in self.files:
             self._file(file)
-        self.problems += scripts.compare(self, self.texts, facts.get("actions", []), self.strict)
+        self.problems += touching.compare(self)
+        self.problems += scripts.compare(self, self.texts, facts.get("actions", []), facts.get("virtuals", {}), self.strict)
+        self.problems += translations.compare(self, facts.get("spoken", {}))
         return self.problems
 
     def _given(self) -> set[str]:
@@ -277,6 +297,10 @@ class Scenes:
         inner = {s.get("id"): s for s in sections if s.kind == "sub_resource"}
         header = sections[0] if sections else Section("", 0, {})
         for s in sections:
+            if (header if s.kind == "resource" else s).get("type") in ("StandardMaterial3D", "ORMMaterial3D"):
+                self._pictures(file, s)
+            if s.kind == "ext_resource":
+                self._capitals(file, s)
             if s.kind == "sub_resource":
                 if self._type(file, s, s.get("type")):
                     self._properties(file, s, Node(s.get("type"), self.script_of(file, s)), inner)
@@ -285,6 +309,30 @@ class Scenes:
         if any(s.kind == "node" for s in sections):
             self._nodes(file, sections, inner)
 
+    def _capitals(self, file: str, s: Section) -> None:
+        """Windows and a Mac open main.gd for Main.gd, so there the engine finds nothing wrong. Elsewhere it does by itself."""
+        path = s.get("path")
+        stored = self.stored.get(path.lower(), [])
+        if stored and path not in stored and (self.project / path[6:]).is_file():
+            self._add("scene_file_capitals", f"{path} is called {stored[0]}. This computer finds it, but a finished game doesn't, and neither does Linux.", file, s.line, self.meant(stored[0]))
+
+    def _pictures(self, file: str, s: Section) -> None:
+        """Only the editor sees that a picture is used in 3D, and then imports it for that. An agent has no editor."""
+        if (s.value("texture_filter") or "3") in ("0", "1") or s.value("no_depth_test") == "true":
+            return  # Meant that way, or something of the screen.
+        for name, value, line in s.properties:
+            picture = self.external(file, value) if name.endswith("_texture") else "?"
+            if picture == "?" or picture in self.warned:
+                continue
+            try:
+                text = (self.project / f"{picture[6:]}.import").read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if "\nmipmaps/generate=false" in text:
+                self.warned.add(picture)
+                wanted = "mipmaps/generate=true and compress/mode=2" + (" and compress/normal_map=1" if name == "normal_texture" else "")
+                self._add("texture_flickers", f"{picture} has no smaller copies of itself, so far away it flickers in 3D. It also takes more memory of the graphics card than it needs.", file, line, f"Write {wanted} in {picture[6:]}.import.", "warning")
+
     def _nodes(self, file: str, sections: list[Section], inner: dict[str, Section]) -> None:
         tree = self.tree(file)
         for s in sections:
@@ -292,8 +340,8 @@ class Scenes:
                 path = self.path_of(s)
                 parent = plain_text(s.attributes.get("parent", "."))
                 if self.find(tree, parent) is None:
-                    meant = near(parent, [p for p in tree if p != parent and not p.startswith(parent + "/")])
-                    self._add("scene_parent_missing", f"The parent \"{parent}\" of node \"{s.get('name')}\" doesn't exist, so the node is left out.", file, s.line, self.meant(meant) or "The path is written from the root, without the name of the root: parent=\".\" is a child of the root.")
+                    meant = near_path(parent, [p for p in tree if p != parent and not p.startswith(parent + "/")])
+                    self._add("scene_parent_missing", f"The parent \"{parent}\" of node \"{s.get('name')}\" doesn't exist, so the node is left out.", file, s.line, meant or "The path is written from the root, without the name of the root: parent=\".\" is a child of the root.")
                     continue
                 if "type" in s.attributes:
                     if not self._type(file, s, s.get("type")):
@@ -326,7 +374,7 @@ class Scenes:
         if own:
             hint = f"{name} is the class_name of {own}. Write type=\"{self.scripts[own]['base']}\" and script = ExtResource(\"...\")."
         else:
-            hint = self.meant(api.OLD.get(name, "") or near(name, self.names))
+            hint = self.meant(api.now(name) or near(name, self.names))
         self._add("scene_unknown_type", f"There is no class \"{name}\" in the engine that can be made.", file, s.line, hint)
         return False
 
@@ -354,8 +402,13 @@ class Scenes:
             if name in known:
                 self._value(file, name, value, line, known[name], inner)
             # Names with a slash or a number are made up while loading, such as those of a TileSet.
+            elif name == "libraries" and node.type in ("AnimationPlayer", "AnimationTree"):
+                pass  # How Godot 4.0 wrote them. It still reads that.
+            elif name == "__meta__":
+                pass  # What the editor of Godot 3 remembered.
             elif (not re.search(r"/|_\d+$", name) or name.startswith("theme_override_")) and not (script and script["own_set"]):
-                self._add("scene_unknown_property", f"{node.type}{' with ' + node.script if node.script else ''} has no property \"{name}\", so the engine leaves it out.", file, line, self.meant(near(name, known)))
+                now = api.OLD.get(name, "").rpartition(".")[2]
+                self._add("scene_unknown_property", f"{node.type}{' with ' + node.script if node.script else ''} has no property \"{name}\", so the engine leaves it out.", file, line, self.meant(now if now in known else near(name, known)))
 
     def _value(self, file: str, name: str, value: str, line: int, wanted: Any, inner: dict[str, Section]) -> None:
         number, classes = wanted if isinstance(wanted, list) else (wanted, [])
@@ -380,7 +433,7 @@ class Scenes:
         for end in ("from", "to"):
             node = self.find(tree, s.get(end))
             if node is None:
-                self._add("scene_node_missing", f"The connection of \"{s.get('signal')}\" is {end} \"{s.get(end)}\", but that node doesn't exist.", file, s.line, self.meant(near(s.get(end), tree)))
+                self._add("scene_node_missing", f"The connection of \"{s.get('signal')}\" is {end} \"{s.get(end)}\", but that node doesn't exist.", file, s.line, near_path(s.get(end), tree))
                 return
             nodes.append(node)
         for node, what, name in ((nodes[0], "signals", s.get("signal")), (nodes[1], "methods", s.get("method"))):

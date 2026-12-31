@@ -1,0 +1,14 @@
+config_version=5
+
+[application]
+
+config/name="Renaming"
+run/main_scene="res://main.tscn"
+
+[autoload]
+
+Game="*res://game.gd"
+
+[debug]
+
+gdscript/warnings/enable=false

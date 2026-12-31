@@ -75,6 +75,7 @@ func compute_heights(count: int) -> void:
 	results.resize(parts)
 	var work := func(part: int) -> void:
 		var own := PackedFloat32Array()
+		@warning_ignore("integer_division") # Whole numbers are what is wanted here.
 		for i in range(count * part / parts, count * (part + 1) / parts):
 			own.append(sin(i * 0.01) * 3.0)
 		results[part] = own # Each part writes only in its own place.

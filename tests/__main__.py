@@ -40,7 +40,7 @@ def main() -> int:
     if loader.errors:
         print("\n".join(loader.errors))
         return 1
-    with ThreadPoolExecutor(max(1, (os.cpu_count() or 1) - 1)) as workers:
+    with ThreadPoolExecutor(os.cpu_count() or 1) as workers:
         for done in as_completed([workers.submit(run, name) for name in names]):
             name, seconds, code, said = done.result()
             print(f"{'FAILED' if code else 'skipped' if 'OK (skipped' in said else 'ok':8}{seconds:6.1f} s  {name}", flush=True)

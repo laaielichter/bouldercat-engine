@@ -180,6 +180,28 @@ This runs every test with seeds 1 to 20, several at once. `failed_with` of a tes
 `next` the command to do one of those again. Every test begins with the seed anew, so it goes the same way when it runs alone.
 Games that were kept as a test have a seed of their own and are played once.
 
+## What no test ever runs
+
+A test can only find a mistake in lines that it runs:
+
+```sh
+./bouldercat test my_game --coverage
+```
+
+```json
+{"coverage": {"percent": 96.8, "lines": 409, "reached": 396, "scripts": [{"file": "res://main.gd", "percent": 93.4, "lines": 181}],
+ "never_called": [{"function": "agent_reward", "file": "res://main.gd", "line": 268, "lines": 3}],
+ "not_reached": [{"function": "_physics_process", "file": "res://player.gd", "line": 82, "lines": 1, "behind": "if is_on_ceiling():"}]}}
+```
+
+`never_called` has the functions that no test calls, also not by way of the game. `not_reached` has the parts of the other functions
+that never ran: `behind` is the condition that never held, and `after` the line after which it never went on, such as a `return`. What
+is largest comes first, so begin there with the next test. `scripts` has only the scripts of which something is left. With `--filter`
+it is about those tests alone. Games that were kept as a test count too; the folders `tests/` and `addons/` don't.
+
+A line counts once it began. Of two things on one line, such as `if hurt: die()`, it can't tell that only the first one ran. That a line
+ran doesn't say that a test looked at what it did.
+
 ## On GitHub and in other CI programs
 
 `--junit report.xml` also writes a report that these programs understand, with the message, file and line of what failed. This

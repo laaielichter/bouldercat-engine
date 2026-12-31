@@ -126,7 +126,7 @@ func _show_score() -> void:
 
 
 func _time() -> String:
-	return "%d:%02d" % [int(seconds) / 60, int(seconds) % 60]
+	return "%d:%02d" % [floori(seconds / 60.0), int(seconds) % 60]
 
 
 func _notification(what: int) -> void:
@@ -140,7 +140,7 @@ func _draw() -> void:
 	draw_rect(AREA, Color("1c2136"))
 	for x in range(0, int(AREA.size.x), 60):
 		for y in range(0, int(AREA.size.y), 60):
-			if (x + y) / 60 % 2:
+			if posmod(roundi((x + y) / 60.0), 2):
 				draw_rect(Rect2(x, y, 60, 60), Color("20263e"))
 	for shape: CollisionShape2D in walls.get_children():
 		var box := Rect2(shape.position - shape.shape.size / 2.0, shape.shape.size)

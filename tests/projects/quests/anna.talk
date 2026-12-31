@@ -1,0 +1,16 @@
+== start
+if quest_lost_cat == "done"
+	Anna: Thank you!
+	-> end
+if quest_lost_cat == "open"
+	Anna: Any news?
+	-> end
+Anna: Have you seen my cat?
+set met_anna = true
+-> end
+
+== miller
+event begin_quest "rats"
+event talk "miller"
+event chase
+-> end

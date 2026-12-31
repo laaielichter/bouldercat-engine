@@ -147,7 +147,7 @@ static func put_states(top: Node, states: Dictionary, start := ".") -> void:
 		var node := node_at(path)
 		if node and not states.made.has(path) and (node.has_method(&"save_state") or _nodes_in(node.scene_file_path).values().has(true)):
 			_take_away(path)
-	var worlds: Dictionary[BcWorld, bool] = {}
+	var worlds: Dictionary[Node, bool] = {}
 	var last: Dictionary[Node, Node] = {} # The one before it, for each parent, so that the order stays the same.
 	for path: String in states.made:
 		if not _is_below(path, start):
@@ -163,8 +163,8 @@ static func put_states(top: Node, states: Dictionary, start := ".") -> void:
 				node.name = path.get_file()
 			parent.add_child(node)
 			_look(node, path)
-			if parent is BcWorld:
-				worlds[parent as BcWorld] = true
+			if parent is BcWorld or parent is BcWorld2D:
+				worlds[parent] = true
 		if node.get_parent() == parent:
 			if last.has(parent) and last[parent].get_index() + 1 != node.get_index():
 				parent.move_child(node, last[parent].get_index() + int(last[parent].get_index() < node.get_index()))
@@ -178,7 +178,7 @@ static func put_states(top: Node, states: Dictionary, start := ".") -> void:
 		elif _is_below(path, start):
 			push_warning("BcSave: %s isn't there, so what was saved of it is left out." % path)
 	for world in worlds:
-		world.sort_children()
+		world.call(&"sort_children")
 	_view = before
 
 
@@ -200,7 +200,7 @@ static func _look(node: Node, path: String) -> bool:
 		_view.made[path] = _maker(node) # Now, so that it comes before what is below it.
 		has = _add_known(node, path) or has
 	var names := {}
-	for child in (node as BcWorld).own_children() if node is BcWorld else node.get_children():
+	for child: Node in node.call(&"own_children") if node is BcWorld or node is BcWorld2D else node.get_children():
 		if not child.is_queued_for_deletion():
 			has = _look(child, _join(path, _name_of(child, names))) or has
 	if is_new and not has:

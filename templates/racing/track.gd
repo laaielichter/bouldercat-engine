@@ -179,12 +179,12 @@ func _start() -> void:
 	name_.transform = here * Shapes.at(0, 7.38, 0.48)
 	name_.modulate = Color(1.0, 0.96, 0.88)
 	add_child(name_)
-	var lamps := Shapes.glow(Color(1.0, 0.9, 0.7))
-	shining.append(lamps)
+	var glow := Shapes.glow(Color(1.0, 0.9, 0.7))
+	shining.append(glow)
 	var bulbs: Array[Transform3D] = []
 	for i in 9:
 		bulbs.append(here * Shapes.at(-8.0 + i * 2.0, 6.4, 0))
-	many(Shapes.ball(0.16, 0.32), bulbs, lamps)
+	many(Shapes.ball(0.16, 0.32), bulbs, glow)
 
 
 ## Street lamps in the village: they light the road at night.

@@ -25,7 +25,7 @@ func _ready() -> void:
 		player.name = sound.capitalize()
 		player.bus = &"Sound"
 		player.volume_db = -14.0
-		player.stream = _to_stream(_notes(SOUNDS[sound][0], SOUNDS[sound][1]))
+		player.stream = _to_stream(sound, _notes(SOUNDS[sound][0], SOUNDS[sound][1]))
 		add_child(player)
 		_players[sound] = player
 	_music.name = "Music"
@@ -51,7 +51,7 @@ func _make_music() -> void:
 	for chord: Array in CHORDS:
 		for i in [0, 1, 2, 3, 2, 1, 2, 1]:
 			notes.append(chord[i])
-	var stream := _to_stream(_notes(notes, NOTE))
+	var stream := _to_stream("music", _notes(notes, NOTE))
 	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	stream.loop_end = int(RATE * NOTE) * notes.size()
 	_play_music.call_deferred(stream)
@@ -80,8 +80,9 @@ func _notes(pitches: Array, length: float) -> PackedByteArray:
 	return data
 
 
-func _to_stream(data: PackedByteArray) -> AudioStreamWAV:
+func _to_stream(title: String, data: PackedByteArray) -> AudioStreamWAV:
 	var stream := AudioStreamWAV.new()
+	stream.resource_name = title # So that an agent that plays reads which sound it was.
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = RATE
 	stream.data = data

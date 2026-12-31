@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from . import api
 from .result import Result, Stop, TemporaryFolder
 from .scenes import REFERENCE, Node, Scenes, Section, near, parse, plain_text
 
@@ -21,12 +22,13 @@ EXAMPLES = {
     "add": '{"add": "Sprite2D", "name": "Hat", "parent": "Player", "set": {"position": [0, -20]}}',
     "node": '{"node": "Player", "set": {"speed": 300}}',
     "move": '{"move": "Player/Hat", "to": "Enemy", "name": "Cap"}',
+    "copy": '{"copy": "Enemy", "name": "Enemy2", "set": {"position": [300, 0]}}',
     "remove": '{"remove": "Player/Hat"}',
     "connect": '{"connect": "pressed", "from": "Menu/Start", "to": ".", "method": "_on_start_pressed"}',
     "disconnect": '{"disconnect": "pressed", "from": "Menu/Start", "to": ".", "method": "_on_start_pressed"}',
 }
 FIELDS = {
-    "add": {"name", "parent", "before", "set", "script", "groups"}, "node": {"set", "script", "groups"}, "move": {"to", "name", "before"},
+    "add": {"name", "parent", "before", "set", "script", "groups"}, "node": {"set", "script", "groups"}, "move": {"to", "name", "before"}, "copy": {"to", "name", "before", "own", "set", "script", "groups"},
     "remove": set(), "connect": {"from", "to", "method"}, "disconnect": {"from", "to", "method"},
 }
 _BY_ENDING = {
@@ -305,7 +307,7 @@ class Editor:
         script = next((p for p, f in self.facts["scripts"].items() if f["name"] == type), "")
         base = self.facts["scripts"][script]["base"] if script else type
         if base not in self.facts["classes"]:
-            raise Wrong("unknown_type", f"There is no resource \"{type}\" in the engine that can be made.", self.meant(near(str(type), self.facts["names"])))
+            raise Wrong("unknown_type", f"There is no resource \"{type}\" in the engine that can be made.", self.meant(api.now(str(type)) or near(str(type), self.facts["names"])))
         if "Resource" not in self.facts["classes"][base]["parents"]:
             raise Wrong("unknown_type", f"{type} is a node or something else, not a resource.", "Add nodes with \"add\".")
         lines = [f"script = {self.external(script)}"] if script else []
@@ -553,7 +555,7 @@ class Editor:
                 raise Wrong("unknown_type", f"{type} is not a node.", "A resource is the value of a property: {\"shape\": {\"type\": \"CircleShape2D\", \"radius\": 10}}")
             what = f"type=\"{type}\""
         else:
-            raise Wrong("unknown_type", f"There is no node \"{type}\" in the engine that can be made.", self.meant(near(type, self.facts["names"])) or "The name of a class, or a scene such as res://enemy.tscn.")
+            raise Wrong("unknown_type", f"There is no node \"{type}\" in the engine that can be made.", self.meant(api.now(type) or near(type, self.facts["names"])) or "The name of a class, or a scene such as res://enemy.tscn.")
         place = self.after("gd_scene", "ext_resource", "sub_resource") if first else self._place(parent, change.get("before"))
         # In the order of the editor: type, parent, instance.
         parts = [what, *([] if first else [f"parent={quote(parent)}"])]
@@ -635,7 +637,7 @@ class Editor:
         """The block of a node that can be moved or removed."""
         at = self.block_of(path)
         if path == ".":
-            raise Wrong("no_root", "The root of a scene can't be moved or removed.")
+            raise Wrong("no_root", "The root of a scene can't be moved, copied or removed.")
         if at is None or not {"type", "instance", "instance_placeholder"} & set(self.sections[at].attributes):
             raise Wrong("inside_instance", f"\"{path}\" comes from another scene that is used here.", "Change that scene, or hide the node here with {\"visible\": false}.")
         return at
@@ -701,6 +703,90 @@ class Editor:
             if changed != plain_text(value[9:-1]):
                 self.property(self._at(moved(node)), prop, f"NodePath({quote(changed)})")
         self._warn_animations(old)
+
+    def do_copy(self, change: dict[str, Any]) -> None:
+        old = self.node(change["copy"])
+        at = self._own(old)
+        parent = self.node(change["to"]) if "to" in change else posixpath.dirname(old) or "."
+        if self._below(parent, old):
+            raise Wrong("wrong_parent", f"\"{old}\" can't be copied into itself.")
+        name = change.get("name")
+        if name is None:  # The next number that is free.
+            begin = old.rpartition("/")[2].rstrip("0123456789")
+            there, number = self.scenes.tree(self.file), 2
+            while (begin + str(number) if parent == "." else f"{parent}/{begin}{number}") in there:
+                number += 1
+            name = f"{begin}{number}"
+        new = self._free(parent, name)
+
+        def moved(path: str) -> str:
+            return new + path[len(old):] if self._below(path, old) else path
+
+        numbers = [i for i, s in enumerate(self.sections) if s.kind == "node" and self._below(self.scenes.path_of(s), old)]
+        paths = [found for found in self._paths() if self._below(found[0], old)]
+        if change.get("before") is not None or parent != (posixpath.dirname(old) or "."):
+            at = self._place(parent, change.get("before"))
+        else:  # Right behind the first one.
+            at = max(numbers) + 1
+        copies = []
+        for i in numbers:
+            whole = old == self.scenes.path_of(self.sections[i])
+            values = {"parent": parent if whole else moved(self.sections[i].get("parent")), **({"name": name} if whole else {}), "unique_id": None, "parent_id_path": None, **({"index": None} if whole else {})}
+            copies.append(self._with(self.blocks[i], values))
+        for n, block in enumerate(copies):
+            self._insert_raw(at + n, block)
+        for s in [s for s in self.sections if s.kind in ("connection", "editable")]:
+            # What the copy sends to others goes along, as in the editor. What others send to the first one doesn't.
+            if self._below(s.get("from") if s.kind == "connection" else s.get("path"), old):
+                values = {key: moved(s.get(key)) for key in (("from", "to") if s.kind == "connection" else ("path",))}
+                self.insert(self.after(s.kind), self._with(self.blocks[self.sections.index(s)], values))
+        self.changed()
+        for node, prop, value, target in paths:
+            tail = plain_text(value[9:-1]).partition(":")
+            path = posixpath.relpath(moved(target), moved(node)) + tail[1] + tail[2]
+            if path != plain_text(value[9:-1]):
+                self.property(self._at(moved(node)), prop, f"NodePath({quote(path)})")
+        inside = [self.scenes.path_of(s) for s in self.sections if s.kind == "node" and self._below(self.scenes.path_of(s), new)]
+        for path in inside:
+            if self.sections[self._at(path)].value("unique_name_in_owner") == "true":
+                self.property(self._at(path), "unique_name_in_owner", None)
+                self.warnings.append({"code": "path_broken", "message": f"\"{path}\" has no unique name, because only one node can be %{path.rpartition('/')[2]}.", "severity": "warning"})
+        if change.get("own", any(":" in name for name in change.get("set") or {})):
+            self._own_resources(inside)
+        self._change(new, change)
+
+    def _own_resources(self, nodes: list[str]) -> None:
+        """Gives these nodes copies of the resources inside the scene, also of those that other resources use."""
+        renamed: dict[str, str] = {}
+        blocks = {s.get("id"): i for i, s in enumerate(self.sections) if s.kind == "sub_resource"}
+        waiting = [self.blocks[self._at(path)] for path in nodes]
+        while waiting:
+            for kind, id in REFERENCE.findall(waiting.pop()):
+                if kind == "Sub" and id in blocks and id not in renamed:
+                    renamed[id] = self._new_id(re.sub(r"_\w{1,6}$", "", id) or id)
+                    while renamed[id] in list(renamed.values())[:-1]:
+                        renamed[id] += "_"
+                    waiting.append(self.blocks[blocks[id]])
+
+        def with_new(block: str) -> str:
+            return re.sub(r'SubResource\(\s*"([^"]*)"\s*\)', lambda m: f'SubResource("{renamed.get(m[1], m[1])}")', block)
+
+        for path in nodes:
+            at = self._at(path)
+            self.blocks[at] = with_new(self.blocks[at])
+        for id in sorted(renamed, key=lambda id: blocks[id]):  # In the same order, so that each stands above what uses it.
+            self.insert(self.after("sub_resource"), with_new(self._with(self.blocks[blocks[id]], {"id": renamed[id]})))
+        self.changed()
+
+    @staticmethod
+    def _with(block: str, values: dict[str, str | None]) -> str:
+        """A block with other values in its header. None takes one out; what isn't there stays away."""
+        for name, value in values.items():
+            places = parse(block)[0].places
+            if name in places:
+                begin, end = places[name]
+                block = block[:begin].rstrip(" ") + block[end:] if value is None else block[:begin] + f"{name}={quote(value)}" + block[end:]
+        return block
 
     def _insert_raw(self, at: int, block: str) -> None:
         self.blocks[at - 1] = self.blocks[at - 1].rstrip("\n") + "\n\n"

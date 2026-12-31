@@ -6,7 +6,6 @@ Uses the debugger that Godot has on standard input and output (--debug), so no e
 from __future__ import annotations
 
 import json
-import os
 import queue
 import re
 import time
@@ -19,7 +18,6 @@ from .result import EXIT_USAGE, Result, Stop
 MOST_CHARACTERS = 200  # Of one value.
 MOST_NAMES = 40  # Of one object or function.
 MOST_CALLS = 8  # Of the stack.
-_READS = 1024  # The engine reads a command in a piece of this many bytes.
 MOST_EXPRESSION = 900  # Bytes, so that it fits in there with what is put around it.
 _END = "@@"  # No command of the debugger. What it answers to that ends the answer before it.
 _WRONG = 'Error: Invalid command, enter "help" for assistance.'
@@ -50,6 +48,8 @@ class Place:
         path = project / file
         if not file or not where:
             raise Stop("usage", f"'{text}' is not a place.", "Write it as player.gd:42, or player.gd:jump for the beginning of a function.", EXIT_USAGE)
+        if path.suffix == ".cs" and path.is_file():
+            raise Stop("usage", "Godot can only stand still in GDScript, and this is C#.", "--changes Player:Name follows a value, also of a script in C#. Or print it with GD.Print().", EXIT_USAGE)
         if path.suffix != ".gd" or not path.is_file() or project not in path.resolve().parents:
             near = [p.relative_to(project).as_posix() for p in project.rglob(Path(file).name) if ".godot" not in p.parts]
             raise Stop("place_unknown", f"There is no script {file} in the project.", f"Did you mean {near[0]}:{where}?" if near else "The path begins at the folder with project.godot.", EXIT_USAGE)
@@ -111,11 +111,12 @@ class Place:
 class Debugger:
     """One run of the game that can be stopped."""
 
-    def __init__(self, engine: str, project: Path, job: dict[str, Any], result: Result, places: list[Place], *, size: str, timeout: float):
+    def __init__(self, engine: str, project: Path, job: dict[str, Any], result: Result, places: list[Place], *, size: str, timeout: float, arguments: list[str] | None = None):
         self.project, self.result, self.timeout = project, result, timeout
         self.until = time.monotonic() + timeout
-        lines = sorted({f"{p.file}:{line}" for p in places for line in (p.line, p.begin) if line})
-        arguments = ["--debug", *(["--breakpoints", ",".join(lines).replace(" ", "%20")] if lines else [])]
+        if arguments is None:
+            lines = sorted({f"{p.file}:{line}" for p in places for line in (p.line, p.begin) if line})
+            arguments = ["--debug", *(["--breakpoints", ",".join(lines).replace(" ", "%20")] if lines else [])]
         self.game = Game(engine, project, job, result, size=size, arguments=arguments)
         self.texts: dict[str, list[str]] = {}
         self.prefix_is_set = False
@@ -154,16 +155,7 @@ class Debugger:
             return "stop", "\n".join(why).removesuffix("'")
 
     def write(self, *commands: str) -> None:
-        assert self.game.process.stdin
-        try:
-            for command in commands:
-                data = command.encode()
-                # On Windows the engine takes everything that is waiting as one command. When each fills a whole piece, it gets
-                # them one by one. It takes the spaces off itself.
-                self.game.process.stdin.write((data.ljust(_READS - 1) if os.name == "nt" else data) + b"\n")
-            self.game.process.stdin.flush()
-        except (OSError, ValueError):
-            pass  # It has stopped; wait() finds out.
+        self.game.tell(*commands)
 
     def ask(self, *commands: str) -> list[list[str]]:
         """What the debugger says to each command, while the game stands still."""
@@ -383,13 +375,15 @@ class Run:
         return None
 
 
-def debug(result: Result, engine: str, project: Path, *, at: list[str], when: str, watch: list[str], hits: int, trace: int, into: bool, steps: list[dict[str, Any]], test: str, seconds: float, scene: str, seed: int, size: str, timeout: float) -> None:
+def debug(result: Result, engine: str, project: Path, *, at: list[str], when: str, watch: list[str], hits: int, trace: int, into: bool, changes: str = "", every: int = 1, everything: bool = False, steps: list[dict[str, Any]], test: str, seconds: float, scene: str, seed: int, size: str, timeout: float) -> None:
     places = [Place(project, text) for text in at]
     if steps and test:
         raise Stop("usage", "--steps and --test don't go together.", "A test plays the game itself.", EXIT_USAGE)
+    if changes and (places or watch):
+        raise Stop("usage", "--changes doesn't go together with --at or --watch.", "It finds the place by itself.", EXIT_USAGE)
     if (when or trace) and not places:
         raise Stop("usage", "--when and --trace need a place to stop: --at.", "For example --at player.gd:_physics_process", EXIT_USAGE)
-    for text in [*([when] if when else []), *watch]:
+    for text in [*([when] if when else []), *(watch if places else [])]:
         if not only_looks(text):
             raise Stop("usage", f"'{text}' can't be used here: it may only look, and not call a function.", 'Names, parts of them, numbers, texts and signs, such as velocity.x < 0 and state == "run".', EXIT_USAGE)
         if len(text.encode()) > MOST_EXPRESSION:
@@ -401,11 +395,18 @@ def debug(result: Result, engine: str, project: Path, *, at: list[str], when: st
     ensure_imported(engine, project, timeout)
     mode = "test" if test else "play" if steps else "run"
     job = {"mode": mode, "scene": scene, "seed": seed, "filter": test, "frames": max(1, int(seconds * FPS)), "output": ""}
+    looks = [{k: v for k, v in s.items() if k not in ("image", "strip", "describe", "layout")} for s in steps]
+    if changes or watch and not places:
+        from . import follow
+
+        if changes:
+            return follow.changes(result, engine, project, changes, hits=hits, job=job, steps=looks, size=size, timeout=timeout)
+        return follow.table(result, engine, project, watch, every=every, everything=everything, job=job, steps=looks, size=size, timeout=timeout)
     debugger = Debugger(engine, project, job, result, places, size=size, timeout=timeout)
     run = Run(debugger, places, when=when, watch=watch, hits=hits, trace=trace, into=into)
     last: dict[str, Any] = {}
     try:
-        waiting = [{k: v for k, v in s.items() if k not in ("image", "strip", "describe", "layout")} for s in steps]
+        waiting = looks
         while (message := run.go()) is not None:
             last = message
             if message["event"] == "fatal":

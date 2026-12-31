@@ -29,16 +29,17 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 
 | Unreal | Here | State |
 |---|---|---|
-| World Partition, Level Streaming | `BcWorld`: `docs/open-worlds.md` | There |
+| World Partition, Level Streaming | `BcWorld`, and `BcWorld2D` for 2D: `docs/open-worlds.md` | There |
 | HLOD | `far_distance` of `BcWorld`, with scenes you make yourself | Partly |
-| Landscape | `BcTerrain`. No painting by hand, holes with `BcCaves` | Partly |
+| Landscape, its materials | `BcTerrain`, with up to four materials by slope and height: `docs/open-worlds.md`. No painting by hand, holes with `BcCaves` | Partly |
 | Landscape Splines | `BcRoad`: roads over hills, crossings and river beds: `docs/open-worlds.md`. No bridges or tunnels | Partly |
 | Mesh Terrain | `BcCaves`: caves, overhangs and digging in a part of the ground. No painting by hand, not coarser far away | Partly |
 | PCG, Foliage | `BcScatter`: rules in a script instead of a graph | Partly |
 | Large World Coordinates | only when Godot is built with `precision=double` | Partly |
 | Water | `BcWater` and `BcFloater`, and `BcFlow` for brooks and rivers with a current: `docs/open-worlds.md`. No view from below, and waves don't get lower near the shore | Partly |
-| Sky Atmosphere, volumetric clouds, weather | `BcSky`: time of day, seven kinds of weather, wet and white ground: `docs/open-worlds.md`. Clouds are a flat layer | Partly |
-| Modeling tools | `CSGShape3D`, `GridMap`, `SurfaceTool`; models from Blender through glTF | Partly |
+| Sky Atmosphere, volumetric clouds, weather | `BcSky`, and `BcSky2D` for 2D: time of day, seven kinds of weather, wet and white ground: `docs/open-worlds.md`. Clouds are a flat layer | Partly |
+| Modeling tools | `model`: things from a list of parts; `CSGShape3D`, `GridMap`, `SurfaceTool`; models from Blender through glTF | Partly |
+| Fab, Megascans | `texture`, `model` and `sound` make them: 28 materials, 40 things, 11 people and animals, and 33 sounds, without a shop. No scans of real things | Partly |
 
 ## Physics
 
@@ -58,7 +59,7 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 | Control Rig, IK | `TwoBoneIK3D`, `FABRIK3D`, `LookAtModifier3D`, in a game; no rig editor | Partly |
 | IK Retargeter | retargeting on import, `RetargetModifier3D` | There |
 | Motion Matching | `BcMotion`, and `BcBvh` for recorded clips: `docs/gameplay.md`. Tested with 11 minutes of recordings; no editor for its table | Partly |
-| MetaHuman | no; bring a character as glTF | Missing |
+| MetaHuman | `model --make person`: somebody else for every seed, with bones and clips, as in a cartoon. For real faces bring a glTF | Partly |
 | Sequencer | `AnimationPlayer` can move anything and call functions | Partly |
 
 ## Games
@@ -69,9 +70,11 @@ Games. Nothing of theirs is in this repository; what is alike was written from w
 | Gameplay Ability System | `BcAbilities`: `docs/gameplay.md`. No prediction over a network | Partly |
 | Spring Arm, Camera Shake | `BcCamera3D` and `BcCamera2D`: `docs/gameplay.md` | There |
 | SaveGame | `BcSave`: `docs/gameplay.md`. It finds by itself what has to be saved | There |
+| Quests, inventory (from the shop) | `BcQuests`, `BcInventory`, `BcTalk`: text files and scripts: `docs/gameplay.md` | There |
 | StateTree, Behavior Tree | `BcStateTree`: `docs/gameplay.md` | There |
 | Navigation, crowd avoidance | `NavigationRegion3D`, `NavigationAgent3D` | There |
-| EQS, Smart Objects | `BcSearch` and `BcSpot`: `docs/gameplay.md`. In 3D only; no editor to see a search in | Partly |
+| Navigation Invokers, dynamic navigation | `BcPaths`: ways around the player that follow what is built, broken and dug: `docs/open-worlds.md` | There |
+| EQS, Smart Objects | `BcSearch` and `BcSpot`, and `BcSearch2D` and `BcSpot2D`: `docs/gameplay.md`. No editor to see a search in | Partly |
 | Mass, for tens of thousands of characters | `BcCrowd`: `docs/open-worlds.md`. Thousands, not tens of thousands. `dress()` gives them a model with a skeleton | Partly |
 | Learning Agents | `train` and `Env`: `docs/neural-networks.md` | There |
 | Enhanced Input | input actions in `project.godot`. No chords or combos | Partly |

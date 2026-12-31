@@ -76,7 +76,7 @@ def score(engine: str, name: str, folder: str | Path, timeout: float) -> dict[st
 def score_one(result: Result, engine: str, name: str, folder: str, timeout: float) -> None:
     found = score(engine, name, folder, timeout)
     for p in found.pop("problems"):
-        result.problem(**p)
+        result.problems.append(p)
     result.data.update(found)
 
 
@@ -211,7 +211,7 @@ def _try(command: list[str], engine: str, name: str, kept: Path, limit: float, t
         try:
             found = score(engine, name, folder, timeout)
         except Stop as stop:  # For example without a project.godot.
-            found = {"task": name, "solved": False, "passed": 0, "tests": 0, "problems": [{"code": stop.code, "message": stop.message}]}
+            found = {"task": name, "solved": False, "passed": 0, "tests": 0, "problems": stop.problems}
         found["problems"] = [f"{p.get('file', '')}: {p['message']}".lstrip(": ")[:300] for p in found["problems"][:10]]
         found.update({"seconds": seconds, "ended": ended, "commands": _counted(folder)})
         if tokens := _tokens(log):

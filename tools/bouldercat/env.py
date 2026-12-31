@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
-from . import engine
+from .csharp import engine_for
 from .project import Session, locate
 from .result import Stop
 
@@ -36,7 +36,8 @@ class Env:
         self.axes = [a.split(":") for a in axes]
         self.observe, self.frames, self.max_steps, self.image = list(observe), frames, max_steps, image
         self.steps = 0
-        self.session = Session(engine.find(engine_path)["path"], locate(project), window=image, environment={"BOULDERCAT_TRAINING": "1"}, **options)
+        folder = locate(project)
+        self.session = Session(engine_for(engine_path, folder), folder, window=image, environment={"BOULDERCAT_TRAINING": "1"}, **options)
         try:
             self._look(self.session.first)
         except Stop:

@@ -15,9 +15,31 @@
    "name": "macos.zip",
    "sha512": "57403f74a5d6bf82c1fd931d4b37ce1608acd00d05018896c8e761d00e826bce600f0d70419fde537c859d318fac03f23577a0d6b151552e27e8020e88380eb7"
   },
+  "android": {
+   "name": "android_release.apk",
+   "sha512": "17c25ea450584a65b19a806d367e34d695c06ca14c039aee1b65c17ccb4ce0b6343adcabdd19773666665e83d93b58fefe4a41c419b9766249fdd7968893e671"
+  },
   "web": {
    "name": "web_nothreads_release.zip",
    "sha512": "599a58ae0d190d395eac4daafb2ad0b769bafb575c9b57ed9eeff2a4af9f73212348585181dfc5f7305bbd3d1939c29d0155860a5054b8a15b658ffea14292fe"
+  }
+ },
+ "dotnet": {
+  "about": "The same for games in C#. There is none for the web.",
+  "url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_mono_export_templates.tpz",
+  "files": {
+   "windows": {
+    "name": "windows_release_x86_64.exe",
+    "sha512": "20b2031c79ef3a90661fdd60c5d3d3749b72cdec016ecbdb9614584befd0ae612ee009fea11d67ec32c28a55adb575f76c70a32f5bef96a36de2cbbbdba5ee54"
+   },
+   "linux": {
+    "name": "linux_release.x86_64",
+    "sha512": "1117255096a806371227caefca1cd8659d424f92941a2c9a1e498f6239e606fbf7528854a17ec1e9f23aa31017e01cfa412ca49e8dc08e21e6e8107b6d854c25"
+   },
+   "macos": {
+    "name": "macos.zip",
+    "sha512": "b6c0d0685e28692c49de9cac2f9d157e942770a6f6512d5727eec000589dfd43037203f936ee631e6b8215dd175215f58b9bebca443c9d932bcee49b7134c397"
+   }
   }
  }
 }

@@ -191,8 +191,8 @@ func _cat(zoom: float, middle: Vector2) -> void:
 		body.append(Vector2(cos(TAU * i / 20.0) * 18.0, -size - 17.0 + sin(TAU * i / 20.0) * 11.0))
 	draw_colored_polygon(body, BONE)
 
-	var scale := Vector2(0.5, 0.56)
-	var face := func(point: Vector2) -> Vector2: return (point - Vector2(62, 62)) * scale + Vector2(15, -size - 37)
+	var smaller := Vector2(0.5, 0.56)
+	var face := func(point: Vector2) -> Vector2: return (point - Vector2(62, 62)) * smaller + Vector2(15, -size - 37)
 	var head := PackedVector2Array()
 	for point in _head:
 		head.append(face.call(point))

@@ -16,10 +16,13 @@ import socket
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .project import _LOOK, _SHAPES, FPS, NOT_KEPT, Game, Session, ensure_imported, has_screen, only_changes, output_folder, wrong_step
 from .result import Result, Stop
+
+if TYPE_CHECKING:
+    from .coverage import Coverage
 
 MOST = 16
 LARGEST = 1392  # Bytes in one piece, as in ENet. What a game sends in a frame shares pieces, and a piece gets lost as a whole.
@@ -284,7 +287,7 @@ def _free_port() -> int:
 class Players:
     """A Session with several games in it, one for each player."""
 
-    def __init__(self, engine: str, project: Path, *, players: int, server: bool = False, ping: float | None = None, jitter: float | None = None, loss: float | None = None, window: bool = False, size: str = "", scene: str = "", seed: int = 1, renderer: str = "", image_width: int = 0, shapes: bool = False, touch: bool = False, name: str = "", timeout: float = 60.0):
+    def __init__(self, engine: str, project: Path, *, players: int, server: bool = False, ping: float | None = None, jitter: float | None = None, loss: float | None = None, window: bool = False, size: str = "", scene: str = "", seed: int = 1, renderer: str = "", image_width: int = 0, shapes: bool = False, touch: bool = False, name: str = "", timeout: float = 60.0, coverage: Coverage | None = None):
         if not 1 <= players <= MOST:
             raise Stop("usage", f"--players goes from 1 to {MOST}.", exit_code=2)
         line = {**USUAL, **{k: float(v) for k, v in (("ping", ping), ("jitter", jitter), ("loss", loss)) if v is not None}}
@@ -293,6 +296,7 @@ class Players:
         ensure_imported(engine, project, timeout)
         self.engine, self.project, self.timeout = engine, project, timeout
         self.start: dict[str, Any] = {"scene": scene, "seed": seed, "size": size, "touch": touch, "players": players, "server": server, **line}
+        self.coverage = coverage
         self.window, self.shapes, self.renderer, self.image_width = window, shapes, renderer, image_width
         self.games: dict[str, Game] = {}
         self.picture = f"play_{name}_" if name else "play_"
@@ -328,7 +332,7 @@ class Players:
         # Each player has random numbers of its own, as on another computer. What comes out the same only by luck doesn't here.
         seed = self.start["seed"] + 1000 * (0 if hosts else int(name))
         job = {"mode": "play", "net": True, "scene": self.start["scene"], "seed": seed, "output": str(output_folder(self.project) / f"{self.picture}{name}_%d.png"), "image_width": self.image_width, "touch": self.start["touch"]}
-        self.games[name] = Game(self.engine, self.project, job, Result("play"), window=self.window, size=self.start["size"], renderer=self.renderer, arguments=[*(_SHAPES if self.shapes else []), "--", *role])
+        self.games[name] = Game(self.engine, self.project, job, Result("play"), window=self.window, size=self.start["size"], renderer=self.renderer, arguments=[*(_SHAPES if self.shapes else []), "--", *role], coverage=self.coverage)
 
     def _next(self, name: str, wanted: str) -> dict[str, Any] | None:
         """What a game says next, or nothing when it has ended."""

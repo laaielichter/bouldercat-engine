@@ -1,7 +1,8 @@
 # Bouldercat Engine: start here
 
 A game engine for AI agents, based on Godot 4.8. You work through one command, `./bouldercat`. It needs Python 3.10 or
-newer, nothing else. On Windows: `py bouldercat <command>`.
+newer and nothing else. On Windows: `py bouldercat <command>`.
+Your games can be anywhere; from another folder use the full path of the command.
 
 ## First minutes
 
@@ -14,30 +15,30 @@ newer, nothing else. On Windows: `py bouldercat <command>`.
 ./bouldercat shot my_game --at 1,3           # makes pictures; look at them
 ```
 
-`setup` is enough to make games. `./bouldercat build` compiles Bouldercat Engine itself (30 to 90 minutes).
+`setup` is enough to make games. `./bouldercat build` compiles the engine itself (30 to 90 minutes).
 
 ## The loop
 
-1. Change files of the game. All of it is plain text. For scenes `tree` and `scene` are safer than writing `.tscn` yourself,
-   `input` writes the keys, and `move` moves a file: `docs/writing-games.md`.
-2. `check`. Fix every error, also in scenes and shaders.
-3. `run` or `test`. Fix every error. Not clear why? `debug --at player.gd:42` tells every variable there: `docs/debugging.md`.
-4. `play` with steps, or `shot`, and look at the result; `--describe` puts it in words. Keep a good game as a test: `docs/testing.md`.
+1. `outline` tells what is in a game, `find` who uses a name. For scenes `tree` and `scene` are safer than
+   writing `.tscn` yourself, `input` writes keys, `move` moves a file, `rename` a name: `docs/writing-games.md`.
+2. `check`. Fix every error. `check --fix` does the clear ones.
+3. `run` or `test`. Fix every error. Who changes that: `debug --changes Player:health`. Nothing happens: `why my_game Player`. `docs/debugging.md`.
+4. `play` with steps, or `shot`, and look; `--describe` puts it in words. Keep a good game as a test.
 5. Give the game `agent_rules()`, what must always hold, and `agent_play()`, what a player would hold now. Then `fuzz` finds
-   mistakes. After cleaning up, `same` tells if it does what it did: `docs/testing.md`.
-6. `bench` before and after anything that costs time.
-7. Before you call a game finished: `ready` looks at everything: `docs/finished.md`.
+   mistakes. After cleaning up, `same` finds what changed: `docs/testing.md`.
+6. `bench` before and after what costs time.
+7. Is it finished? `ready` tells: `docs/finished.md`.
 
 ## Every answer has the same shape
 
 ```json
 {"ok": false, "command": "check", "data": {}, "problems": [{"severity": "error", "code": "script_error",
- "message": "Identifier \"foo\" not declared in the current scope.", "file": "res://main.gd", "line": 12,
- "hint": "A typing error, ..."}], "next": ["what to do now"]}
+ "message": "Identifier \"helth\" not declared in the current scope.", "file": "res://main.gd", "line": 12,
+ "hint": "Did you mean health?"}], "next": ["what to do now"]}
 ```
 
-Exit codes: 0 fine, 1 problems, 2 called wrongly, 3 something is missing. The schemas are in `schemas/`.
-For people there is `--text`.
+Exit codes: 0 fine, 1 problems, 2 called wrongly, 3 something is missing. Schemas: `schemas/`.
+For people: `--text`.
 
 ## Read only what you need
 
@@ -46,33 +47,31 @@ For people there is `--text`.
 
 | Question | File |
 |---|---|
-| Writing scenes and scripts, common mistakes | `docs/writing-games.md` |
-| A finished game to look at | `examples/downhill/` |
+| Scenes, scripts, mistakes | `docs/writing-games.md` |
+| A first game; a finished one | `docs/first-game.md`, `examples/downhill/` |
 | Tests | `docs/testing.md` |
-| What a problem code means | `docs/problems.md` |
-| Seeing, hearing and controlling a game | `docs/playing.md` |
-| Games for Windows, Linux, macOS, the web | `docs/export.md` |
-| A game from the side | `docs/platform-games.md` |
-| A race with rivals | `docs/racing-games.md` |
-| A shooter | `docs/shooters.md` |
-| Menus, settings, pause, saving, languages | `docs/complete-games.md` |
-| Open worlds: ground, roads, water | `docs/open-worlds.md` |
-| Pixel art that moves | `docs/sprites.md` |
-| A style for the whole game | `docs/looks.md` |
-| A game for several players | `docs/multiplayer.md` |
-| Things that break, enemies, movement, talking, cameras | `docs/gameplay.md` |
-| Finding right numbers | `docs/tuning.md` |
-| From Unreal Engine 5 | `docs/unreal.md` |
-| Neural networks, learning | `docs/neural-networks.md` |
-| For every computer | `docs/every-computer.md` |
+| Problem codes | `docs/problems.md` |
+| Seeing, hearing, controlling | `docs/playing.md` |
+| A finished game: computers, Android, web | `docs/export.md` |
+| Sounds, music | `docs/sound.md` |
+| Brick, grass; trees, people; pixel art | `docs/materials.md`, `docs/models.md`, `docs/sprites.md` |
+| Platform games | `docs/platform-games.md` |
+| Races; shooters | `docs/racing-games.md`, `docs/shooters.md` |
+| Menus, settings, keys, languages | `docs/complete-games.md` |
+| Open worlds: ground, roads, forests, water, sky | `docs/open-worlds.md` |
+| A style for a game | `docs/looks.md` |
+| Several players | `docs/multiplayer.md` |
+| Abilities, inventory, quests, enemies, talk, saving | `docs/gameplay.md` |
+| The right numbers | `docs/tuning.md` |
+| From Unreal, Unity or C# | `docs/unreal.md`, `docs/unity.md`, `docs/csharp.md` |
+| Learning | `docs/neural-networks.md` |
+| Every computer | `docs/every-computer.md` |
 | Tasks with a score | `docs/tasks.md` |
-| DLSS, FSR, XeSS, ray tracing | `docs/graphics.md` |
+| DLSS, FSR, ray tracing | `docs/graphics.md` |
 | Measuring speed | `docs/measuring.md` |
 | MCP | `docs/mcp.md` |
-| The npm package | `docs/npm.md` |
-| In a container | `docs/container.md` |
-| What the engine adds to Godot | `docs/engine/overview.md` |
-| Changing the engine | `docs/engine/changing.md` |
+| npm; containers | `docs/npm.md`, `docs/container.md` |
+| The engine; changing it | `docs/engine/overview.md`, `docs/engine/changing.md` |
 
 ## Rules
 

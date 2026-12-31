@@ -43,7 +43,22 @@ It is then kept by itself. An action that the player may give another key goes i
 The texts in scenes and scripts are English, and `texts/nl.po` says what each is in Dutch. For another language copy that file,
 change `Language:` and every `msgstr`, and add the file to `locale/translations` in `project.godot`. The button for the
 language finds it by itself. In scripts, write `tr("Stars %d") % stars`: first translate, then fill in the numbers.
-`test_all_texts_are_in_dutch` tells which texts of the scenes are missing.
+
+A table does the same: a `.csv` file with a first line `keys,en,nl`, and a line for every text. The engine makes a
+`.translation` file for each language out of it, and those go in `locale/translations`.
+
+A missing translation gives no error, the player just sees the other language. As soon as a game has one `.po` file or such a
+table, `check` looks for them in scenes, scripts, and the conversations and quests of `BcTalk` and `BcQuests`. All are warnings:
+
+| Code | What is wrong |
+|---|---|
+| `translation_missing` | texts that one language has and another lacks |
+| `text_not_translated` | texts that a player sees and no language has. For a name that stays the same, set `auto_translate_mode = 2` on its node |
+| `translation_never_found` | `label.text = "Score: %d" % score`: the engine looks up `Score: 7`, and no language has that. The hint gives the line with `tr()` |
+| `translation_filled_in_wrongly` | `%d` or `{name}` in one language and not in the other: filling it in goes wrong there |
+| `translation_not_used` | a file with translations that `project.godot` doesn't name. The hint gives the whole line |
+
+It leaves out what a script fills in, numbers, addresses and the name of the game.
 
 ## What a menu needs
 

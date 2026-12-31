@@ -172,7 +172,8 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 <div>
 <h2>Errors that say where and why</h2>
 <p>An agent can't look over at a red line in an editor. So <code>check</code> loads every script, scene, shader and resource, and returns the file, the line and a hint.</p>
-<p>The answer always has the same shape, and the exit code says whether it went well.</p>
+<p><code>check --fix</code> repairs what can only have been meant in one way: this typing error, a file that was moved, or a line of Godot 3, Python or C#. It takes back what didn't help, and tells every line it changed.</p>
+<p>Scripts can be in GDScript, or in <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/csharp.md">C#</a>. The answer always has the same shape, and the exit code says whether it went well.</p>
 </div>
 <div class="paper">
 <pre>6  func _physics_process(_delta: float) -> void:
@@ -182,7 +183,7 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
  "message": "Parse Error: Identifier \"velocty\" not declared in the current scope.",
  "file": "res://player.gd",
  "line": <mark>7</mark>,
- "hint": "A typing error, a missing 'var', or a class or function of an older engine version."}</pre>
+ "hint": "Did you mean velocity?"}</pre>
 </div>
 </div>
 </section>
@@ -203,6 +204,8 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 <h2>Why does this enemy never die?</h2>
 <p>Every script loads, and there is no error. <code>debug</code> stops the game at the moment that matters, tells what every variable is and who called it, and then goes on line by line.</p>
 <p>Here line 13 never lets the health drop below 1. An agent sees that in one answer, without an editor and without filling the script with prints.</p>
+<p>No error, and still nothing happens? <code>why my_game Coin touches Player</code> asks the running game, and answers with the reason and the repair. It also says why something can't be seen, clicked or heard.</p>
+<p>Don't know which line it is? <code>debug --changes Player:health</code> finds the line that changes a value, and who called it. When no line did it, it names the animation, the tween or the physics.</p>
 <p><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/debugging.md">How it finds out why</a></p>
 </div>
 </div>
@@ -242,15 +245,18 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 <p>Nothing depends on one company or model. It is a plain command line, plain text files and open standards.</p>
 <dl>
 <div><dt>Writes code</dt><dd>Checks, runs and tests after each change. That includes mistakes in scenes that Godot passes over in silence. Scenes and scripts are plain text, so nothing needs a click, and <code>scene</code> changes a scene without writing its text.</dd></div>
+<div><dt>Draws</dt><dd><code>texture</code> makes 28 kinds of material, from grass to rusty iron, in their real size and without a seam. Also as tiles for a 2D game.</dd></div>
+<div><dt>Builds in 3D</dt><dd><code>model</code> makes 40 kinds of things, from a tuft of grass to a house to walk into, and people and animals with bones that walk, run and jump. Or your own, from a list of parts.</dd></div>
+<div><dt>Hears</dt><dd><code>sound</code> makes sounds and music, from a jump to a battle theme, and tells in words how they sound.</dd></div>
+<div><dt>Finishes a game</dt><dd><code>export</code> makes a game for Windows, Linux, macOS, Android or a web page that runs on its own.</dd></div>
 <div><dt>Knows when it is finished</dt><dd><code>ready</code> tests a game, plays it to the end, looks, listens and measures, and tells what is still missing, the worst first.</dd></div>
-<div><dt>Finishes a game</dt><dd><code>export</code> makes a game for Windows, Linux, macOS or a web page that runs on its own.</dd></div>
 <div><dt>Sees and controls</dt><dd>Steps through a game with keys, mouse or actions, and gets back state, reward and a picture. A game that went well can be kept as a test.</dd></div>
 <div><dt>Hears it too</dt><dd><code>run --sound</code> tells in words how a game sounds: a jump that rises from 306 to 520 Hz, music that drowns the footsteps, a splash that is cut off.</dd></div>
 <div><dt>Finds the right numbers</dt><dd>The game plays itself, well and less well. <code>tune</code> does that with other speeds, jumps or enemies, and tells how often it was won and how long it took.</dd></div>
 <div><dt>Cleans up code</dt><dd><code>same</code> plays the version of before and the one of now with the same input, and tells the first moment at which they differ.</dd></div>
 <div><dt>Tests with several players</dt><dd><code>play --players 3 --ping 250 --loss 5</code> runs three games that play together over a bad line, and tells what each player sees and where they differ.</dd></div>
 <div><dt>Learns</dt><dd>An environment with <code>reset</code> and <code>step</code>, and a trainer that needs no packages.</dd></div>
-<div><dt>Has a small context window</dt><dd><code>docs</code> with a few words returns only the sections that fit the question, and <code>api</code> looks up one function of Godot, offline.</dd></div>
+<div><dt>Has a small context window</dt><dd><code>outline</code> tells a whole game in few words, <code>find</code> where something is made and who uses it, <code>docs</code> with a few words returns only the sections that fit the question, and <code>api</code> looks up one function of Godot, offline.</dd></div>
 </dl>
 <p class="after small">Claude, with nothing but this repository, made a small game and taught a network to play it. gpt-6-astra solved the first eight <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/results/README.md">game tasks</a> in Codex, one try each. Three harder ones wait for whoever tries first. Small local models haven't been tried yet.</p>
 </section>
@@ -280,15 +286,28 @@ footer p { max-width: 60rem; margin: 0 0 0.75rem; }
 </div>
 </section>
 
+<section class="band" id="made">
+<div class="halves">
+<div>
+<h2>A whole village, without a shop</h2>
+<p>An agent can't draw, and free files from ten places rarely fit together. Here commands made all of it: <code>model</code> the houses, the trees, the people and the horse, <code>texture</code> the ground, the walls and the roofs. <code>sound</code> makes what you would hear.</p>
+<p>People and animals have bones, and walk, run, jump and fight. Every number gives somebody else, and a few lines give them a hat or a dance of your own. It works without the internet, and what comes out is yours.</p>
+<p><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/models.md">How it works</a></p>
+</div>
+<img src="img/village.webp" width="1120" height="630" loading="lazy" style="display:block;width:100%;height:auto;border-radius:1rem" alt="A village with two houses, a well, trees and high grass, in which people walk, a knight stands guard, a dog runs along and a horse goes by">
+</div>
+</section>
+
 <section class="band" id="worlds">
 <div class="halves">
 <img src="img/world.webp" width="1280" height="720" loading="lazy" style="width:100%;height:auto;border-radius:1rem" alt="The same valley with pines and a lake, four times: at sunset, in a storm, in snow and at night">
 <div>
 <h2>Worlds without an end</h2>
-<p>Ground, forests and everything in them exist only near the player. The <code>world</code> template is a small game that shows it.</p>
-<p>One block makes the sky: sun and moon, clouds, fog, rain that stays out from under roofs, and snow that covers the ground.</p>
-<p>There are also blocks for water that things float on, crowds of thousands, things that break, abilities, the behavior of enemies, cameras that follow, conversations with choices, and saving a whole game. All of it works in the official Godot too. Speed on real graphics cards hasn't been measured yet.</p>
-<p><a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/unreal.md">Coming from Unreal Engine 5: what is here, and what is missing</a></p>
+<p>Ground, forests and everything in them exist only near the player. The <code>world</code> template is a small game that shows it. A 2D world gets its tiles from a rule, without an end, and players can dig in it.</p>
+<p><img src="img/weather-2d.webp" width="1280" height="720" loading="lazy" style="width:100%;height:auto;border-radius:1rem" alt="A 2D world with a hill and a house, four times: at sunset, in a storm, in snow and at night with a lamp"></p>
+<p>One block makes the sky: sun and moon, clouds, fog, rain that stays out from under roofs, and snow that covers the ground. There is one for 2D too.</p>
+<p>There are also blocks for water that things float on, crowds of thousands, enemies that find their way over the hills, things that break, abilities, the behavior of enemies, cameras that follow, conversations with choices, and saving a whole game. All of it works in the official Godot too. Speed on real graphics cards hasn't been measured yet.</p>
+<p>What is here and what is missing, when you come from <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/unreal.md">Unreal Engine 5</a> or <a href="https://github.com/laaielichter/bouldercat-engine/blob/main/docs/unity.md">Unity</a></p>
 </div>
 </div>
 </section>

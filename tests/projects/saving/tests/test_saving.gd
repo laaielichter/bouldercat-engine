@@ -95,7 +95,7 @@ func test_a_broken_file_does_no_harm(t) -> void:
 	main.get_node("Player").health = 2.0
 	BcSave.save_game("a")
 	var good := FileAccess.get_file_as_string(BcSave.FOLDER + "/a.json")
-	for text: String in ["", "{", good.left(good.length() / 2), "[1]", "{}", "{\"bouldercat_save\": 1}", good.replace("\"nodes\": {", "\"nodes\": 5, \"x\": {")]:
+	for text: String in ["", "{", good.left(floori(good.length() / 2.0)), "[1]", "{}", "{\"bouldercat_save\": 1}", good.replace("\"nodes\": {", "\"nodes\": 5, \"x\": {")]:
 		broken("a", text)
 		main = await load_game(t)
 		t.eq(main.get_node("Player").health, 1.0) # The one before it.
@@ -173,7 +173,6 @@ func test_all_building_blocks(t) -> void:
 	await t.frames(30)
 	var crowd: BcCrowd = world.get_node("Crowd")
 	crowd.take(7)
-	var strike: Node = knight.get_node("Mind/Strike")
 
 	var seen := func(of: Node) -> Dictionary:
 		var own: BcWorld = of.get_node("Cells")

@@ -60,14 +60,16 @@ npx bouldercat connect my_game claude codex # writes the file that each of them 
   a test.
 - **Nobody tests what they didn't think of.** `fuzz` plays at random and turns each mistake into a test of a few steps, and
   `agent_rules()` says what must hold in every frame.
+- **"Why is it null?" needs more than a log.** `debug --changes Player:health` finds the line that changes a value and who
+  called it. `debug` also stops at any line, tells what every variable is there, and shows what each next line changes. [See it below](#why-does-this-enemy-never-die).
+- **Nothing happens, and there is no error.** `why my_game Coin touches Player` asks the running game and answers with the reason and the
+  repair: hidden, behind something, another collision layer, a signal that nobody listens to. [How](docs/debugging.md)
 - **A game that plays itself is tested to its last level.** One function, `agent_play()`, says what a player would do now. `fuzz`,
   `test` and `play` use it, also as a player who reacts too late. All templates have it.
 - **An agent can't feel whether a jump is right.** `tune` plays the game with other numbers in it, well and less well, and tells
   what came out: how often it was won, how long it took, how often somebody fell.
 - **An agent has nobody who draws.** `sprite` makes a hero, a cat or a chest in pixels that walks, fights or opens, ready to put
   in a scene. And it gives a picture back as text, for a model that can't see. [See them below](#characters-without-an-artist).
-- **"Why is it null?" needs more than a log.** `debug` stops at any line, tells what every variable is and who called it, and
-  shows what each next line changes. In one answer, without an editor. [See it below](#why-does-this-enemy-never-die).
 - **Cleaning up code breaks things nobody sees.** `same` plays the last commit and your version with the same input, and tells
   what differs first, such as a jump that no longer counts just after an edge.
 - **An agent can't be two players at once.** `play --players 3` runs three games that play together over a network with delay
@@ -123,7 +125,7 @@ switch on and off, and `graphics` turns on DLSS, FSR, XeSS or ray tracing in a g
 | Writes code | `check`, `run` and `test` report errors with file, line and a hint. [AGENTS.md](AGENTS.md) is one page. |
 | Sees, hears and controls a game | `play`: the game stands still until the next step. Input in; state, reward and picture out, and how it sounds in words. A game that went well can be kept as a test. [More](docs/playing.md) |
 | Learns | `Env` with `reset` and `step`, and `train`, which needs no packages. [More](docs/neural-networks.md) |
-| Has a small context window | `docs <words>` returns only the sections that fit the question. |
+| Has a small context window | `outline` tells a whole game in few words, `find` where something is made and used, and `docs <words>` gives only the sections that fit. |
 | Speaks MCP | `connect` sets it up; `mcp`: the same commands as tools. [More](docs/mcp.md) |
 
 ## Commands
@@ -131,26 +133,33 @@ switch on and off, and `graphics` turns on DLSS, FSR, XeSS or ray tracing in a g
 | | |
 |---|---|
 | `doctor` | what is there and what is missing |
-| `setup` | download the engine for Windows, Linux or a Mac: Bouldercat Engine where it is [ready-made](docs/engine/releasing.md), otherwise the official Godot 4.8 |
+| `setup` | download the engine for Windows, Linux or a Mac: Bouldercat Engine where it is [ready-made](docs/engine/releasing.md), otherwise the official Godot 4.8; with `--dotnet` the version for [games in C#](docs/csharp.md) |
 | `new` | make a project from one of nine templates: [games to start from](#games-to-start-from) |
-| `check` | load every script, scene, shader and resource, and find what Godot leaves out of a scene in silence |
+| `check` | load every script, scene, shader and resource, and find what Godot leaves out of a scene in silence; with `--fix` it repairs what can only have been meant in one way, with `--unused` it lists the files that nothing uses |
+| `format` | give all scripts one style, without changing what they do |
+| `outline`, `find` | understand a game that somebody else made: all of it in few words, and where something is made and who uses it |
 | `tree` | show the nodes of a scene in a few lines, or everything of one node |
 | `scene` | add, change, move, remove and connect nodes: all changes happen or none |
 | `input` | list and write input actions: keys, mouse and gamepad |
+| `texture` | make materials such as brick, grass and metal, for 3D and as tiles for 2D, for agents that can't draw |
+| `model` | make 3D things such as trees, crates and houses, and people and animals that walk, or build your own from parts |
+| `sound` | make sounds and music, and tell in words how a sound sounds, for agents that can't hear |
 | `move` | move or rename a file or folder, and repair every path that leads to it |
 | `sprite` | draw characters, animals, monsters and things that move, as pixel art for a 2D game; from a kind, from parts, or from a drawing in text |
-| `run` | run the game and report every error; with `--sound` tell in words how it sounds, and what is too loud, silent or cut off |
-| `test` | run `test_*` functions and games that were kept as a test, with one seed or many, and with a report for CI |
+| `rename` | give a function, variable or signal another name, everywhere: in scripts, scenes and animations. The compiler says what belongs to it |
+| `run` | run the game and report every error, and in a longer run what is never freed; with `--sound` tell in words how it sounds, and what is too loud, silent or cut off |
+| `test` | run `test_*` functions and games that were kept as a test, with one seed or many, with what no test ever runs, and with a report for CI |
 | `shot` | make pictures, at a time or when something happens, in one size of the window or several; tell in words what is in them, find what changed since an earlier one, and find texts and buttons that are off screen, cut off, covered or hard to read |
 | `play` | control the game step by step, with keys, mouse, gamepad or fingers |
-| `debug` | stop the game at a line or a script error: every variable there, who called it, and what the next lines change |
+| `debug` | which line changes a value, how a value goes in time, and at any line or script error: every variable, who called it, and what the next lines change |
+| `why` | why can't I see this node, click it or hear it, why does its script not run, or why do two things never touch. With the repair |
+| `fuzz` | play at random to find mistakes, and keep the shortest way to each one as a test |
 | `ready` | is this game finished? Everything in one go: check, tests, playing to the end, pictures, sound, speed, and what a player expects |
 | `tune` | try other numbers in a game: it plays itself with each of them, and tells how hard and how long it gets |
-| `fuzz` | play at random to find mistakes, and keep the shortest way to each one as a test |
 | `same` | play an earlier version and this one with the same input, and tell the first difference |
-| `export` | make a finished game for Windows, Linux, macOS or a web page, and try it |
+| `export` | make a finished game for Windows, Linux, macOS, Android or a web page, and try it |
 | `train` | let a small neural network learn to play |
-| `bench` | measure frame times, tell whether the processor or the graphics card is the slow one, what made a frame stutter, and what got worse since an earlier measurement |
+| `bench` | measure frame times, tell whether the processor or the graphics card is the slow one, what made a frame stutter, which function of a script takes the time, and what got worse since an earlier measurement |
 | `graphics` | turn on [DLSS, FSR, XeSS, extra frames or ray tracing](docs/graphics.md), and see what really runs, and why not |
 | `docs` | search the documentation |
 | `api` | look up classes and functions of Godot, offline |
@@ -164,11 +173,23 @@ switch on and off, and `graphics` turns on DLSS, FSR, XeSS or ray tracing in a g
 ## Building blocks, so an agent doesn't start from nothing
 
 Every game made with `new` has building blocks that official Godot lacks: endless ground, roads over hills, caves you can dig in, forests by rules, a sea and flowing water,
-crowds, a sky with weather and a time of day, and a world that is loaded in cells ([more](docs/open-worlds.md)); things that break, abilities, behavior, natural movement, conversations, cameras, and saving a whole game ([more](docs/gameplay.md)).
+crowds, enemies that find their way through all of it, a sky with weather and a time of day, and a world that is loaded in cells. The last two are there for 2D as well ([more](docs/open-worlds.md)); things that break, abilities, behavior, natural movement, conversations, cameras, and saving a whole game ([more](docs/gameplay.md)).
 
-[Coming from Unreal Engine 5](docs/unreal.md) lists its functions, with what to use here and what is still missing.
+Coming from [Unreal Engine 5](docs/unreal.md) or [Unity](docs/unity.md): what to use here for each of its functions, and what is still
+missing. Models often write names of those engines by mistake; `check` then says what it is called here.
 
 ![The same valley with pines and a lake at sunset, in a storm, in snow and at night, made by the world template](site/img/world.webp)
+
+![A 2D world at sunset, in a storm, in snow and at night, drawn without a single file that somebody made](site/img/weather-2d.webp)
+
+## Everything in the picture, without a shop
+
+<img src="site/img/village.webp" alt="A village with two houses, a well, trees and high grass, in which people walk, a knight stands guard, a dog runs along and a horse goes by" width="560">
+
+An agent can't draw, and free files from ten places rarely fit together. Here commands made all of it: `model` the houses, the trees,
+the people and the horse, `texture` the ground, the walls and the roofs. `sound` makes what you would hear. People and animals have
+bones and clips, and walk as fast as they go. It works without the internet, and what comes out is yours.
+[Models](docs/models.md), [materials](docs/materials.md), [sounds and music](docs/sound.md)
 
 ## Characters without an artist
 

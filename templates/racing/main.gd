@@ -280,7 +280,7 @@ func _show(delta: float) -> void:
 
 
 static func _clock(time: float) -> String:
-	return "%d:%04.1f" % [int(time) / 60, fmod(time, 60.0)]
+	return "%d:%04.1f" % [floori(time / 60.0), fmod(time, 60.0)]
 
 
 static func _sum(numbers: Array[float]) -> float:

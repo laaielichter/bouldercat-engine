@@ -66,6 +66,7 @@ class _Block:
 
 func _init() -> void:
 	process_physics_priority = -105 # Just after BcTerrain.
+	add_to_group(&"bouldercat_ground") # For BcPaths.
 
 
 func _ready() -> void:
@@ -118,6 +119,28 @@ func is_solid(place: Vector3) -> bool:
 		var share := (part.x if step.x else 1.0 - part.x) * (part.y if step.y else 1.0 - part.y) * (part.z if step.z else 1.0 - part.z)
 		sum += share * block.numbers[_at(low + step)]
 	return sum > 0.0
+
+
+## What is solid now in a part seen from above, also far from what it follows: [triangles, where they are] for each block.
+func solid_in(part: Rect2) -> Array:
+	if not _made:
+		_make_all()
+	var found := []
+	var width := CELLS * square
+	for block: _Block in _blocks.values():
+		var corner := _corner(block)
+		if part.intersects(Rect2(corner.x, corner.z, width, width)):
+			if block.task < 0 and _dirty.has(block.key): # Dug in this frame, and not drawn again yet.
+				_draw(block)
+			_wait(block)
+			if not block.faces.is_empty():
+				found.append([block.faces, corner])
+	return found
+
+
+## Whether solid_in() has to wait for other threads.
+func is_busy() -> bool:
+	return not _made or not _dirty.is_empty() or _blocks.values().any(func(block: _Block) -> bool: return block.task >= 0)
 
 
 ## The highest ground at x and z now, seen from above. For what lies on it, such as water.
@@ -188,6 +211,7 @@ func _change(place: Vector3, radius: float, way: float) -> void:
 					_apply(block, change)
 					_dirty[block.key] = true
 	changed.emit(place, radius)
+	BcPaths.tell(self, place, radius)
 	if terrain:
 		terrain.caves_changed.emit(place, radius)
 

@@ -100,7 +100,7 @@ func _physics_process(delta: float) -> void:
 		_wait += delta
 		return
 	seconds += delta
-	score.text = "Coins %d / %d   %d:%02d" % [coins, _all_coins, int(seconds) / 60, int(seconds) % 60]
+	score.text = "Coins %d / %d   %d:%02d" % [coins, _all_coins, floori(seconds / 60.0), int(seconds) % 60]
 	message.visible = seconds < 6.0 and falls == 0
 	camera.offset.x = lerpf(camera.offset.x, player.velocity.x * 0.3, 1.0 - exp(-2.0 * delta))
 	if _wait > 0.0:
@@ -134,7 +134,7 @@ func _physics_process(delta: float) -> void:
 		_wait = 0.0
 		_reward += 10.0
 		player.active = false
-		message.text = "You made it! %d of %d coins in %d:%02d\nJump to play again" % [coins, _all_coins, int(seconds) / 60, int(seconds) % 60]
+		message.text = "You made it! %d of %d coins in %d:%02d\nJump to play again" % [coins, _all_coins, floori(seconds / 60.0), int(seconds) % 60]
 		message.show()
 		sounds.play("finish")
 		_puff(_finish - Vector2(0, 30), Color("ffd45e"), 40)

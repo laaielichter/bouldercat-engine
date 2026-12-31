@@ -59,11 +59,16 @@ class TemporaryFolder:
 
 
 class Stop(Exception):
-    """Ends a command with a single problem."""
+    """Ends a command, mostly with a single problem."""
 
-    def __init__(self, code: str, message: str, hint: str = "", exit_code: int = EXIT_MISSING):
+    def __init__(self, code: str, message: str, hint: str = "", exit_code: int = EXIT_MISSING, problems: list[dict[str, Any]] | None = None):
         super().__init__(message)
         self.code, self.message, self.hint, self.exit_code = code, message, as_called(hint), exit_code
+        self.several = problems or []
+
+    @property
+    def problems(self) -> list[dict[str, Any]]:
+        return self.several or [{"severity": "error", "code": self.code, "message": self.message, **({"hint": self.hint} if self.hint else {})}]
 
 
 @dataclass
@@ -109,6 +114,10 @@ class Result:
         for p in self.problems:
             place = f"{p['file']}:{p.get('line', 0)}: " if p.get("file") else ""
             lines.append(f"  {p['severity']}: {place}{p['message']} [{p['code']}]")
+            if p.get("called_from"):
+                lines.append(f"    called from: {', '.join(p['called_from'])}")
+            if p.get("values"):
+                lines.append(f"    values: {json.dumps(p['values'], ensure_ascii=False)}")
             if p.get("hint"):
                 lines.append(f"    hint: {p['hint']}")
         for key, value in self.data.items():

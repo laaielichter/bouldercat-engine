@@ -1,0 +1,65 @@
+name: Android
+
+# Puts games on a phone that exists only on the server, plays them and looks. Only when something about that changed.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/android.yml
+      - engine/templates.json
+      - engine/upstream.json
+      - runtime/icons.gd
+      - tools/bouldercat/android.py
+      - tools/bouldercat/export.py
+  pull_request:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  phone:
+    name: Games on a phone
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PHONE: system-images;android-35;default;x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start a phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$tools/sdkmanager" --install platform-tools emulator "$PHONE" > sdk.log 2>&1 || (tail -30 sdk.log; exit 1)
+          export ANDROID_AVD_HOME="$HOME/.android/avd"  # Otherwise the two tools look in different folders.
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$tools/avdmanager" create avd --name phone --package "$PHONE" --device pixel_6
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -memory 4096 -gpu swiftshader_indirect > emulator.log 2>&1 &
+          timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done' || (tail -50 emulator.log; exit 1)
+      - run: python3 bouldercat setup --text
+      - name: A game from the side
+        run: |
+          python3 bouldercat new "$RUNNER_TEMP/platformer" --template platformer --text
+          python3 bouldercat export "$RUNNER_TEMP/platformer" --platform android --install
+      - name: A game in 3D, as an update with the same key
+        run: |
+          python3 bouldercat new "$RUNNER_TEMP/world" --template 3d --text
+          python3 bouldercat export "$RUNNER_TEMP/world" --platform android --install > /dev/null
+          python3 bouldercat export "$RUNNER_TEMP/world" --platform android --install
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/*/.bouldercat/phone.png
+          include-hidden-files: true
+          if-no-files-found: ignore

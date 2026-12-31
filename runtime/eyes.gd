@@ -240,6 +240,65 @@ func describe(picture: Image) -> Dictionary:
 	return result
 
 
+## How much of the picture these nodes take, and what is in front of them when that is nothing. area: their place on the screen.
+func who(nodes: Array[Node], area: Rect2) -> Dictionary:
+	RenderingServer.force_draw(false)
+	var image := tree.root.get_texture().get_image()
+	image.convert(Image.FORMAT_RGB8)
+	var numbers := _numbers(_drawn_as_numbers())
+	var width := image.get_width()
+	var wide := width / GRID
+	var high := image.get_height() / GRID
+	if numbers.size() != wide * high:
+		return {"part": -1.0}
+	var ours := {}
+	for i in _nodes.size():
+		if _nodes[i] in nodes:
+			ours[i] = true
+	var to_picture := Vector2(image.get_size()) / tree.root.get_visible_rect().size / GRID
+	var box := Rect2i(Rect2(area.position * to_picture, area.size * to_picture)).grow(6).intersection(Rect2i(0, 0, wide, high))
+	var data := image.get_data()
+	var count := 0
+	var there := {}
+	var its := Vector3.ZERO
+	var around := Vector3.ZERO
+	var others := 0
+	var lowest := Vector3.ONE * 255.0
+	var highest := Vector3.ZERO
+	for y in high:
+		for x in wide:
+			var mine: bool = numbers[y * wide + x] in ours
+			if not mine and not box.has_point(Vector2i(x, y)):
+				continue
+			var from := (y * width + x) * GRID * 3
+			var color := Vector3(data[from], data[from + 1], data[from + 2])
+			if mine:
+				count += 1
+				its += color
+				lowest = lowest.min(color)
+				highest = highest.max(color)
+			else:
+				var number := numbers[y * wide + x]
+				there[number] = there.get(number, 0) + 1
+				others += 1
+				around += color
+	var result := {"part": snappedf(float(count) / numbers.size(), 0.00001), "pixels": count * GRID * GRID, "covered_by": null}
+	if count:
+		its /= count
+		result.color = "#" + Color8(int(its.x), int(its.y), int(its.z)).to_html(false)
+		if others:
+			around /= others
+			if its.distance_to(around) < 14.0 and (highest - lowest).length() < 60.0: # Otherwise there is something on it, such as a text.
+				result.like = "#" + Color8(int(around.x), int(around.y), int(around.z)).to_html(false)
+		return result
+	var most := 0
+	for number: int in there:
+		if number >= 0 and there[number] > most and there[number] > others * 0.3:
+			most = there[number]
+			result.covered_by = _nodes[number]
+	return result
+
+
 func _made_by_add_on(node: Node) -> Node:
 	while node and node.owner == null:
 		node = node.get_parent()

@@ -64,6 +64,7 @@ class _Piece:
 
 func _init() -> void:
 	process_physics_priority = -110 # Before BcWorld and the player.
+	add_to_group(&"bouldercat_ground") # For BcPaths.
 
 
 func _ready() -> void:
@@ -189,6 +190,7 @@ func rebuild() -> void:
 	_prepared = false
 	for road in _roads:
 		road.forget()
+	BcPaths.tell(self, Vector3.ZERO, INF)
 
 
 ## Makes everything around the places right now, for example after a jump to the other side of the world.
@@ -496,6 +498,7 @@ func _with_gap(triangles: PackedInt32Array, points: PackedVector3Array, corner: 
 
 
 func _wait_for_all() -> void:
+	BcPaths.wait_for_threads(self)
 	for piece: _Piece in _waiting.values() + _coming.values():
 		WorkerThreadPool.wait_for_task_completion(piece.task)
 	_waiting.clear()

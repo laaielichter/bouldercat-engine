@@ -1,0 +1,58 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://foe.gd" id="1"]
+[ext_resource type="Script" path="res://coin.gd" id="2"]
+[ext_resource type="Script" path="res://boss.gd" id="3"]
+
+[sub_resource type="Animation" id="a"]
+length = 1.0
+tracks/0/type = "method"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Boss")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"values": [{
+"args": [1],
+"method": &"hurt"
+}]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("Boss:life")
+tracks/1/interp = 1
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 1,
+"values": [3]
+}
+
+[sub_resource type="AnimationLibrary" id="l"]
+_data = {
+&"hurt": SubResource("a")
+}
+
+[node name="Main" type="Node2D"]
+
+[node name="Boss" type="Node2D" parent="." node_paths=PackedStringArray("target")]
+script = ExtResource("3")
+life = 4
+kind = 1
+target = NodePath("../Coin")
+
+[node name="Coin" type="Node2D" parent="."]
+script = ExtResource("2")
+
+[node name="Timer" type="Timer" parent="."]
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+libraries/ = SubResource("l")
+
+[connection signal="timeout" from="Timer" to="Boss" method="hurt" binds= [1]]
+[connection signal="timeout" from="Timer" to="Coin" method="hurt"]

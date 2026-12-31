@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import re
 import shlex
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
 from . import recording
+from .coverage import Coverage
+from .csharp import used
 from .progress import Pool, quiet, tell
 from .project import Game, ensure_imported
 from .result import Result, Stop, together, usable_cores
@@ -16,17 +19,24 @@ from .result import Result, Stop, together, usable_cores
 _NOT_IN_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
-def test(result: Result, engine: str, project: Path, *, filter: str = "", seed: int = 1, seeds: int = 1, junit: str = "", timeout: float) -> None:
+def test(result: Result, engine: str, project: Path, *, filter: str = "", seed: int = 1, seeds: int = 1, junit: str = "", coverage: bool = False, timeout: float) -> None:
     report = Path(junit).expanduser().resolve() if junit else None
     if report and report.is_dir():
         raise Stop("usage", f"{junit} is a folder.", "Give the name of a file, such as report.xml.", exit_code=2)
+    if coverage and seeds > 1:
+        raise Stop("usage", "--coverage goes with one seed.", exit_code=2)
     ensure_imported(engine, project, timeout)
     job = {"mode": "test", "filter": filter}
-    if seeds == 1:
-        result.data.update(Game(engine, project, {**job, "seed": seed}, result).finish(timeout))
-    else:
-        _with_seeds(result, engine, project, job, range(seed, seed + seeds), timeout)
-    recording.test(result, engine, project, filter=filter, timeout=timeout)  # These have a seed of their own.
+    with Coverage(project) if coverage else nullcontext() as covered:
+        if seeds == 1:
+            result.data.update(Game(engine, project, {**job, "seed": seed}, result, coverage=covered).finish(timeout))
+        else:
+            _with_seeds(result, engine, project, job, range(seed, seed + seeds), timeout)
+        recording.test(result, engine, project, filter=filter, timeout=timeout, coverage=covered)  # These have a seed of their own.
+        if covered:
+            covered.tell(result)
+            if used(project):
+                result.problem("coverage_without_csharp", "Only lines of GDScript are counted, not those in C#.", severity="warning")
     if result.ok and not result.data.get("tests"):
         result.problem("no_tests", "There are no tests.", hint="Make res://tests/test_something.gd with functions that begin with test_ and take one argument, or save a game you played. See docs/testing.md.")
     failed = next((p for p in result.problems if p["code"] == "test_failed" and p.get("line") and p.get("test")), None)

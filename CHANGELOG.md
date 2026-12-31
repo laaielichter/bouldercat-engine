@@ -2,12 +2,91 @@
 
 ## Unreleased
 
-Added for finished games:
+Finding out what is wrong:
 
+- `why` answers what no error message tells: why a node can't be seen, clicked or heard, why its script doesn't run, and why two things
+  never touch. It asks the running game, and gives the repair: `docs/debugging.md`.
+- `debug --changes Player:health` tells which line changes a value and who called that, or which animation, tween or physics did it. With
+  `"Player:health < 1"` for the moment at which that begins, and with `Enemy` for who removes a node: `docs/debugging.md`.
+- `debug --watch Player:velocity.y` shows how values go in time, as a small table.
+- An error in a script says what was probably meant: `Did you mean move_and_slide?`, `append()` instead of `push()`, or how a line of C#,
+  Python or JavaScript goes in GDScript. A name of Unity or Unreal gives the one to use here, in `check`, `run` and `api`.
+- An error in a script tells what the variables held at that moment and who called the function, and a failed check in a
+  test does too: `docs/problems.md`.
+- `check --fix` repairs what can only have been meant in one way: typing errors, files that were moved, and lines of Godot 3, Python, C# or
+  JavaScript. It checks after each repair and takes back what didn't help: `docs/writing-games.md`.
+- `check` finds `foe.hrut(3)` also when the compiler can't know what `foe` is: `script_unknown_member`.
+- `check` tells which texts a language lacks, which no language has, and which are filled in before they are translated. Also when `%d`
+  got lost in a translation: `docs/complete-games.md`.
+- `check` warns for functions that look like one the engine calls and are not, such as `Update()` and `_phisics_process()`:
+  `script_never_called`.
+- `check` finds `res://Main.gd` for a file that is called `main.gd` on Windows and a Mac too, where it works until the game is exported:
+  `scene_file_capitals`.
+- `check` warns when an area, a body or a ray can never notice anything, because nothing is on a layer it looks at: `scene_never_touches`.
+- `check` warns when a picture in 3D flickers far away, because nobody opened it in the editor: `texture_flickers`.
+- `check` passes on what the compiler doubts in a script, such as a line that does nothing or a variable that is never used:
+  `docs/writing-games.md`.
+- `test --coverage` tells which functions no test ever calls, and which lines never ran, with the condition that never held:
+  `docs/testing.md`.
+- `run --seconds 10` and longer tells which nodes and objects a game keeps making and never frees: `never_freed`.
+- `bench --profile` finds the functions of scripts and the passes of the graphics card that take the most time:
+  `docs/measuring.md`.
+
+Understanding and changing a game:
+
+- `outline` tells a whole game in few words, or everything in one script, and `find` where a function, signal, node, input action or file is
+  made and who uses it: `docs/writing-games.md`.
+- `rename` gives a function, variable, signal, constant or enum another name in every script, scene and animation, or nowhere:
+  `docs/writing-games.md`.
+- `format` gives all scripts the style of the Godot guide, and they do exactly the same afterwards: `docs/writing-games.md`.
+- `check --unused` lists the files that nothing in the game leads to: `docs/writing-games.md`.
+- `scene` copies a node with everything below it: `{"copy": "Enemy", "name": "Enemy2"}`.
+- `docs` understands a question: `docs how do I save a game` finds the page about saving, also in other words.
+- `api MoveAndSlide` finds `move_and_slide()`.
+- MCP: `sound`, `texture`, `model`, `rename`, `format` and `unused` through the tool `more`, and the documentation as resources.
+- Games in C#: `setup --dotnet` gets the .NET version of Godot, and every command works. `check` compiles and gives the mistakes with file
+  and line, and compares scenes with scripts in C# too. `export` makes them for Windows, Linux and macOS: `docs/csharp.md`.
+- A page for who comes from Unity: `docs/unity.md`, and one that makes a first game, from nothing to a web page: `docs/first-game.md`.
+
+Making what a game needs, without the internet:
+
+- `texture` makes materials for a game without the internet: 28 kinds such as brick, grass, planks and lava, in their real size and
+  without a seam, or as small tiles for a 2D game. A recipe of your own gives any other: `docs/materials.md`.
+  With `--ground` it makes one material for `BcTerrain` and `BcCaves` in which grass, rock, snow and dirt go over into each other.
+- `model` makes 3D things without the internet: 40 kinds such as trees, rocks, crates and a house to walk into, or your own from a
+  list of parts. Each is a scene with its shapes for the physics, fewer triangles far away and leaves that move in the wind:
+  `docs/models.md`.
+- `model` also makes people and animals with bones: `person`, `knight`, `robot`, `zombie`, `dog`, `cat`, `horse`, `bird`, `fish`,
+  `spider` and `slime`. They walk, run, jump, attack and more. Below a `CharacterBody3D` the new `BcBody` plays the right clip by itself.
+  With `{"make": "person", ...}` a recipe adds a hat or a dance to one of them, and `--clip` shows a movement in one picture.
+- `sound` makes sounds and music for a game without the internet: 33 kinds from a jump to rain, and eight moods of music that go
+  round without a seam. And it tells in words how a sound sounds, for agents that can't hear: `docs/sound.md`.
+- `shot --scene` shows a scene without a camera, such as one enemy or one model, from all sides.
+
+A finished game:
+
+- `export --platform android` makes an `.apk` without Android Studio, Java or an account, from any computer. `--install` plays it
+  on a phone or emulator and tells what happened: `docs/export.md`.
+- `export` tells what takes the room: the engine, each kind of file and the ten largest ones, and warns about a picture or sound that could be much
+  smaller: `docs/export.md`.
+- A finished game shows its own name, version, icon and description, taken from `project.godot`.
 - `setup` and `export` can use Bouldercat Engine ready-made, for Windows and Linux. `setup --official` takes the official Godot.
   `export` tells which engine is in the game: `docs/engine/releasing.md`.
 
-Added:
+Building blocks:
+
+- `BcPaths`: enemies find their way through an open world, over hills, around trees and houses, over bridges and through caves, and it
+  follows what is built, broken and dug. After `load_now()` the ways are there at once: `docs/open-worlds.md`.
+- `BcQuests`: what the player has to do, from a text file: goals, steps, rewards, together with conversations, the inventory and saved
+  games. `check` finds goals that can't be reached: `docs/gameplay.md`.
+- `BcInventory`: what somebody carries, in slots and stacks, with moving, splitting, trading and a weight limit:
+  `docs/gameplay.md`.
+- `BcWorld2D`: a 2D world without an end, with tiles by a rule, edges, digging and things in cells: `docs/open-worlds.md`.
+- `BcSky2D`: sky, time of day, rain, snow, fog and lightning for 2D games, dry under roofs: `docs/open-worlds.md`.
+- `BcSpot` and `BcSearch`: places that characters can use, and finding the best place for something, now also in 2D:
+  `docs/gameplay.md`.
+
+Also new:
 
 - Template `complete`: a start menu, settings that are kept, other keys and buttons, a pause, saving, an end and credits, in
   English and Dutch, around a small example: `docs/complete-games.md`.
@@ -19,6 +98,10 @@ Added:
   and gives a picture: `docs/export.md`.
 - Repaired: `bench --baseline` could call a small game `heavier` because the graphics card was behind for a moment.
 - On Windows Godot now and then ends before it has begun, on a busy computer. The tools try again, or say so.
+- Repaired: `shot` and `play` waited for ever, or gave the picture of another moment, when the window of the game was minimized, or on a
+  Mac when another window was in front of it.
+- Repaired: when another window came to the front, everything that `play`, `shot` or a test held was let go. It stays held now.
+- Repaired: `shot` with a step that has `until` and no `frames` gave an error of our own script when it wasn't reached.
 - Repaired: on a Mac a command that was stopped halfway could end with `system_error`, because its game had just ended.
 
 Engine:
@@ -85,8 +168,9 @@ Added for agents, to know whether a game is good:
   `shot` and `play` only draw the frames that a picture needs: `docs/playing.md`.
 - `fuzz` goes on from the furthest places it knows, in four games next to each other, so it also finds what is wrong further on.
 
-Repaired:
+Repaired in the tools:
 
+- `check` on a new copy of a game with translations in a `.csv` file no longer says that they are missing: the import makes them.
 - `fuzz` plays four games next to each other, and no longer tells that they want the same network port.
 - `play`, `fuzz` and learning: a reset also ends a pause. Before, everything after it was played in a game that stood still.
 

@@ -11,7 +11,7 @@ from urllib.parse import quote, unquote
 from .result import EXIT_USAGE, Result, Stop
 from .scenes import _walk, near
 
-_TEXTS = {".tscn", ".tres", ".gd", ".gdshader", ".gdshaderinc", ".godot", ".cfg", ".json", ".import", ".csv", ".txt", ".md", ".talk", ".gltf", ".obj", ".mtl"}
+_TEXTS = {".tscn", ".tres", ".gd", ".cs", ".gdshader", ".gdshaderinc", ".godot", ".cfg", ".json", ".import", ".csv", ".txt", ".md", ".talk", ".quests", ".gltf", ".obj", ".mtl"}
 # Resources of Godot that aren't text, whatever their name ends with: .res, .scn, .mesh, .material and more.
 _BINARY, _COMPRESSED = b"RSRC", b"RSCC"
 _ALONG = (".import", ".uid")  # What the engine keeps next to a file.

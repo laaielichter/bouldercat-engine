@@ -14,7 +14,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from . import __version__, actions, api, browser, connect, docs, edit, engine, export, progress, project, tasks
+from . import __version__, actions, api, browser, connect, csharp, docs, edit, engine, export, outline, progress, project, tasks
 from .result import EXIT_USAGE, REPO, Result, Stop, usable_cores
 
 
@@ -59,6 +59,7 @@ def parser() -> Parser:
     p.add_argument("--engine", help="path of the engine")
     p = add("setup", "Download the engine, checked by checksum: Bouldercat Engine where it is ready-made, otherwise the official Godot 4.8.")
     p.add_argument("--official", action="store_true", help="the official Godot 4.8, without our changes")
+    p.add_argument("--dotnet", action="store_true", help="the .NET version, for games with scripts in C#")
     p = add("build", "Build Bouldercat Engine from source. 30 to 90 minutes the first time.")
     p.add_argument("--target", choices=["editor", "template_debug", "template_release"], default="editor")
     p.add_argument("--platform", choices=["windows", "linux", "macos"], default="", help="default: this computer; another one needs a compiler for it")
@@ -71,12 +72,24 @@ def parser() -> Parser:
     p = add("new", "Make a project from a template.")
     p.add_argument("folder")
     p.add_argument("--template", default="2d", help="a folder in templates/ (default 2d)")
-    add("check", "Import the project and load every script, scene and resource. Reports errors with file and line, also what the engine leaves out of a scene in silence.", True)
+    p = add("check", "Import the project and load every script, scene and resource. Reports errors with file and line, also what the engine leaves out of a scene in silence.", True)
+    p.add_argument("--fix", action="store_true", help="repair what can only have been meant in one way, such as a typing error or a line of Godot 3")
+    p.add_argument("--unused", action="store_true", help="also list the files that no setting, scene or script leads to")
+    p = add("format", "Give scripts the style of the Godot guide: spaces, empty lines, quotes. They do exactly the same afterwards. Needs no engine.")
+    p.add_argument("project", nargs="?", default=".", help="folder with project.godot (default: this folder)")
+    p.add_argument("files", nargs="*", help="only these scripts or folders (default: all, without addons/)")
+    p.add_argument("--dry-run", action="store_true", help="only tell what would change")
     p = add("tree", "Show the nodes of a scene in a few lines, or everything of one node. Needs no engine.")
     p.add_argument("project", nargs="?", default=".", help="folder with project.godot (default: this folder)")
     p.add_argument("scene", nargs="?", default="", help="such as main.tscn (default: the main scene)")
     p.add_argument("--node", default="", help="everything of this node, such as Player/Shape")
     p.add_argument("--open", action="store_true", help="also show what is inside other scenes that are used here")
+    p = add("outline", "A whole game in few words: its scripts, scenes, settings and what they are for. Or everything in one script. Needs no engine.")
+    p.add_argument("project", nargs="?", default=".", help="folder with project.godot (default: this folder)")
+    p.add_argument("file", nargs="?", default="", help="a script, a scene or a class, such as player.gd (default: the whole game)")
+    p = add("find", "Where a function, variable, signal, class, node, group, input action or file is made, and who uses it. Needs no engine.")
+    p.add_argument("project", help="folder with project.godot")
+    p.add_argument("name", help="such as hurt, Player, jump or coin.tscn")
     p = add("scene", "Change a scene, or make a new one: add, change, move, remove and connect nodes. All changes happen or none.")
     p.add_argument("project", help="folder with project.godot")
     p.add_argument("scene", help="such as main.tscn")
@@ -92,6 +105,41 @@ def parser() -> Parser:
     p.add_argument("--gamepad", default="", help="such as a,dpad_left,left_stick_left,right_trigger")
     p.add_argument("--deadzone", type=from_zero, default=0.2, help="of a stick (default 0.2)")
     p.add_argument("--remove", action="store_true", help="take the action out")
+    p = add("sound", "Make a sound or music for a game, or tell in words how its sounds sound. Making needs no engine.", True)
+    p.add_argument("file", nargs="?", default="", help="such as sounds/jump.wav (default: list all sounds)")
+    made = p.add_mutually_exclusive_group()
+    made.add_argument("--make", default="", metavar="KIND", help="such as jump, coin, explosion, click or rain; without a file, all kinds are listed")
+    made.add_argument("--music", default="", metavar="MOOD", help="music that goes round: calm, happy, sad, tense, battle, mystery, adventure or retro")
+    made.add_argument("--recipe", default="", help="a sound of your own, as JSON or a file with JSON")
+    p.add_argument("--seed", type=int, default=1, help="another number gives another one of the same kind")
+    p.add_argument("--count", type=count, default=1, help="make so many that differ a little, as _1, _2 and so on")
+    p.add_argument("--higher", type=above_zero, default=1.0, metavar="TIMES", help="2 is an octave up, 0.5 an octave down")
+    p.add_argument("--seconds", type=above_zero, default=0.0, help="how long about (default: what fits the kind; 40 for music)")
+    p.add_argument("--tempo", type=int, default=0, help="music: beats in a minute (default: what fits the mood)")
+    p.add_argument("--parts", action="store_true", help="music: base, lead and drums each in a file, to turn them on and off in the game")
+    p = add("texture", "Make a material for a game, such as brick, grass or metal: pictures without a seam, and the file that the engine uses.", True)
+    p.add_argument("file", nargs="?", default="", help="such as textures/wall, for textures/wall.tres and its pictures (default: list what can be made)")
+    made = p.add_mutually_exclusive_group()
+    made.add_argument("--make", default="", metavar="KIND", help="such as grass, brick, planks, metal or fabric; without a file, all kinds are listed")
+    made.add_argument("--recipe", default="", help="a material of your own, as JSON or a file with JSON")
+    made.add_argument("--ground", default="", metavar="KINDS", help="one material of up to four kinds, for flat ground, steep ground, high up and patches: grass,rock,snow,dirt")
+    p.add_argument("--seed", type=int, default=1, help="another number gives another one of the same kind")
+    p.add_argument("--color", default="", help="the same in another color, such as '#c9b28a'")
+    p.add_argument("--size", type=int, default=512, choices=(64, 128, 256, 512, 1024, 2048), help="points along a side (default 512)")
+    p.add_argument("--moves", action="store_true", help="for something that moves or is turned: the pictures stick to it, and not to the world")
+    p.add_argument("--pixels", type=int, default=0, choices=(8, 16, 32, 64), help="instead, a tile for a 2D game with large points, so many wide")
+    p.add_argument("--colors", type=int, default=8, choices=range(2, 33), metavar="2..32", help="with --pixels: how many colors (default 8)")
+    p = add("model", "Make a 3D thing for a game, such as a tree, a crate or a house, or a person or an animal that walks: a scene with its mesh and all it needs.", True)
+    p.add_argument("file", nargs="?", default="", help="such as models/oak, for models/oak.tscn and models/oak.res (default: list what can be made)")
+    made = p.add_mutually_exclusive_group()
+    made.add_argument("--make", default="", metavar="KIND", help="such as tree, rock, crate, house, person or dog; without a file, all kinds are listed")
+    made.add_argument("--recipe", default="", help="a thing of your own, from boxes, tubes and other parts, as JSON or a file with JSON")
+    p.add_argument("--seed", type=int, default=1, help="another number gives another one of the same kind")
+    p.add_argument("--count", type=count, default=1, help="make so many that differ, as _1, _2 and so on, for example for a forest")
+    p.add_argument("--color", default="", help="another main color, such as '#c23b2a': the leaves of a tree, the wood of a crate, the walls of a house")
+    p.add_argument("--use", default="", metavar="NAME=FILE", help="materials of the game on parts of it, such as wall=textures/wall.tres,roof=textures/roof.tres")
+    p.add_argument("--moves", action="store_true", help="a RigidBody3D that falls and can be pushed, instead of a StaticBody3D")
+    p.add_argument("--clip", default="", metavar="NAME", help="the picture shows six moments of this movement of a person or an animal, such as walk")
     p = add("sprite", "Make a sprite for a 2D game: a hero, an animal, a coin or an explosion that moves, or what you draw as text. Needs no engine.")
     p.add_argument("project", nargs="?", default=".", help="folder with project.godot (default: this folder)")
     p.add_argument("file", nargs="?", default="", help="such as sprites/hero, for sprites/hero.tscn with its picture and animations (default: list what can be made)")
@@ -113,13 +161,19 @@ def parser() -> Parser:
     p.add_argument("source", help="such as player.gd, or a folder")
     p.add_argument("target", help="the new place, such as actors/player.gd or actors/")
     p.add_argument("--dry-run", action="store_true", help="show what would change and write nothing")
+    p = add("rename", "Give a function, variable, signal, constant or enum of a script another name, everywhere it is used: in scripts, scenes and animations. All changes or none.", True)
+    p.add_argument("script", help="the script that has it, such as player.gd")
+    p.add_argument("old", help="the name now")
+    p.add_argument("new", help="the new name")
+    p.add_argument("--dry-run", action="store_true", help="show what would change and write nothing")
     p = add("run", "Run the game without a window and report every error.", True)
-    p.add_argument("--seconds", type=above_zero, default=2.0, help="game time (default 2)")
+    p.add_argument("--seconds", type=above_zero, default=2.0, help="game time (default 2). From 10 on it also tells what is never freed")
     p.add_argument("--window", action="store_true", help="with drawing, so that shaders are checked too")
     p.add_argument("--sound", action="store_true", help="also tell in words how it sounds, and what is too loud, silent or cut off")
     p = add("test", "Run the test_* functions in test_*.gd.", True)
     p.add_argument("--filter", default="", help="only tests with this text in 'file:function'")
     p.add_argument("--seeds", type=count, default=1, metavar="NUMBER", help="run every test with this many seeds, beginning at --seed, and tell which ones fail")
+    p.add_argument("--coverage", action="store_true", help="also tell which functions no test ever called, and which lines never ran")
     p.add_argument("--junit", default="", metavar="FILE", help="also write a report in the XML that GitHub and other CI programs read")
     p = add("shot", "Make pictures of the game.", True)
     p.add_argument("--at", default="", help="moments in seconds, separated by commas (default 1); with --until or --steps they count from there (default 0)")
@@ -145,6 +199,7 @@ def parser() -> Parser:
     p.add_argument("--renderer", default="", choices=["", "forward_plus", "mobile", "gl_compatibility"])
     p.add_argument("--headless", action="store_true", help="without drawing: scripts and physics only")
     p.add_argument("--counts", action="store_true", help="the same moments on every computer: for draw calls, triangles, nodes and memory, not for times")
+    p.add_argument("--profile", action="store_true", help="measure a second time to find what takes the time: which functions of scripts, and which parts of drawing")
     p.add_argument("--adapt", action="store_true", help="let addons/bouldercat/adapt.gd fit the game to this computer while measuring")
     p = add("graphics", "Turn on DLSS, FSR, XeSS, extra frames or ray tracing, and see what really runs, and why not.", True)
     p.add_argument("--set", default="", metavar="CHOICES", help="write in project.godot, such as rays=on,upscaler=quality,extra_frames=1,low_latency=on; auto lets the engine choose")
@@ -161,13 +216,20 @@ def parser() -> Parser:
     p = add("debug", "Stop the game at a line: what every variable is there, who called it, and what the next lines change. Also stops at a script error.", True)
     p.add_argument("--at", default="", metavar="PLACES", help="where to stop: player.gd:42, or player.gd:jump for the beginning of a function; several with commas (default: only at a script error)")
     p.add_argument("--when", default="", metavar="CONDITION", help="only stop when this holds, such as 'health < 1 and state == \"run\"'")
-    p.add_argument("--watch", default="", metavar="NAMES", help="what else to tell, such as velocity.x,target.name")
-    p.add_argument("--hits", type=count, default=1, help="how many times to stop (default 1)")
+    p.add_argument("--watch", default="", metavar="NAMES", help="with --at: what else to tell, such as velocity.x,target.name. Without: how these go in time, as a table, such as Player:velocity.y,Enemy:health")
+    p.add_argument("--every", type=count, default=1, metavar="FRAMES", help="for the table: look once in so many frames (default 1)")
+    p.add_argument("--all", action="store_true", help="for the table: also the rows in which nothing changed")
+    p.add_argument("--changes", default="", metavar="NAME", help="which line changes this: Player:health, 'Player:health < 1' for the moment that begins, or Player for who removes it")
+    p.add_argument("--hits", type=count, default=1, help="how many times to stop, or how many changes to tell (default 1)")
     p.add_argument("--trace", type=int, default=0, metavar="LINES", help="after each stop, go on line by line and tell what each line changed")
     p.add_argument("--into", action="store_true", help="with --trace: also follow the functions that are called")
     p.add_argument("--steps", default="", help="play the game like this meanwhile: a JSON list as for play")
     p.add_argument("--test", default="", help="run the tests with this text in 'file:function' meanwhile, to see why one fails")
     p.add_argument("--seconds", type=above_zero, default=5.0, help="game time without --steps or --test (default 5)")
+    p = add("why", "Why something can't be seen, clicked or heard, why its script doesn't run, or why two things never touch.", True)
+    p.add_argument("words", nargs="*", metavar="node", help="a node, and then maybe seen, runs, clicked, heard, or: touches <other node>. Such as: Player touches Coin")
+    p.add_argument("--at", type=above_zero, default=1.0, metavar="SECONDS", help="look after so much game time (default 1)")
+    p.add_argument("--steps", default="", help="or play the game like this first: a JSON list as for play")
     p = add("fuzz", "Play the game at random to find mistakes, and keep the shortest way to each one as a test.", True)
     p.add_argument("--minutes", type=above_zero, default=10.0, help="of game time, which passes faster than a clock (default 10)")
     p.add_argument("--no-keep", action="store_true", help="put what is found in .bouldercat/found instead of tests")
@@ -189,9 +251,11 @@ def parser() -> Parser:
     p.add_argument("--minutes", type=above_zero, default=5.0, help="of the game, to play at random (default 5)")
     p.add_argument("--seconds", type=above_zero, default=180.0, help="the most time in which the game plays itself to the end (default 180)")
     p.add_argument("--sizes", default="1280x720,390x844,2560x1080", help="of the window, for the pictures (default 1280x720,390x844,2560x1080)")
-    p = add("export", "Make a finished game that runs on its own, for Windows, Linux, macOS or a web page.", True)
+    p = add("export", "Make a finished game that runs on its own, for Windows, Linux, macOS, Android or a web page.", True)
     p.add_argument("--platform", default="", choices=["", *export.PLATFORMS], help="default: this computer")
     p.add_argument("--output", default="", help="a new folder (default <project>/.bouldercat/export/<platform>)")
+    p.add_argument("--install", action="store_true", help="android: put it on the phone or emulator that is connected, play it for a few seconds and look")
+    p.add_argument("--key", default="", metavar="FILE", help="android: sign with the key in this file, which is made when it isn't there")
     p.add_argument("--include", default="", help="more files to take along, such as '*.bin,levels/*'; json, txt, csv and cfg go along by themselves")
     p = add("train", "Let a small neural network learn to play the game. Writes a policy that runs inside the game.", True)
     p.add_argument("--axes", default="", help="what the network controls, for example move_left:move_right,jump")
@@ -214,11 +278,11 @@ def parser() -> Parser:
         p.add_argument("--ping", type=float, default=None, help="with --players: milliseconds to the server and back (default 80)")
         p.add_argument("--jitter", type=float, default=None, help="with --players: milliseconds that something is later at most (default 10)")
         p.add_argument("--loss", type=float, default=None, help="with --players: percent that gets lost (default 1)")
-    for name in ("run", "shot", "bench", "graphics", "play", "debug", "fuzz", "same", "tune", "ready", "train"):
+    for name in ("run", "shot", "bench", "graphics", "play", "debug", "why", "fuzz", "same", "tune", "ready", "train"):
         commands.choices[name].add_argument("--scene", default="", help="res:// path (default: the main scene)")
-    for name in ("run", "test", "shot", "bench", "graphics", "play", "debug", "fuzz", "same", "tune", "ready", "train"):
+    for name in ("run", "test", "shot", "bench", "graphics", "play", "debug", "why", "fuzz", "same", "tune", "ready", "train"):
         commands.choices[name].add_argument("--seed", type=int, default=1, help="seed of the random numbers (default 1)")
-    for name, size in (("shot", "1280x720"), ("bench", "1920x1080"), ("graphics", "1280x720"), ("play", ""), ("debug", ""), ("fuzz", ""), ("same", ""), ("tune", "")):
+    for name, size in (("shot", "1280x720"), ("bench", "1920x1080"), ("graphics", "1280x720"), ("play", ""), ("debug", ""), ("why", ""), ("fuzz", ""), ("same", ""), ("tune", "")):
         commands.choices[name].add_argument("--size", default="" if name == "shot" else size, help=f"of the window (default {size or 'the size in project.godot'})" + ("; several, such as 1280x720,390x844, are looked at one by one" if name == "shot" else ""))
     p = add("task", "Small jobs of making a game, with a score, to compare agents, models and people.")
     p.add_argument("action", nargs="?", default="list", choices=["list", "start", "score", "run", "results"])
@@ -284,7 +348,10 @@ def execute(a: argparse.Namespace, result: Result) -> None:
     if a.command == "doctor":
         doctor(result, a.engine)
     elif a.command == "setup":
-        engine.setup(result, a.official)
+        if a.dotnet:
+            csharp.setup(result)
+        else:
+            engine.setup(result, a.official)
     elif a.command == "build":
         if a.prepare_only:
             engine.prepare(result, reset=a.reset)
@@ -311,10 +378,19 @@ def execute(a: argparse.Namespace, result: Result) -> None:
             tasks.start(result, a.name, a.folder)
         else:
             tasks.score_one(result, engine.find(a.engine)["path"], a.name, a.folder, a.timeout)
+    elif a.command == "outline":
+        outline.outline(result, project.locate(a.project), a.file)
+    elif a.command == "find":
+        outline.find(result, project.locate(a.project), a.name)
+    elif a.command == "format":
+        from .format import format
+
+        format(result, project.locate(a.project), a.files, dry_run=a.dry_run)
     elif a.command == "tree":
         edit.tree(result, project.locate(a.project), a.scene, node=a.node, open_all=a.open)
     elif a.command == "scene":
-        edit.scene(result, engine.find(a.engine)["path"], project.locate(a.project), a.scene, changes(a.edit), dry_run=a.dry_run, timeout=a.timeout)
+        folder = project.locate(a.project)
+        edit.scene(result, csharp.engine_for(a.engine, folder), folder, a.scene, changes(a.edit), dry_run=a.dry_run, timeout=a.timeout)
     elif a.command == "connect":
         connect.connect(result, project.locate(a.project), a.programs, engine=a.engine)
     elif a.command == "sprite":
@@ -325,36 +401,76 @@ def execute(a: argparse.Namespace, result: Result) -> None:
         from .move import move
 
         move(result, project.locate(a.project), a.source, a.target, dry_run=a.dry_run)
+    elif a.command == "sound":
+        from .sound import sound
+
+        sound(result, project.locate(a.project), a.file, make=a.make, tune=a.music, recipe=a.recipe, seed=a.seed, seconds=a.seconds, higher=a.higher, count=a.count, tempo=a.tempo, parts=a.parts, given=a.engine, timeout=a.timeout)
+    elif a.command == "texture":
+        from .texture import texture
+
+        texture(result, project.locate(a.project), a.file, make=a.make, recipe=a.recipe, ground=a.ground, seed=a.seed, size=a.size, color=a.color, pixels=a.pixels, colors=a.colors, moves=a.moves, given=a.engine, timeout=a.timeout)
+    elif a.command == "model":
+        from .model import model
+
+        model(result, project.locate(a.project), a.file, make=a.make, recipe=a.recipe, seed=a.seed, count=a.count, color=a.color, use=a.use, moves=a.moves, clip=a.clip, given=a.engine, timeout=a.timeout)
     elif a.command == "input":
         actions.actions(result, project.locate(a.project), a.action, given={"keys": words(a.keys), "mouse": words(a.mouse), "gamepad": words(a.gamepad)}, deadzone=a.deadzone, remove=a.remove)
     elif a.command == "api":
         api.api(result, engine.find(a.engine)["path"], " ".join(a.words), max(1, a.limit))
     else:
         folder = project.locate(a.project)
-        path = engine.find(a.engine)["path"]
+        path = csharp.engine_for(a.engine, folder)
         if a.command == "check":
-            project.check(result, path, folder, a.timeout)
+            def check() -> Result:
+                answer = Result("check")
+                project.check(answer, path, folder, a.timeout)
+                if any(p["code"] == "script_error" for p in answer.problems):
+                    from .hints import improve
+
+                    improve(answer, path, folder)
+                return answer
+
+            from . import fix
+
+            answer = fix.fix(path, folder, check) if a.fix else check()
+            result.data, result.problems, result.next = answer.data, answer.problems, answer.next
+            if not a.fix and answer.problems and fix.certain_ones(path, folder, answer.problems):
+                result.next.insert(0, f'./bouldercat check "{folder}" --fix')
+            if a.unused:
+                from .unused import unused
+
+                result.data.update(unused(folder))
+                if result.data["unused"]:
+                    result.next.append("Nothing leads to the files in data.unused. Nothing was removed: look at them first, and run check and test after you remove some.")
+        elif a.command == "rename":
+            from .rename import rename
+
+            rename(result, path, folder, a.script, a.old, a.new, dry_run=a.dry_run, timeout=a.timeout)
         elif a.command == "run":
             project.run(result, path, folder, seconds=a.seconds, scene=a.scene, seed=a.seed, window=a.window, sound=a.sound, timeout=a.timeout)
         elif a.command == "test":
             from .testing import test
 
-            test(result, path, folder, filter=a.filter, seed=a.seed, seeds=a.seeds, junit=a.junit, timeout=a.timeout)
+            test(result, path, folder, filter=a.filter, seed=a.seed, seeds=a.seeds, junit=a.junit, coverage=a.coverage, timeout=a.timeout)
         elif a.command == "shot":
             first = [*steps(a.steps), *([{"until": condition(a.until), "frames": 3600}] if a.until else [])]
             project.shot(result, path, folder, moments=moments(a.at or ("0" if first else "1")), steps=first, strip=a.strip, shapes=a.shapes, touch=a.touch, describe=a.describe, baseline=a.baseline, tolerance=a.tolerance, output=a.output, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, timeout=a.timeout)
         elif a.command == "bench":
-            project.bench(result, path, folder, rounds=a.rounds, compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, most=a.most, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, counts=a.counts, seed=a.seed, timeout=a.timeout)
+            project.bench(result, path, folder, rounds=a.rounds, compare=a.compare, output=a.output, baseline=a.baseline, tolerance=a.tolerance, most=a.most, seconds=a.seconds, warmup=a.warmup, scene=a.scene, size=a.size, renderer=a.renderer, window=not a.headless, adapt=a.adapt, counts=a.counts, profile=a.profile, seed=a.seed, timeout=a.timeout)
         elif a.command == "graphics":
             from .graphics import graphics
 
             graphics(result, path, folder, set=a.set, seconds=a.seconds, scene=a.scene, size=a.size, seed=a.seed, timeout=a.timeout)
         elif a.command == "play":
             project.play(result, path, folder, steps(a.steps), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, touch=a.touch, sound=a.sound, timeout=a.timeout, **of_players(a))
+        elif a.command == "why":
+            from .why import why
+
+            why(result, path, folder, a.words, at=a.at, steps=steps(a.steps), scene=a.scene, seed=a.seed, size=a.size, timeout=a.timeout)
         elif a.command == "debug":
             from .debug import debug
 
-            debug(result, path, folder, at=words(a.at), when=a.when, watch=words(a.watch), hits=a.hits, trace=max(0, a.trace), into=a.into, steps=steps(a.steps), test=a.test, seconds=a.seconds, scene=a.scene, seed=a.seed, size=a.size, timeout=a.timeout)
+            debug(result, path, folder, at=words(a.at), when=a.when, watch=words(a.watch), hits=a.hits, trace=max(0, a.trace), into=a.into, changes=a.changes, every=a.every, everything=a.all, steps=steps(a.steps), test=a.test, seconds=a.seconds, scene=a.scene, seed=a.seed, size=a.size, timeout=a.timeout)
         elif a.command == "fuzz":
             from .fuzz import fuzz
 
@@ -367,7 +483,7 @@ def execute(a: argparse.Namespace, result: Result) -> None:
             platform_name = a.platform or engine.host()
             if platform_name not in export.PLATFORMS:
                 raise Stop("usage", f"There is no export for {platform_name} yet.", f"Pass --platform with one of: {', '.join(export.PLATFORMS)}.", EXIT_USAGE)
-            export.export(result, path, folder, platform=platform_name, output=a.output, include=a.include, timeout=a.timeout)
+            export.export(result, path, folder, platform=platform_name, output=a.output, include=a.include, timeout=a.timeout, key=a.key, install=a.install)
         elif a.command == "tune":
             from .tune import tune
 
@@ -380,6 +496,10 @@ def execute(a: argparse.Namespace, result: Result) -> None:
             from .train import train
 
             train(result, path, str(folder), axes=words(a.axes), observe=words(a.observe), hidden=[int(n) for n in numbers(a.hidden, ordered=False)], population=max(5, a.population), generations=max(1, a.generations), episodes=max(1, a.episodes), goal=a.goal, frames=a.frames, max_steps=a.max_steps, workers=a.workers, seed=a.seed, scene=a.scene, output=a.output, timeout=a.timeout, go_on=a.go_on, limit=a.limit)
+        if a.command != "check" and any(p["code"] == "script_error" for p in result.problems):
+            from .hints import improve
+
+            improve(result, path, folder)
 
 
 def of_players(a: argparse.Namespace) -> dict[str, Any]:
@@ -432,7 +552,8 @@ def steps(text: str) -> list[dict[str, Any]]:
 def stdio(a: argparse.Namespace) -> int:
     from .network import begin
 
-    session = begin(engine.find(a.engine)["path"], project.locate(a.project), window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, touch=a.touch, sound=a.sound, timeout=a.timeout, **of_players(a))
+    folder = project.locate(a.project)
+    session = begin(csharp.engine_for(a.engine, folder), folder, window=a.window, size=a.size, scene=a.scene, seed=a.seed, renderer=a.renderer, image_width=a.image_width, shapes=a.shapes, touch=a.touch, sound=a.sound, timeout=a.timeout, **of_players(a))
     try:
         print(json.dumps(session.first), flush=True)
         for line in sys.stdin:
@@ -464,7 +585,7 @@ def call(arguments: list[str]) -> tuple[Result, bool]:
         result.command = a.command
         execute(a, result)
     except Stop as stop:
-        result.problem(stop.code, stop.message, hint=stop.hint)
+        result.problems += stop.problems
         result.exit_code = stop.exit_code
     except OSError as e:  # A folder without rights, a full disk.
         result.problem("system_error", f"{type(e).__name__}: {e}")
@@ -520,7 +641,7 @@ def _main(arguments: list[str]) -> int:
         try:
             return stdio(parser().parse_args(arguments))
         except Stop as stop:
-            print(json.dumps({"event": "ended", "problems": [{"severity": "error", "code": stop.code, "message": stop.message, "hint": stop.hint}]}))
+            print(json.dumps({"event": "ended", "problems": stop.problems}))
             return stop.exit_code
     tasks.count(arguments[0])
     with progress.doing(progress.Job(_show if sys.stderr.isatty() else None)):

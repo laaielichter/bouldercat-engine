@@ -24,6 +24,8 @@
     "file": {"type": "string", "description": "Usually a res:// path."},
     "line": {"type": "integer", "minimum": 0},
     "hint": {"type": "string", "description": "What probably repairs it."},
+    "values": {"type": "object", "description": "Only for an error in a script and a failed check: what the variables held, by name."},
+    "called_from": {"type": "array", "items": {"type": "string"}, "description": "Only for an error in a script: who called the function, the nearest first."},
     "count": {"type": "integer", "minimum": 2, "description": "How many times it happened."},
     "players": {"type": "array", "items": {"type": "string"}, "description": "Only with several players: in whose game."},
     "test": {"type": "string", "description": "Only for test: the one that ran, as file:function."},

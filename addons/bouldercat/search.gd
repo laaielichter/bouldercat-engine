@@ -1,26 +1,16 @@
 class_name BcSearch
-extends RefCounted
+extends "searching.gd"
 ## Finds the best place for something: cover from the player, a place to throw from, a free seat near by. What Unreal calls
 ## the Environment Query System. First add places, then say what is allowed and what is better, then ask best().
-## See docs/gameplay.md.
+## See docs/gameplay.md. For 2D games there is BcSearch2D.
 ##
 ## What is better is worked out for all places. What is allowed often costs a ray or a path, so that is only looked at from the
 ## best place down, until one is good.
 
-## What collides with rays and with the body.
-var mask := 1
-## Rays and room() go through these. The character itself is in it already.
-var ignore: Array[RID] = []
 ## How high above a place seen_from() and unseen_from() look at.
 var eye_height := 1.0
-## After best() or run(): how many places there were, and how many each rule refused. For finding out why nothing was found.
-var why: Dictionary[String, int] = {}
 
 var _actor: Node3D
-var _found: Array[_Found] = []
-var _rules: Array[Callable] = []
-var _names: PackedStringArray = []
-var _without_ground := 0
 
 
 class _Found:
@@ -43,7 +33,7 @@ func _init(actor: Node3D) -> void:
 # Places to choose from.
 
 func add(place: Vector3) -> BcSearch:
-	_add(place)
+	_put(_Found.new(), place)
 	return self
 
 
@@ -54,7 +44,7 @@ func ring(middle: Vector3, from: float, to: float, circles := 3, on_each := 16) 
 		for i in on_each:
 			# Every other circle is turned half a step, so the places lie less in line.
 			var angle := TAU * (i + 0.5 * (circle % 2)) / on_each
-			_add(middle + Vector3(cos(angle), 0, sin(angle)) * radius)
+			add(middle + Vector3(cos(angle), 0, sin(angle)) * radius)
 	return self
 
 
@@ -63,7 +53,7 @@ func grid(middle: Vector3, reach: float, step := 2.0) -> BcSearch:
 	var count := floori(reach / step)
 	for z in range(-count, count + 1):
 		for x in range(-count, count + 1):
-			_add(middle + Vector3(x, 0, z) * step)
+			add(middle + Vector3(x, 0, z) * step)
 	return self
 
 
@@ -71,21 +61,16 @@ func grid(middle: Vector3, reach: float, step := 2.0) -> BcSearch:
 func spots(kind: StringName, within := INF) -> BcSearch:
 	for spot in BcSpot.all(kind, _actor.get_tree()):
 		if spot.is_free(_actor) and spot.global_position.distance_to(_actor.global_position) <= within:
-			_add(spot.global_position).spot = spot
+			_put(_Found.new(), spot.global_position, spot)
 	return self
 
 
 ## Moves each place so far down or up to the ground, and drops those without ground within "reach" meters or on a slope
 ## steeper than "steepest" degrees. One ray for each place. Do this before asking what is better.
 func on_ground(reach := 5.0, steepest := 45.0) -> BcSearch:
-	var kept: Array[_Found] = []
-	for found in _found:
-		var hit := _ray(found.place + Vector3.UP * reach, found.place + Vector3.DOWN * reach)
-		if hit and (hit.normal as Vector3).y >= cos(deg_to_rad(steepest)):
-			found.place = hit.position
-			kept.append(found)
-	_without_ground += _found.size() - kept.size()
-	_found = kept
+	_move_to_ground(func(place: Vector3) -> Variant:
+		var hit := _ray(place + Vector3.UP * reach, place + Vector3.DOWN * reach)
+		return hit.position if hit and (hit.normal as Vector3).y >= cos(deg_to_rad(steepest)) else null)
 	return self
 
 
@@ -101,17 +86,7 @@ func far(from: Vector3, weight := 1.0) -> BcSearch:
 
 ## A rule of your own: func(place: Vector3) -> float, higher is better. How large the numbers are doesn't matter.
 func prefer(rule: Callable, weight := 1.0) -> BcSearch:
-	var numbers := PackedFloat32Array()
-	var least := INF
-	var most := -INF
-	for found in _found:
-		var number: float = rule.call(found.place)
-		numbers.append(number)
-		least = minf(least, number)
-		most = maxf(most, number)
-	if most > least:
-		for i in numbers.size():
-			_found[i].score += (numbers[i] - least) / (most - least) * weight
+	_prefer(rule, weight)
 	return self
 
 
@@ -119,8 +94,7 @@ func prefer(rule: Callable, weight := 1.0) -> BcSearch:
 
 ## Of your own: func(place: Vector3) -> bool.
 func only(rule: Callable, name := "only") -> BcSearch:
-	_rules.append(rule)
-	_names.append(name)
+	_allow_only(rule, name)
 	return self
 
 
@@ -151,13 +125,6 @@ func reachable(close := 1.0) -> BcSearch:
 	return only(_is_reachable.bind(close), "reachable")
 
 
-# These are functions and not lambdas, because a lambda in _rules would hold on to this object forever.
-
-func _is_within(place: Vector3, of: Vector3, least: float, most: float) -> bool:
-	var distance := place.distance_to(of)
-	return distance >= least and distance <= most
-
-
 func _is_seen(place: Vector3, eye: Vector3, wish: bool) -> bool:
 	return _ray(eye, place + Vector3.UP * eye_height).is_empty() == wish
 
@@ -168,12 +135,20 @@ func _has_room(place: Vector3, body: CapsuleShape3D) -> bool:
 	query.collision_mask = mask
 	query.exclude = ignore
 	query.transform = Transform3D(Basis.IDENTITY, place + Vector3.UP * (body.height * 0.5 + 0.1))
-	return _actor.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+	return _space().intersect_shape(query, 1).is_empty()
 
 
 func _is_reachable(place: Vector3, close: float) -> bool:
 	var path := NavigationServer3D.map_get_path(_actor.get_world_3d().navigation_map, _actor.global_position, place, true)
 	return not path.is_empty() and path[-1].distance_to(place) <= close
+
+
+func _ray(from: Vector3, to: Vector3) -> Dictionary:
+	return _space().intersect_ray(PhysicsRayQueryParameters3D.create(from, to, mask, ignore))
+
+
+func _space() -> PhysicsDirectSpaceState3D:
+	return _actor.get_world_3d().direct_space_state
 
 
 # The answer.
@@ -186,42 +161,6 @@ func best() -> _Found:
 
 ## The best places that are allowed, the best one first.
 func run(how_many := 1000000) -> Array[_Found]:
-	why = {"places": _found.size() + _without_ground}
-	if _without_ground:
-		why["on_ground"] = _without_ground
-	for i in _found.size():
-		_found[i]._number = i
-	# Equal scores keep their order, so the same search always gives the same answer.
-	var order := _found.duplicate()
-	order.sort_custom(func(a: _Found, b: _Found) -> bool: return a.score > b.score or a.score == b.score and a._number < b._number)
 	var good: Array[_Found] = []
-	for found: _Found in order:
-		if good.size() >= how_many:
-			break
-		if _allowed(found):
-			good.append(found)
+	good.assign(_run(how_many))
 	return good
-
-
-func _allowed(found: _Found) -> bool:
-	for i in _rules.size():
-		if not _rules[i].call(found.place):
-			_dropped(_names[i], 1)
-			return false
-	return true
-
-
-func _dropped(name: String, count: int) -> void:
-	why[name] = why.get(name, 0) + count
-
-
-func _add(place: Vector3) -> _Found:
-	var found := _Found.new()
-	found.place = place
-	_found.append(found)
-	return found
-
-
-func _ray(from: Vector3, to: Vector3) -> Dictionary:
-	var query := PhysicsRayQueryParameters3D.create(from, to, mask, ignore)
-	return _actor.get_world_3d().direct_space_state.intersect_ray(query)

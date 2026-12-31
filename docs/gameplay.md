@@ -184,8 +184,8 @@ func cover_from(player: Node3D) -> Vector3:
 - Places: `add`, `ring`, `grid`, and `spots(kind)` for free spots; then `found.spot` is the one. `on_ground()` puts them on the
   ground and comes before what is better.
 - Better: `near`, `far`, and `prefer` with a function of your own. The last number is how much it counts.
-- Allowed: `within`, `seen_from`, `unseen_from`, `room` for a body that fits, `reachable` for a way over the navigation regions, and
-  `only` with a function of your own.
+- Allowed: `within`, `seen_from`, `unseen_from`, `room` for a body that fits, `reachable` for a way over the navigation regions, which `BcPaths` makes in
+  an open world, and `only` with a function of your own.
 - `why` tells how many places each rule refused. Look there first when nothing is found.
 - `reachable()` refuses everything in the first frames of a scene, because Godot is still making the map of ways.
   It does so on other threads; in a test, turn that off with `NavigationServer3D.map_set_use_async_iterations(map, false)` and
@@ -193,7 +193,35 @@ func cover_from(player: Node3D) -> Vector3:
 - Search when something changed or a few times each second, not in every frame. Measured on one core of a 2.1 GHz server
   processor: 4.6 ms for 441 places with `on_ground`, `near`, `room` and `unseen_from`.
 
+### The same in 2D
+
+`BcSpot2D` and `BcSearch2D` have the same functions, for games seen from above and from the side. This robot looks for cover in a game from
+above:
+
+```gdscript
+extends CharacterBody2D
+
+
+func cover_from(player: Node2D) -> Vector2:
+	var search := BcSearch2D.new(self).grid(global_position, 320.0).near(global_position)
+	var found := search.room(12.0).unseen_from(player.global_position).best()
+	return found.place if found else global_position
+```
+
+What differs:
+
+- Distances are in points: the steps of `grid` are 32 at first, and `reachable()` ends at most 16 from the place.
+- The way to look at a `BcSpot2D` is its x axis.
+- From above, leave out `on_ground()`. `room(12.0)` is a circle with the place in the middle, and `eye_height` is 0.
+- From the side, `on_ground()` only looks down, and drops places in a wall, so that each floor of a house can be found. Give
+  `room(12.0, 48.0)` a height, then the body stands on the place, and set `eye_height`.
+- For the ways of `reachable()` a `TileMapLayer` or `NavigationRegion2D` has to have navigation. They are for walking seen from above, not
+  for jumping.
+
 ## Characters that move naturally
+
+For most games clips named `idle`, `walk`, `run`, `jump` and `fall` are enough: `BcBody` plays the right one by itself, and
+`./bouldercat model --make person` makes a body that has them. See "People and animals" in `docs/models.md`.
 
 `BcMotion` makes a character move with recorded clips, without a state machine. Ten times per second it looks for the moment in
 all clips that fits best to how the body stands now and to where it has to go. This is called motion matching.
@@ -354,6 +382,75 @@ func _unhandled_input(event: InputEvent) -> void:
 - To translate, use the texts as keys, with `{gold}` and all. `BcTalk.texts_in(file)` lists them.
 - `BcSave` keeps the values, what was seen, and where the conversation is.
 
+## Quests
+
+`BcQuests` reads what the player has to do from a text file. The game tells what happens, and this counts, goes on to the next step and
+gives what was promised.
+
+```quests
+== lost_cat: The lost cat
+when met_joe
+Joe misses his cat, {player_name}.
+* Look around the mill: reach mill
+then
+There are tracks, down to the river.
+* Catch fish: catch fish 3
+* Find wood for a fire: have wood 5
+* Save some gold [optional]: if gold >= 100
+then
+take wood 5
+set gold += 10
+event open_gate
+```
+
+| | |
+|---|---|
+| `== name: Title` | a quest |
+| `when met_joe` | begins it by itself as soon as this is true. Without it: `begin("lost_cat")`, a line `begin lost_cat` in another quest, or `event begin_quest "lost_cat"` in a conversation |
+| `fails if cat_gone` | ends it without a reward |
+| `* text: catch fish 3` | a goal: `tell("catch", "fish")`, three times. Also `catch fish`, `catch 3` or just `catch` |
+| `* text: have wood 5` | a goal: so many in the `BcInventory` |
+| `* text: if gold >= 100` | a goal: this is true. Conditions are those of a conversation |
+| `[optional]` | behind the text of a goal: the quest goes on without it |
+| `then` | the next step comes when all goals above it are reached |
+| `set`, `event`, `begin`, `give key 1`, `take key 1` | happens when the step begins. After the last `then` it is the reward |
+| anything else, or `: text` | what the player reads. The step has its own |
+
+```gdscript
+extends CanvasLayer
+# With a Label "Text" and a BcQuests "Quests". Its file, talk and inventory are set in the scene.
+
+@onready var quests: BcQuests = $Quests
+
+
+func _ready() -> void:
+	for told: Signal in [quests.began, quests.went_on, quests.finished, quests.failed]:
+		told.connect(func(_quest: String) -> void: show_all())
+	quests.happened.connect(func(what: String, with: Array) -> void: print(what, with))
+
+
+func show_all() -> void:
+	$Text.text = ""
+	for quest in quests.list():
+		$Text.text += quest.title + "\n"
+		for goal: Dictionary in quest.goals:
+			$Text.text += "%s %s %d/%d\n" % ["+" if goal.done else "-", goal.text, goal.now, goal.of]
+
+
+func _on_fish_caught() -> void:
+	quests.tell("catch", "fish")
+
+
+func _on_mill_body_entered(_body: Node3D) -> void:
+	quests.tell("reach", "mill")
+```
+
+- With `talk` a conversation knows how far a quest is: `if quest_lost_cat == "done"`. It is `"open"`, `"done"` or `"failed"`. What a
+  conversation tells with `event` counts for goals too.
+- `about(quest)` is all there is to show, `list("done")` what is over, `state_of(quest)` one word. Put `list()` in `agent_state()`.
+- `check` finds goals that can't be reached because no script, scene or conversation ever tells them, and quests that never begin.
+- `BcSave` keeps it by itself. `texts_in(file)` gives all texts for a translation.
+
 ## A camera that follows
 
 `BcCamera2D` and `BcCamera3D` are a `Camera2D` and `Camera3D` with a script. Put one below the character, and it follows it.
@@ -382,6 +479,79 @@ pitch = -15.0
 - In 2D it stays within `limit_left` and the others, and keeps the place beside the character that you gave it.
 - `BcShake.amount` makes all shaking less, down to 0. Some players get sick from it, so put it in the settings of your game.
 - Thin things such as tree trunks make it jump forward for a moment. Give them a physics layer that isn't in `walls`.
+
+## Carrying things
+
+`BcInventory` is a node with slots and stacks: a bag, a chest, a shop. It counts, and your game decides how it looks.
+
+```gdscript
+extends CharacterBody2D
+
+@onready var bag: BcInventory = $Bag
+
+
+func pick_up(item: StringName, how_many: int) -> int:
+	return bag.add(item, how_many) # What did not fit, so 0 when all of it did.
+
+
+func make_sword() -> void:
+	if not bag.trade({&"wood": 2, &"iron": 3}, {&"sword": 1}):
+		print("Not enough, or no room for a sword.")
+```
+
+| Function | What it does |
+|---|---|
+| `add(item, 3)` | fills stacks of the same item, then empty slots. Gives how many did **not** fit |
+| `remove(item, 3)`, `trade(give, receive)` | everything or nothing. `false`: nothing changed |
+| `take(slot, 1)` | takes out of one slot, to use or to drop. Without a number the whole stack |
+| `move(from, to, 5, chest)` | what dragging does. Onto the same item it fills the stack, onto something else they change places. The last two can be left out: the whole stack, in the same bag |
+| `send(slot, chest)` | as much as fits, to wherever there is room |
+| `slot(2)`, `count(item)`, `has(item, 3)`, `room_for(item)` | look and change nothing. A slot is `{"item": &"wood", "count": 3}`, or `{}` |
+| `sort()`, `clear()` | |
+
+- In the scene: `size`, `stack`, `stacks = {"sword": 1}` for items with another number, `start` for what is in it at first, and
+  `most_weight` with `weights`.
+- An item with something of its own: `add(&"sword", 1, {"wear": 0.4})`. It is in `slot(2).data`, and only goes on a stack with the same.
+- A slot for one kind of thing: `bag.allows = func(slot: int, item: StringName) -> bool: return slot != 0 or item == &"helmet"`.
+- `changed(slots)` comes once for each call that changed something. `BcSave` keeps it all by itself.
+
+This shows a bag on a `GridContainer`, and the player can drag, also to another one:
+
+```gdscript
+extends GridContainer
+
+@export var bag: BcInventory
+
+
+func _ready() -> void:
+	for i in bag.size:
+		var button := Button.new()
+		button.custom_minimum_size = Vector2(72, 72)
+		button.set_drag_forwarding(_lift.bind(i), _can_drop, _drop.bind(i))
+		add_child(button)
+	bag.changed.connect(_show)
+	_show(range(bag.size))
+
+
+func _show(slots: PackedInt32Array) -> void:
+	for i in slots:
+		var slot := bag.slot(i)
+		(get_child(i) as Button).text = "%s\n%d" % [slot.item, slot.count] if slot else ""
+
+
+func _lift(_at: Vector2, i: int) -> Variant:
+	if bag.slot(i).is_empty():
+		return null
+	return {"bag": bag, "slot": i}
+
+
+func _can_drop(_at: Vector2, what: Variant) -> bool:
+	return what is Dictionary and "bag" in what
+
+
+func _drop(_at: Vector2, what: Variant, i: int) -> void:
+	(what.bag as BcInventory).move(what.slot, i, -1, bag)
+```
 
 ## Saving and loading a game
 

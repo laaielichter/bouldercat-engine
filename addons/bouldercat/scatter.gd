@@ -55,6 +55,7 @@ func _init() -> void:
 	super()
 	cell_size = 32.0
 	load_distance = 160.0
+	add_to_group(&"bouldercat_scatter") # For BcPaths.
 
 
 ## All things in a cell that are still there, also when the cell isn't loaded.
@@ -64,6 +65,18 @@ func things_in(cell: Vector2i) -> Array[Transform3D]:
 	var found := _Cell.new()
 	_find(found, cell, _taken_from(cell))
 	return found.things
+
+
+## A function that gives the things in a cell, for another thread. Ask for it here.
+func asks_for(cell: Vector2i) -> Callable:
+	if _made.has(cell) and not _started.has(cell):
+		var there := _made[cell].things
+		return func() -> Array[Transform3D]: return there
+	var taken := _taken_from(cell)
+	return func() -> Array[Transform3D]:
+		var found := _Cell.new()
+		_find(found, cell, taken)
+		return found.things
 
 
 ## The nearest thing within a distance, measured along the ground. Empty when there is none, otherwise:
@@ -101,6 +114,8 @@ func take(place: Vector3, within: float) -> Dictionary:
 		_cells[cell] = _finish_cell(cell)
 		add_child(_cells[cell])
 		_make_solid()
+	var place_of_it: Vector3 = found.transform.origin
+	BcPaths.tell(self, place_of_it, 1.0)
 	return found
 
 
@@ -114,6 +129,7 @@ func load_state(state: Dictionary) -> void:
 	for cell: Vector2i in _cells.keys():
 		_unload(cell)
 	_seen.clear()
+	BcPaths.tell(self, Vector3.ZERO, INF)
 
 
 func _taken_from(cell: Vector2i) -> PackedInt32Array:
@@ -254,6 +270,7 @@ func _find(into: _Cell, cell: Vector2i, taken: PackedInt32Array) -> void:
 
 
 func _exit_tree() -> void:
+	BcPaths.wait_for_threads(self)
 	for cell: Vector2i in _started.keys():
 		WorkerThreadPool.wait_for_task_completion(_made[cell].task)
 		_made.erase(cell)

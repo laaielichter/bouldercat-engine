@@ -1,0 +1,20 @@
+* Too early: catch fish
+
+== first
+== lost_dog
+when met_ana
+* Look around
+* Walk [optional]: walk fast slow
+* Dig: dig 3
+* Bring wood: have wod 5
+then
+then
+set gold
+begin nowhere
+
+== lost_dog: Twice
+* Ask: if gold = 3
+
+== nobody: Begun by nobody
+* Pay {gold +}: talk miller
+fails if visits(mill)

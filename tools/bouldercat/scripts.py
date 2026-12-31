@@ -6,18 +6,21 @@ have made while the game runs is not reported.
 
 from __future__ import annotations
 
+import difflib
 import posixpath
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator
 
+from . import others
+
 if TYPE_CHECKING:
     from .scenes import Scenes
 
 _TEXT = r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\''
 _TOKEN = re.compile(rf'(?P<skip>#[^\n]*|"""(?:[^\\]|\\.)*?"""|\'\'\'(?:[^\\]|\\.)*?\'\'\')|(?P<node>\$(?:{_TEXT}|%?\w+(?:/%?\w+)*))|(?P<unique>%(?:{_TEXT}|[A-Za-z_]\w*))|(?P<text>[&^r]?(?:{_TEXT}))|(?P<word>[A-Za-z_]\w*)|(?P<sign>[^\s])', re.S)
-_ACTIONS = {"is_action": 1, "is_action_pressed": 1, "is_action_just_pressed": 1, "is_action_released": 1, "is_action_just_released": 1, "get_action_strength": 1, "get_action_raw_strength": 1, "action_press": 1, "action_release": 1, "get_axis": 2, "get_vector": 4}
+ACTIONS = {"is_action": 1, "is_action_pressed": 1, "is_action_just_pressed": 1, "is_action_released": 1, "is_action_just_released": 1, "get_action_strength": 1, "get_action_raw_strength": 1, "action_press": 1, "action_release": 1, "get_axis": 2, "get_vector": 4}
 _LOADS = {"load", "load_threaded_request", "change_scene_to_file"}
 _BEFORE_A_VALUE = {"", "return", "in", "and", "or", "not", "if", "elif", "else", "while", "await", "is", "as", "match"} | set("=([,:{!<>+-*/|&~;")
 
@@ -28,9 +31,12 @@ class Script:
     actions: list[tuple[str, int]] = field(default_factory=list)
     texts: set[str] = field(default_factory=set)  # All others: a node may get such a name.
     adds: set[str] = field(default_factory=set)  # Actions that the script itself makes. "?" when the name can't be known.
-    functions: set[str] = field(default_factory=set)
+    functions: dict[str, int] = field(default_factory=dict)  # Name, line.
+    words: set[str] = field(default_factory=set)  # Every name in it, except where a function is declared.
     loads: list[tuple[str, int]] = field(default_factory=list)  # Path of a file, line.
     sets: set[str] = field(default_factory=set)  # Properties that it gives a value, of whatever object.
+    bare: set[str] = field(default_factory=set)  # Every name that isn't asked of something: declared, or used by itself.
+    members: list[tuple[str, int, bool]] = field(default_factory=list)  # What is asked of something, line, whether it is called: thing.name().
     instantiates: bool = False
 
 
@@ -72,9 +78,15 @@ def read(text: str) -> Script:
         elif kind == "unique":
             script.nodes.append(("%" + _plain(value[1:]), line))
         elif kind == "word":
+            if tokens[i - 1][1] == "." != tokens[i - 2][1]:
+                script.members.append((value, line, tokens[i + 1][1] == "("))
+            else:
+                script.bare.add(value)
             if tokens[i - 1][1] == "func":
-                script.functions.add(value)
-            elif value in ("instantiate", "duplicate"):
+                script.functions[value] = line
+                continue
+            script.words.add(value)
+            if value in ("instantiate", "duplicate"):
                 script.instantiates = True
             elif tokens[i + 1][1] == "=" != tokens[i + 2][1]:
                 script.sets.add(value)
@@ -84,9 +96,9 @@ def read(text: str) -> Script:
                 if tokens[i + 2][0] == "text" and tokens[i + 3][1] in (",", ")"):
                     script.loads.append((_plain(tokens[i + 2][1]), line))
                     used.add(i + 2)
-            elif tokens[i + 1][1] == "(" and (value in _ACTIONS or value in ("get_node", "add_action")):
+            elif tokens[i + 1][1] == "(" and (value in ACTIONS or value in ("get_node", "add_action")):
                 own = tokens[i - 1][1] != "." or tokens[i - 2][1] == "self" and tokens[i - 3][1] != "."
-                for n in range(_ACTIONS.get(value, 1)):
+                for n in range(ACTIONS.get(value, 1)):
                     at = i + 2 + 2 * n
                     if tokens[at][0] != "text" or tokens[at + 1][1] not in (",", ")"):  # Something that is put together.
                         if value == "add_action":
@@ -120,9 +132,49 @@ def _users(scenes: Scenes, facts: dict[str, Any]) -> dict[str, list[tuple[str, s
     return found
 
 
-def compare(scenes: Scenes, texts: dict[str, Script], actions: list[str], strict: bool) -> Iterator[dict[str, Any]]:
+def _plain_name(name: str) -> str:
+    return name.replace("_", "").lower()
+
+
+# Start() of Unity, but also start(), _start() and _on_start() as somebody writes them here.
+_THEIRS = {_plain_name(name).removeprefix("on"): name for name in (*others.UNREAL_CALLS, *others.UNITY_CALLS)} | {"fixedprocess": "FixedUpdate"}
+
+
+def _never_called(scenes: Scenes, texts: dict[str, Script], virtuals: dict[str, list[str]]) -> Iterator[tuple[str, int, str, str]]:
+    """Functions that look like one the engine calls, and are not: Update(), ready() or _phisics_process()."""
+    from .csharp import pascal
+
+    used: set[str] | None = None
+    for file, script in texts.items():
+        there = virtuals.get(scenes.scripts.get(file, {}).get("base", ""), [])
+        in_csharp = file.endswith(".cs")
+        real = [pascal(name) for name in there] if in_csharp else [*there, "_init", "_static_init"]
+        if not there or file.startswith("res://addons/"):
+            continue
+        plain = {_plain_name(name): name for name in real}
+        for name, line in script.functions.items():
+            if name in real:
+                continue
+            short = _plain_name(name)
+            meant = plain.get(short) or plain.get(short.removeprefix("on")) or ((difflib.get_close_matches(name, real, 1, 0.85) or [""])[0] if name.startswith("_") else "")
+            theirs = "" if meant else _THEIRS.get(short.removeprefix("on"), "")
+            if not meant and not theirs:
+                continue
+            if used is None:
+                used = set().union(*(s.words | {part for text in s.texts for part in re.findall(r"\w+", text)} for s in texts.values()))
+                for path in scenes.all_files():
+                    if path.endswith((".tscn", ".tres", ".godot", ".cfg", ".json", ".talk", ".quests")):
+                        used.update(re.findall(r"\w+", (scenes.project / path[6:]).read_text(encoding="utf-8", errors="replace")))
+            if name not in used:
+                now, _, how = ({**others.UNITY_CALLS, **others.UNREAL_CALLS}[theirs] if theirs else meant).partition("; ")
+                if in_csharp:
+                    now = ".".join(pascal(part) for part in now.split("."))
+                yield file, line, name, f"The engine calls {now}() by itself." if theirs and "._" in now else f"Use {now}{f': {how}' if how else ''}." if theirs else f"Did you mean {now}()?"
+
+
+def compare(scenes: Scenes, texts: dict[str, Script], actions: list[str], virtuals: dict[str, list[str]], strict: bool) -> Iterator[dict[str, Any]]:
     """With strict also what could be made while the game runs: for comparing before and after a change."""
-    from .scenes import near
+    from .scenes import near, near_path
 
     def problem(code: str, message: str, file: str, line: int, hint: str) -> dict[str, Any]:
         return {"code": code, "message": message, "severity": "warning", "file": file, "line": line, "hint": hint}
@@ -153,9 +205,9 @@ def compare(scenes: Scenes, texts: dict[str, Script], actions: list[str], strict
                 continue
             scene, at = places[0]
             below = {posixpath.relpath(p, at): p for p in scenes.tree(scene) if p != at}
-            same = [p for p in below if p.rpartition("/")[2] == parts[-1]]
-            meant = same[0] if len(same) == 1 else near(path, below)
-            yield problem("script_node_missing", f"\"{path}\" leads to no node, seen from {'the root' if at == '.' else at} in {scene}.", file, line, scenes.meant(meant) or "If a script adds it later: get_node_or_null() doesn't give this warning.")
+            yield problem("script_node_missing", f"\"{path}\" leads to no node, seen from {'the root' if at == '.' else at} in {scene}.", file, line, near_path(path, below) or "If a script adds it later: get_node_or_null() doesn't give this warning.")
+    for file, line, name, hint in _never_called(scenes, texts, virtuals):
+        yield problem("script_never_called", f"Nothing calls {name}(), and the engine doesn't either.", file, line, hint)
     said = set().union(*(s.texts for s in texts.values()))  # A script that writes the file, or asks whether it exists, names it too.
     files: list[str] = []
     for file, script in texts.items():
@@ -165,7 +217,7 @@ def compare(scenes: Scenes, texts: dict[str, Script], actions: list[str], strict
                 if path not in files and not (path.lower() not in map(str.lower, files) and (scenes.project / path[6:]).exists()):
                     yield problem("script_file_missing", f"There is no file {path}.", file, line, scenes.meant(near(path, files)))
     made = set().union(*(s.adds for s in texts.values()))
-    own = set().union(*(s.functions for s in texts.values())) & set(_ACTIONS)
+    own = set().union(*(s.functions for s in texts.values())) & set(ACTIONS)
     if actions and "?" not in made and not own:
         for file, script in texts.items():
             for name, line in script.actions:
@@ -174,10 +226,12 @@ def compare(scenes: Scenes, texts: dict[str, Script], actions: list[str], strict
 
 
 def read_all(project: Path, paths: list[str]) -> dict[str, Script]:
+    from . import csharp
+
     found = {}
     for path in paths:
         try:
-            found[path] = read((project / path[6:]).read_text(encoding="utf-8-sig"))
+            found[path] = (csharp.read if path.endswith(".cs") else read)((project / path[6:]).read_text(encoding="utf-8-sig"))
         except (OSError, UnicodeDecodeError):
             pass  # The engine reports it.
     return found

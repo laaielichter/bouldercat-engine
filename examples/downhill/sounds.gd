@@ -27,8 +27,8 @@ func _make(notes: Array, length: float) -> AudioStreamWAV:
 	var each := int(RATE * length)
 	var tail := int(RATE * 0.12)
 	data.resize((each * notes.size() + tail) * 2)
-	for i in data.size() / 2:
-		var note := mini(i / each, notes.size() - 1)
+	for i in floori(data.size() / 2.0):
+		var note := mini(floori(float(i) / each), notes.size() - 1)
 		var into := float(i - note * each) / RATE
 		var value := sin(TAU * float(notes[note]) * into) * exp(-into * 14.0) * minf(1.0, into * 400.0)
 		data.encode_s16(i * 2, int(value * 20000.0))

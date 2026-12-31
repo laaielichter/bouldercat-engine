@@ -8,7 +8,7 @@ var _ways := AStarGrid2D.new()
 
 
 func _init(area: Rect2, walls: Array[Rect2], wide: float) -> void:
-	_ways.region = Rect2i(Vector2i.ZERO, Vector2i(area.size) / CELL)
+	_ways.region = Rect2i(Vector2i.ZERO, Vector2i(area.size / CELL))
 	_ways.cell_size = Vector2(CELL, CELL)
 	_ways.offset = Vector2(CELL, CELL) / 2.0
 	_ways.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES

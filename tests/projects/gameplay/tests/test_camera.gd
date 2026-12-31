@@ -8,7 +8,10 @@ func after_each() -> void:
 ## Where the camera is after some seconds behind a target that runs, stops and turns, in steps of one frame.
 func after_a_run(camera: Node, target: Node, frames: int) -> Variant:
 	camera.snap()
-	target.position = Vector2.ZERO if target is Node2D else Vector3.ZERO
+	if target is Node2D:
+		target.position = Vector2.ZERO
+	else:
+		target.position = Vector3.ZERO
 	camera.move(1.0 / frames)
 	for i in frames * 3:
 		var time := (i + 1.0) / frames

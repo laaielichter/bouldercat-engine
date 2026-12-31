@@ -40,9 +40,9 @@ func set_value(what: String, value: Variant) -> void:
 ## All languages the game has, English first: that is what the texts in the scenes are written in.
 func languages() -> PackedStringArray:
 	var result := PackedStringArray(["en"])
-	for language in TranslationServer.get_loaded_locales():
-		if language not in result:
-			result.append(language)
+	for found in TranslationServer.get_loaded_locales():
+		if found not in result:
+			result.append(found)
 	return result
 
 
