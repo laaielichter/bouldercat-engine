@@ -4174,6 +4174,24 @@ index b755ff4296fe98deb2f7c59d06ae73a2af31e0da..ff26b1118c5b29b7303e723bffc24469
  				}
  			}
  
+diff --git a/scene/resources/audio/audio_stream_wav.cpp b/scene/resources/audio/audio_stream_wav.cpp
+index ec5125deba4d4e8148b058954dbe5b7fab7ac227..26a7581c6f8fbefccfae994f27cde1868ba645af 100644
+--- a/scene/resources/audio/audio_stream_wav.cpp
++++ b/scene/resources/audio/audio_stream_wav.cpp
+@@ -245,9 +245,11 @@ int AudioStreamPlaybackWAV::_mix_internal(AudioFrame *p_buffer, int p_frames) {
+ 	}
+ 
+ 	int64_t loop_begin = base->loop_begin;
+-	int64_t loop_end = base->loop_end;
++	// Never read beyond the data. A loop that ends at the number of frames goes round exactly, ping-pong turns at the last frame.
++	int64_t last = (int64_t)len - 1;
++	int64_t loop_end = MIN((int64_t)base->loop_end, base->loop_mode == AudioStreamWAV::LOOP_PINGPONG ? last : last + 1);
+ 	int64_t begin_limit = (base->loop_mode != AudioStreamWAV::LOOP_DISABLED) ? loop_begin : 0;
+-	int64_t end_limit = (base->loop_mode != AudioStreamWAV::LOOP_DISABLED) ? loop_end : len - 1;
++	int64_t end_limit = (base->loop_mode != AudioStreamWAV::LOOP_DISABLED) ? MIN(loop_end, last) : last;
+ 	bool is_stereo = base->stereo;
+ 
+ 	int32_t todo = p_frames;
 diff --git a/scene/resources/texture_rd.cpp b/scene/resources/texture_rd.cpp
 index 61a90499058d5839ae3c22cee22fa5d724cb9933..7005681b4adfca817d949ca67770586d2f9693c6 100644
 --- a/scene/resources/texture_rd.cpp

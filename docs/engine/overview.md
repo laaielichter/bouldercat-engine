@@ -24,7 +24,7 @@ game depends on what it draws, so measure it (`docs/measuring.md`).
 - **Repairs**: a hang when all worker threads wait for each other, a hang when quitting with tasks still in line, crashes
   when quitting (also while scripts still run on other threads), pipelines that aren't saved when drawing has its own
   thread, the first use of a freshly loaded picture that could come too early, a dark last row or column with SSAO at some sizes (1920 wide, 960 high), soft shadows that disappear close to the camera, shadows that disappear in one frame, objects that smear with
-  temporal antialiasing.
+  temporal antialiasing, a sound that ticks each time it goes round because its `loop_end` is the number of its frames.
 - **Loading**: drawing doesn't wait for a large picture or model that a loading thread is copying.
 - **Errors**: calling a method on null in a script says which one. In a release build the script then goes on with an empty
   value, instead of closing the game without a message.
